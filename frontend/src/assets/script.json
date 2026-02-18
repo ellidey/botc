@@ -1,0 +1,250 @@
+[
+  {
+    "id": "_meta",
+    "name": "Надвигается беда",
+    "almanac": "https://www.bloodstar.xyz/p/ZeroOne/default-russian/almanac.html"
+  },
+  {
+    "id": "_defaultrussian",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/default-russian/_defaultrussian.png",
+    "firstNightReminder": "Покажите роль Горожанина, находящегося в игре. Укажите на двух игроков, один из которых является этим Горожанином.",
+    "reminders": [
+      "Горожанин",
+      "Обманка"
+    ],
+    "name": "Прачка",
+    "team": "townsfolk",
+    "ability": "Вступление: вы узнаете, что один из двух игроков является определенным Горожанином.",
+    "firstNight": 35.0
+  },
+  {
+    "id": "1_defaultrussian",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/default-russian/1_defaultrussian.png",
+    "firstNightReminder": "Покажите роль персонажа-изгоя, находящегося в игре. Укажите на двух игроков, один из которых является этим персонажем.",
+    "reminders": [
+      "Изгой",
+      "Обманка"
+    ],
+    "name": "Библиотекарь",
+    "team": "townsfolk",
+    "ability": "Вступление: вы узнаете, что один из двух игроков является определенным Изгоем или что в игре отсутствуют Изгои",
+    "firstNight": 28.0
+  },
+  {
+    "id": "2_defaultrussian",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/default-russian/2_defaultrussian.png",
+    "firstNightReminder": "Покажите роль Приспешника, находящегося на игровом столе. Укажите на двух игроков, один из которых является этим Приспешником.",
+    "reminders": [
+      "Приспешник",
+      "Обманка"
+    ],
+    "name": "Сыщик",
+    "team": "townsfolk",
+    "ability": "Вступление: вы узнаете, что один из двух игроков является определенным Приспешником.",
+    "firstNight": 29.0
+  },
+  {
+    "id": "3_defaultrussian",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/default-russian/3_defaultrussian.png",
+    "firstNightReminder": "Отправьте число (0, 1, 2, 3...) количество пар соседних красных игроков.",
+    "name": "Повар",
+    "team": "townsfolk",
+    "ability": "Вступление: вы узнаете, сколько пар сидящих рядом злых игроков присутствует в игре.",
+    "firstNight": 30.0
+  },
+  {
+    "id": "4_defaultrussian",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/default-russian/4_defaultrussian.png",
+    "firstNightReminder": "Отправьте число (0, 1, 2), обозначающее количество красных соседей эмпата.",
+    "otherNightReminder": "Отправьте число (0, 1, 2), обозначающее количество живых красных соседей эмпата.",
+    "name": "Эмпат",
+    "team": "townsfolk",
+    "ability": "Каждую ночь: вы узнаете число злых игроков среди двух ваших живых соседей.",
+    "firstNight": 31.0,
+    "otherNight": 7
+  },
+  {
+    "id": "5_defaultrussian",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/default-russian/5_defaultrussian.png",
+    "firstNightReminder": "Гадалка указывает на двух игроков. Отправьте \"Да\" или \"Нет\", чтобы определить, является ли один из этих игроков Демоном.",
+    "otherNightReminder": "Гадалка указывает на двух игроков. Отправьте \"Да\" или \"Нет\", чтобы определить, является ли один из этих игроков Демоном.",
+    "reminders": [
+      "Красная метка"
+    ],
+    "name": "Гадалка",
+    "team": "townsfolk",
+    "ability": "Каждую ночь: выберите двух игроков. Вы узнаете, есть ли среди них Демон. Один из добрых игроков определяется вами как Демон.",
+    "firstNight": 32.0,
+    "otherNight": 8
+  },
+  {
+    "id": "6_defaultrussian",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/default-russian/6_defaultrussian.png",
+    "otherNightReminder": "Если сегодня был казнен игрок: покажите Роль этого игрока.",
+    "reminders": [
+      "Казнен"
+    ],
+    "name": "Гробовщик",
+    "team": "townsfolk",
+    "ability": "Каждую ночь*, вы узнаете роль игрока, умершего в результате казни прошедшим днем.",
+    "otherNight": 9
+  },
+  {
+    "id": "7_defaultrussian",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/default-russian/7_defaultrussian.png",
+    "otherNightReminder": "Игрок, ранее находившийся под защитой, больше не находится под защитой. Монах указывает на игрока, который не является им самим. Отметьте этого игрока как «Защищенный».",
+    "reminders": [
+      "Защищен"
+    ],
+    "name": "Монах",
+    "team": "townsfolk",
+    "ability": "Каждую ночь*, выберите игрока (кроме себя), этот игрок защищен от Демона текущей ночью.",
+    "otherNight": 3
+  },
+  {
+    "id": "8_defaultrussian",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/default-russian/8_defaultrussian.png",
+    "otherNightReminder": "Если Смотритель Воронов умер сегодня ночью: Смотритель Воронов указывает на игрока. Покажите роль этого игрока.",
+    "name": "Смотритель воронов",
+    "team": "townsfolk",
+    "ability": "Если вы умираете ночью, вы просыпаетесь: выберите игрока. Вы узнаете его роль.",
+    "otherNight": 6
+  },
+  {
+    "id": "9_defaultrussian",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/default-russian/9_defaultrussian.png",
+    "reminders": [
+      "Истрачено"
+    ],
+    "name": "Девственница",
+    "team": "townsfolk",
+    "ability": "Первый раз, когда вас номинируют, если номинирующий - Горожанин, его немедленно казнят."
+  },
+  {
+    "id": "10_defaultrussian",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/default-russian/10_defaultrussian.png",
+    "reminders": [
+      "Истрачено"
+    ],
+    "name": "Истребитель",
+    "team": "townsfolk",
+    "ability": "Один раз за игру, днем: публично выберите игрока. Если этот игрок - Демон, он умирает."
+  },
+  {
+    "id": "11_defaultrussian",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/default-russian/11_defaultrussian.png",
+    "name": "Солдат",
+    "team": "townsfolk",
+    "ability": "Вы защищены от Демона."
+  },
+  {
+    "id": "12_defaultrussian",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/default-russian/12_defaultrussian.png",
+    "name": "Мэр",
+    "team": "townsfolk",
+    "ability": "Если в живых осталось 3 игрока и не происходит казни, ваша команда побеждает. Если вы умираете ночью, вместо вас может умереть другой игрок."
+  },
+  {
+    "id": "13_defaultrussian",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/default-russian/13_defaultrussian.png",
+    "firstNightReminder": "Дворецкий указывает на игрока. Отметьте этого игрока как «Мастер».",
+    "otherNightReminder": "Дворецкий указывает на игрока. Отметьте этого игрока как «Мастер».",
+    "reminders": [
+      "Хозяин"
+    ],
+    "name": "Дворецкий",
+    "team": "outsider",
+    "ability": "Каждую ночь: выберите игрока (кроме себя). На следующий день вы можете голосовать, только если этот игрок тоже голосует.",
+    "firstNight": 33.0,
+    "otherNight": 10
+  },
+  {
+    "id": "14_defaultrussian",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/default-russian/14_defaultrussian.png",
+    "setup": true,
+    "name": "Пьяница",
+    "remindersGlobal": [
+      "Пьяница"
+    ],
+    "team": "outsider",
+    "ability": "Вы не знаете, что вы - Пьяница. Вы считаете себя определенным Горожанином."
+  },
+  {
+    "id": "15_defaultrussian",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/default-russian/15_defaultrussian.png",
+    "name": "Затворник",
+    "team": "outsider",
+    "ability": "Вы можете определяться злым и как Приспешник, и как Демон, даже будучи мертвым."
+  },
+  {
+    "id": "16_defaultrussian",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/default-russian/16_defaultrussian.png",
+    "name": "Святой",
+    "team": "outsider",
+    "ability": "Если вы умираете в результате казни, ваша команда проиграет."
+  },
+  {
+    "id": "17_defaultrussian",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/default-russian/17_defaultrussian.png",
+    "firstNightReminder": "Отравитель указывает на игрока. Этот игрок отравлен.",
+    "otherNightReminder": "Ранее отравленный игрок больше не отравлен. Отравитель указывает на другого игрока. Этот игрок отравлен.",
+    "reminders": [
+      "Отравлен"
+    ],
+    "name": "Отравитель",
+    "team": "minion",
+    "ability": "Каждую ночь: выберите игрока. Этот игрок отравлен текущей ночью и следующим днем.",
+    "firstNight": 27.0,
+    "otherNight": 2
+  },
+  {
+    "id": "18_defaultrussian",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/default-russian/18_defaultrussian.png",
+    "firstNightReminder": "Показывайте гримуар шпиону столько времени, сколько потребуется.",
+    "otherNightReminder": "Показывайте гримуар шпиону столько времени, сколько потребуется.",
+    "name": "Шпион",
+    "team": "minion",
+    "ability": "Каждую ночь: загляните в гримуар. Вы можете определяться добрым и как Горожанин или Изгой, даже будучи мертвым.",
+    "special": [
+      {
+        "name": "grimoire",
+        "type": "signal",
+        "time": "night"
+      }
+    ],
+    "firstNight": 34.0,
+    "otherNight": 11
+  },
+  {
+    "id": "19_defaultrussian",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/default-russian/19_defaultrussian.png",
+    "otherNightReminder": "Если сегодня Блудница превратится в Демона: покажите карту «Ты есть», а затем роль демона.",
+    "reminders": [
+      "Демон"
+    ],
+    "name": "Блудница",
+    "team": "minion",
+    "ability": "Если живы хотя бы 5 игроков (Странники не считаются) и Демон умирает, вы становитесь Демоном.",
+    "otherNight": 4
+  },
+  {
+    "id": "20_defaultrussian",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/default-russian/20_defaultrussian.png",
+    "setup": true,
+    "name": "Барон",
+    "team": "minion",
+    "ability": "В игре появились дополнительные Изгои. [+2 Изгоя]"
+  },
+  {
+    "id": "21_defaultrussian",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/default-russian/21_defaultrussian.png",
+    "otherNightReminder": "Черт указывает на игрока. Этот игрок погибает. Если Черт выбрал себя: замените Роль живого Приспешника на Черта. Покажите карту «Вы есть», затем роль Черта.",
+    "reminders": [
+      "Умер"
+    ],
+    "name": "Чёрт",
+    "team": "demon",
+    "ability": "Каждую ночь*, выберите игрока. Он умирает. Если вы убиваете себя таким образом, один из Приспешников становится Чертом.",
+    "otherNight": 5
+  }
+]

@@ -1,0 +1,59 @@
+@import url('https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap');
+
+:root {
+  color-scheme: dark;
+  --color-bg: #0a0e13;
+  --color-surface: #11161d;
+  --color-surface-2: #161d26;
+  --color-border: #242d39;
+  --color-text: #e8edf3;
+  --color-text-muted: #95a1b3;
+  --color-accent: #6aa7ff;
+  --color-success: #48d39d;
+  --color-danger: #ff6b7a;
+  --radius-s: 8px;
+  --radius-m: 10px;
+  --shadow-soft: 0 10px 24px rgba(0, 0, 0, 0.32);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  font-family: 'Montserrat', sans-serif;
+  color: var(--color-text);
+  background:
+    linear-gradient(180deg, rgba(7, 11, 15, 0.76), rgba(7, 11, 15, 0.9)),
+    radial-gradient(1200px 600px at 20% -10%, rgba(106, 167, 255, 0.08), transparent 60%),
+    radial-gradient(900px 500px at 100% 0, rgba(72, 211, 157, 0.05), transparent 60%),
+    url('./image/background.png'),
+    var(--color-bg);
+  background-repeat: no-repeat;
+  background-size: auto, auto, auto, cover, auto;
+  background-position: center, center, center, center top, center;
+}
+
+a {
+  color: inherit;
+}
+
+button,
+input,
+textarea {
+  font: inherit;
+}
+
+code,
+pre {
+  font-family: 'Courier New', Courier, monospace;
+}

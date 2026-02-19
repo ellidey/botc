@@ -1,11 +1,16 @@
 ﻿<script setup>
 import { computed, reactive, ref } from 'vue'
+import { useAuthStore } from '@/stores/auth'
+import NotFoundView from '@/views/NotFoundView.vue'
+
+const authStore = useAuthStore()
 
 const form = reactive({
   email: '',
 })
 
 const status = ref('')
+const isBlockedByAuth = computed(() => authStore.isAuthenticated)
 const isEmailValid = computed(() => /.+@.+\..+/.test(form.email))
 
 function handleSubmit() {
@@ -19,7 +24,9 @@ function handleSubmit() {
 </script>
 
 <template>
-  <section class="auth-page">
+  <NotFoundView v-if="isBlockedByAuth" />
+
+  <section v-else class="auth-page">
     <div class="auth-card">
       <header class="auth-head">
         <p>Восстановление</p>

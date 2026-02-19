@@ -1,5 +1,7 @@
 ﻿<script setup>
 import { computed, onBeforeUnmount, ref } from 'vue'
+import { useAuthStore } from '@/stores/auth'
+import NotFoundView from '@/views/NotFoundView.vue'
 import Token from '@/components/Token.vue'
 import ChangeNameModal from '@/components/ChangeNameModal.vue'
 import ChangeEmailModal from '@/components/ChangeEmailModal.vue'
@@ -7,6 +9,9 @@ import ChangePasswordModal from '@/components/ChangePasswordModal.vue'
 import investigatorImage from '@/assets/image/Trouble Brewing/investigator.webp'
 import monkImage from '@/assets/image/Trouble Brewing/monk.webp'
 import impImage from '@/assets/image/Trouble Brewing/imp.webp'
+
+const authStore = useAuthStore()
+const isBlockedByAuth = computed(() => !authStore.isAuthenticated)
 
 const profileName = ref('ZeroOne')
 const profileEmail = ref('zeroone@botc.local')
@@ -145,7 +150,9 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="account-page">
+  <NotFoundView v-if="isBlockedByAuth" />
+
+  <section v-else class="account-page">
     <div class="account-layout">
       <article class="account-panel profile-card">
         <div class="profile-main">
@@ -540,3 +547,4 @@ onBeforeUnmount(() => {
   }
 }
 </style>
+

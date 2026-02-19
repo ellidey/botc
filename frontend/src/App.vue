@@ -1,13 +1,16 @@
 ﻿<script setup>
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { useAuthStore } from '@/stores/auth'
 
 const route = useRoute()
 const router = useRouter()
+const authStore = useAuthStore()
 const navOpen = ref(false)
-const userName = ref('ZeroOne')
 
 const isPlayRoute = computed(() => route.path === '/play')
+const isAuthenticated = computed(() => authStore.isAuthenticated)
+const userName = computed(() => authStore.user?.name || 'Гость')
 const userInitials = computed(() =>
   userName.value
     .trim()
@@ -27,9 +30,10 @@ function handleSettings() {
   closeNav()
 }
 
-function handleLogout() {
+async function handleLogout() {
   closeNav()
-  router.push('/')
+  await authStore.logout()
+  await router.replace('/')
 }
 </script>
 
@@ -43,11 +47,20 @@ function handleLogout() {
       </button>
 
       <nav class="nav-links">
-        <RouterLink class="nav-account nav-account-link" to="/account" @click="closeNav">
+        <RouterLink v-if="isAuthenticated" class="nav-account nav-account-link" to="/account" @click="closeNav">
           <div class="nav-avatar" aria-hidden="true">{{ userInitials }}</div>
           <div class="nav-account-meta">
             <span>Аккаунт</span>
             <strong>{{ userName }}</strong>
+          </div>
+        </RouterLink>
+        <RouterLink v-else class="nav-account nav-account-link nav-login-card" to="/login" @click="closeNav">
+          <div class="nav-avatar nav-avatar-icon" aria-hidden="true">
+            <i class="ri-login-circle-line"></i>
+          </div>
+          <div class="nav-account-meta">
+            <span>Авторизация</span>
+            <strong>Войти в аккаунт</strong>
           </div>
         </RouterLink>
 
@@ -56,15 +69,16 @@ function handleLogout() {
           <span>Главная</span>
         </RouterLink>
 
-        <button class="nav-button" type="button" @click="handleSettings">
+        <button v-if="isAuthenticated" class="nav-button" type="button" @click="handleSettings">
           <i class="ri-settings-3-line" aria-hidden="true"></i>
           <span>Настройки</span>
         </button>
 
-        <button class="nav-button nav-button-danger" type="button" @click="handleLogout">
+        <button v-if="isAuthenticated" class="nav-button nav-button-danger" type="button" @click="handleLogout">
           <i class="ri-logout-box-r-line" aria-hidden="true"></i>
           <span>Выход</span>
         </button>
+
       </nav>
     </aside>
 
@@ -222,6 +236,17 @@ function handleLogout() {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+}
+
+.nav-avatar-icon {
+  font-size: 24px;
+  color: var(--color-accent);
+}
+
+.nav-login-card {
+  .nav-account-meta strong {
+    color: var(--color-accent);
+  }
 }
 
 .nav-account-meta {

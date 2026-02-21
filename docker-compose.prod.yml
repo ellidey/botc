@@ -32,9 +32,33 @@ services:
     expose:
       - "8000"
     command: >
-      sh -c "php artisan package:discover --ansi
+      sh -c "cp .env.production .env
+      && rm -f bootstrap/cache/config.php
+      && php artisan config:clear
+      && php artisan package:discover --ansi
       && php artisan migrate --force
+      && php artisan storage:link --force
       && php artisan serve --host=0.0.0.0 --port=8000"
+
+  backend_scheduler:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.prod
+    container_name: botc_backend_scheduler_prod
+    restart: unless-stopped
+    working_dir: /var/www/html
+    env_file:
+      - ./backend/.env.production
+    depends_on:
+      postgres:
+        condition: service_healthy
+      backend:
+        condition: service_started
+    command: >
+      sh -c "cp .env.production .env
+      && rm -f bootstrap/cache/config.php
+      && php artisan config:clear
+      && while true; do php artisan schedule:run --no-interaction; sleep 60; done"
 
   frontend:
     build:

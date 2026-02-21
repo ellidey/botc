@@ -2,18 +2,32 @@
 
 :root {
   color-scheme: dark;
-  --color-bg: #0a0e13;
-  --color-surface: #11161d;
-  --color-surface-2: #161d26;
-  --color-border: #242d39;
-  --color-text: #e8edf3;
-  --color-text-muted: #95a1b3;
-  --color-accent: #6aa7ff;
-  --color-success: #48d39d;
-  --color-danger: #ff6b7a;
+  --color-bg: #252E40;
+  --color-surface: #303B51;
+  --color-surface-2: #3C4B66;
+  --color-surface-rgb: 48, 59, 81;
+  --color-surface-2-rgb: 68, 85, 116;
+  --color-surface-3-rgb: 76, 94, 128;
+  --color-surface-4-rgb: 96, 118, 156;
+  --color-border: #536283;
+  --color-text: #CDD9EA;
+  --color-text-muted: #A5B4CA;
+  --color-accent: #CDD9EA;
+  --color-accent-rgb: 205, 217, 234;
+  --color-success: #CDD9EA;
+  --color-danger: #D99090;
+  --color-danger-rgb: 217, 144, 144;
+  --token-label-fill: #CDD9EA;
+  --token-label-stroke: rgba(7, 10, 14, 0.9);
+  --app-bg-overlay-top: rgba(35, 43, 59, 0.84);
+  --app-bg-overlay-bottom: rgba(35, 43, 59, 0.94);
+  --app-bg-glow-accent: rgba(205, 217, 234, 0.14);
+  --app-bg-glow-secondary: rgba(68, 85, 116, 0.28);
+  --app-bg-base: #252E40;
   --radius-s: 8px;
   --radius-m: 10px;
   --shadow-soft: 0 10px 24px rgba(0, 0, 0, 0.32);
+  --background-image: url('./image/background.png');
 }
 
 *,
@@ -33,11 +47,11 @@ body {
   font-family: 'Montserrat', sans-serif;
   color: var(--color-text);
   background:
-    linear-gradient(180deg, rgba(7, 11, 15, 0.76), rgba(7, 11, 15, 0.9)),
-    radial-gradient(1200px 600px at 20% -10%, rgba(106, 167, 255, 0.08), transparent 60%),
-    radial-gradient(900px 500px at 100% 0, rgba(72, 211, 157, 0.05), transparent 60%),
-    url('./image/background.png'),
-    var(--color-bg);
+    linear-gradient(180deg, var(--app-bg-overlay-top), var(--app-bg-overlay-bottom)),
+    radial-gradient(1200px 600px at 20% -10%, var(--app-bg-glow-accent), transparent 60%),
+    radial-gradient(900px 500px at 100% 0, var(--app-bg-glow-secondary), transparent 60%),
+    var(--background-image),
+    var(--app-bg-base);
   background-repeat: no-repeat;
   background-size: auto, auto, auto, cover, auto;
   background-position: center, center, center, center top, center;
@@ -57,3 +71,4 @@ code,
 pre {
   font-family: 'Courier New', Courier, monospace;
 }
+

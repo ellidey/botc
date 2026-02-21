@@ -1,14 +1,17 @@
 ﻿<script setup>
 import { computed, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { storeToRefs } from 'pinia'
 import { usePlayTableStore } from '@/stores/playTable'
 import RoleSelectModal from '@/components/RoleSelectModal.vue'
+import SettingsModal from '@/components/SettingsModal.vue'
 import VoiceSpoiler from '@/components/VoiceSpoiler.vue'
 import ChatSpoiler from '@/components/ChatSpoiler.vue'
 import BluffsSpoiler from '@/components/BluffsSpoiler.vue'
 import GameTable from '@/components/GameTable.vue'
 
 const playStore = usePlayTableStore()
+const router = useRouter()
 const { players, rooms, characters, phase, dayCounter, selectedPlayer } = storeToRefs(playStore)
 
 const voiceOpen = ref(true)
@@ -16,6 +19,7 @@ const chatOpen = ref(false)
 const bluffsOpen = ref(false)
 const playNavOpen = ref(false)
 const roleModalOpen = ref(false)
+const settingsModalOpen = ref(false)
 const activeBluffSlot = ref(null)
 const bluffSlots = ref([null, null, null])
 const activeChatTab = ref('common')
@@ -216,6 +220,16 @@ function sendChatMessage() {
   chatDraft.value = ''
 }
 
+function openSettingsModal() {
+  playNavOpen.value = false
+  settingsModalOpen.value = true
+}
+
+async function leaveGame() {
+  playNavOpen.value = false
+  await router.push('/')
+}
+
 </script>
 
 <template>
@@ -296,18 +310,14 @@ function sendChatMessage() {
             <button v-if="playNavOpen" class="play-nav-backdrop" type="button" @click="playNavOpen = false" aria-label="Закрыть меню"></button>
 
             <nav class="play-nav-links">
-              <RouterLink class="play-nav-link" to="/" @click="playNavOpen = false">
-                <i class="ri-home-5-line" aria-hidden="true"></i>
-                <span>Главная</span>
-              </RouterLink>
-              <RouterLink class="play-nav-link" to="/play" @click="playNavOpen = false">
-                <i class="ri-sword-line" aria-hidden="true"></i>
-                <span>Игра</span>
-              </RouterLink>
-              <RouterLink class="play-nav-link" to="/api-check" @click="playNavOpen = false">
-                <i class="ri-pulse-line" aria-hidden="true"></i>
-                <span>Проверка API</span>
-              </RouterLink>
+              <button class="play-nav-link play-nav-action" type="button" @click="openSettingsModal">
+                <i class="ri-settings-3-line" aria-hidden="true"></i>
+                <span>Настройки</span>
+              </button>
+              <button class="play-nav-link play-nav-action play-nav-leave" type="button" @click="leaveGame">
+                <i class="ri-logout-box-r-line" aria-hidden="true"></i>
+                <span>Покинуть игру</span>
+              </button>
             </nav>
           </div>
         </div>
@@ -325,482 +335,15 @@ function sendChatMessage() {
       @select-role="selectBluffRole"
       @clear-role="clearBluffRole"
     />
+
+    <SettingsModal v-if="settingsModalOpen" @close="settingsModalOpen = false" />
   </section>
 </template>
 
-<style scoped lang="scss">
-.play-page {
-  --top-offset: 74px;
-  --edge-gap: 12px;
-  --inner-gap: 12px;
-  --voice-width: min(380px, 34vw);
-  --storyteller-size: var(--voice-width);
-  --rail-spoiler-height: min(360px, 36vh);
-  --chat-spoiler-height: min(400px, 42vh);
-  position: fixed;
-  inset: 0;
-  width: 100vw;
-  height: 100vh;
-  overflow: hidden;
-}
+<style scoped lang="scss" src="@/assets/scss/pages/play.scss"></style>
 
-.play-nav-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 0;
-  border: 0;
-  padding: 0;
-  background: rgba(0, 0, 0, 0.18);
-}
 
-.left-rail {
-  position: fixed;
-  top: var(--edge-gap);
-  bottom: var(--edge-gap);
-  left: var(--edge-gap);
-  width: var(--voice-width);
-  display: flex;
-  flex-direction: column;
-  gap: var(--inner-gap);
-  z-index: 80;
-  min-height: 0;
-  overflow-y: auto;
-  overflow-x: hidden;
-}
 
-.side-spoiler {
-  position: relative;
-  width: 100%;
-  min-height: 50px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-m);
-  background: rgba(17, 22, 29, 0.96);
-  box-shadow: var(--shadow-soft);
-  overflow: hidden;
-  z-index: 70;
-  display: flex;
-  flex-direction: column;
-}
 
-.bluffs-spoiler {
-  flex: 0 0 auto;
-  height: var(--rail-spoiler-height);
-  max-height: var(--rail-spoiler-height);
-  min-height: 50px;
-}
 
-.bluffs-spoiler .spoiler-body {
-  width: 100%;
-  max-width: 100%;
-  max-height: calc(var(--rail-spoiler-height) - 50px);
-  transform-origin: top left;
-}
 
-.bluffs-spoiler {
-  height: auto;
-  max-height: none;
-}
-
-.bluffs-spoiler .spoiler-body {
-  flex: 0 0 auto;
-  max-height: none;
-}
-
-.spoiler-head {
-  min-height: 50px;
-  padding: 9px 8px;
-  border-bottom: 1px solid var(--color-border);
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.bluffs-spoiler .spoiler-head {
-  justify-content: flex-start;
-}
-
-.spoiler-head-button {
-  width: 100%;
-  border: 0;
-  background: transparent;
-  color: var(--color-text);
-  text-align: left;
-  cursor: pointer;
-  transition: background-color 0.22s ease;
-
-  &:hover {
-    background: rgba(255, 255, 255, 0.02);
-  }
-
-  &:focus-visible {
-    outline: 1px solid rgba(106, 167, 255, 0.7);
-    outline-offset: -1px;
-  }
-}
-
-.bluffs-spoiler .spoiler-head-button {
-  width: 100%;
-  max-width: 100%;
-}
-
-.spoiler-title {
-  margin: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 14px;
-  font-weight: 600;
-  white-space: nowrap;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  transition: opacity 0.26s ease, transform 0.32s ease;
-
-  i {
-    color: var(--color-accent);
-  }
-}
-
-.spoiler-body {
-  flex: 1;
-  min-height: 0;
-  overflow: hidden;
-  padding: 8px;
-  opacity: 1;
-  transform: translateX(0);
-  transition:
-    max-height 0.34s cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 0.26s ease,
-    transform 0.34s cubic-bezier(0.22, 1, 0.36, 1),
-    padding 0.26s ease;
-}
-
-.spoiler-scroll {
-  width: 100%;
-  height: 100%;
-  min-height: 0;
-  overflow: auto;
-}
-
-.play-page:not(.bluffs-open) .bluffs-spoiler .spoiler-body {
-  max-height: 0;
-  padding-top: 0;
-  padding-bottom: 0;
-  opacity: 0;
-  transform: translateY(-6px);
-  pointer-events: none;
-  overflow: hidden;
-}
-
-.play-page:not(.bluffs-open) .bluffs-spoiler .spoiler-head {
-  border-bottom-color: transparent;
-}
-
-.play-page:not(.bluffs-open) .bluffs-spoiler {
-  height: 50px;
-  max-height: 50px;
-}
-
-.bluff-orbs {
-  --token-size: clamp(72px, 7.2vw, 96px);
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  flex-wrap: nowrap;
-  gap: 12px;
-}
-
-.bluff-slot {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0;
-}
-
-.table-main {
-  position: fixed;
-  top: 0;
-  bottom: var(--edge-gap);
-  left: calc(var(--edge-gap) + var(--voice-width) + var(--inner-gap));
-  right: var(--edge-gap);
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-start;
-  align-items: stretch;
-  gap: 10px;
-  padding-top: var(--edge-gap);
-  transition: left 0.4s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.table-header {
-  flex: 0 0 auto;
-  min-height: 51px;
-  height: 51px;
-  padding: 0 0 0 10px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-m);
-  background: rgba(17, 22, 29, 0.86);
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  min-width: 0;
-
-  h1 {
-    margin: 0;
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    font-size: clamp(18px, 1.2vw, 22px);
-    font-weight: 700;
-
-    i {
-      color: var(--color-accent);
-    }
-  }
-}
-
-.table-head-right {
-  margin-left: auto;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.status-row {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  gap: 8px;
-  flex: 1 1 auto;
-  max-width: 100%;
-  overflow-x: auto;
-  overflow-y: hidden;
-  justify-content: flex-end;
-}
-
-.status-pill {
-  margin: 0;
-  padding: 6px 10px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-s);
-  background: rgba(255, 255, 255, 0.02);
-  font-size: 12px;
-  color: var(--color-text-muted);
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  white-space: nowrap;
-  max-width: 100%;
-}
-
-.play-nav {
-  position: relative;
-  flex: 0 0 auto;
-  z-index: 110;
-}
-
-.play-nav-toggle {
-  position: relative;
-  z-index: 2;
-  width: 51px;
-  height: 51px;
-  border: 0;
-  padding: 0;
-  background: transparent;
-  color: var(--color-text);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  font-size: 18px;
-  transition: color 0.24s ease, background-color 0.24s ease;
-
-  &:hover {
-    color: var(--color-accent);
-    background: rgba(255, 255, 255, 0.02);
-  }
-}
-
-.play-nav-links {
-  position: absolute;
-  z-index: 2;
-  top: calc(100% + 8px);
-  right: 0;
-  width: 208px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-s);
-  background: rgba(17, 22, 29, 0.98);
-  box-shadow: var(--shadow-soft);
-  display: grid;
-  gap: 2px;
-  padding: 4px;
-  opacity: 0;
-  transform: translateY(-6px);
-  pointer-events: none;
-  transition: opacity 0.24s ease, transform 0.24s ease;
-}
-
-.play-nav.open .play-nav-links {
-  opacity: 1;
-  transform: translateY(0);
-  pointer-events: auto;
-}
-
-.play-nav-link {
-  display: grid;
-  grid-template-columns: 20px 1fr;
-  align-items: center;
-  gap: 8px;
-  min-height: 36px;
-  padding: 6px 8px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-s);
-  color: var(--color-text-muted);
-  text-decoration: none;
-  font-size: 13px;
-  font-weight: 500;
-  transition: border-color 0.24s ease, color 0.24s ease, background-color 0.24s ease;
-
-  span {
-    white-space: nowrap;
-  }
-
-  &:hover {
-    color: var(--color-text);
-    border-color: var(--color-border);
-    background: rgba(255, 255, 255, 0.02);
-  }
-
-  &.router-link-exact-active {
-    color: var(--color-accent);
-    border-color: var(--color-border);
-    background: rgba(106, 167, 255, 0.08);
-  }
-}
-
-.storyteller-seat {
-  position: relative;
-  width: min(260px, 72%);
-  align-self: center;
-  flex: 0 0 auto;
-  aspect-ratio: 1 / 1;
-  border: 1px solid rgba(106, 167, 255, 0.55);
-  border-radius: 8px;
-  background: rgba(106, 167, 255, 0.08);
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.38);
-  display: grid;
-  grid-template-rows: 1fr auto;
-  align-items: center;
-  justify-items: center;
-  padding: 10px 10px 8px;
-  z-index: 90;
-  color: var(--color-text);
-
-  i {
-    color: var(--color-accent);
-    font-size: clamp(19px, 2.2vw, 26px);
-    line-height: 1;
-  }
-
-  span {
-    width: 100%;
-    text-align: center;
-    font-size: clamp(11px, 1.2vw, 13px);
-    font-weight: 600;
-    line-height: 1.1;
-    white-space: nowrap;
-  }
-}
-
-.status-row {
-  scrollbar-width: thin;
-  scrollbar-color: rgba(106, 167, 255, 0.45) rgba(255, 255, 255, 0.02);
-}
-
-.status-row::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
-}
-
-.status-row::-webkit-scrollbar-track {
-  background: rgba(255, 255, 255, 0.02);
-}
-
-.status-row::-webkit-scrollbar-thumb {
-  background: rgba(106, 167, 255, 0.45);
-  border-radius: 999px;
-  border: 2px solid transparent;
-  background-clip: content-box;
-}
-
-.status-row::-webkit-scrollbar-thumb:hover {
-  background: rgba(106, 167, 255, 0.65);
-  background-clip: content-box;
-}
-
-.spoiler-scroll {
-  scrollbar-width: none;
-  -ms-overflow-style: none;
-}
-
-.spoiler-scroll::-webkit-scrollbar {
-  width: 0;
-  height: 0;
-}
-
-.left-rail {
-  scrollbar-width: none;
-  -ms-overflow-style: none;
-}
-
-.left-rail::-webkit-scrollbar {
-  width: 0;
-  height: 0;
-}
-
-@media (max-width: 1540px) {
-  .play-page {
-    --voice-width: min(350px, 33vw);
-  }
-}
-
-@media (max-width: 1120px) {
-  .play-page {
-    --voice-width: min(320px, 48vw);
-  }
-}
-
-@media (max-width: 900px) {
-  .play-page {
-    --voice-width: min(340px, 84vw);
-  }
-
-  .table-main {
-    left: var(--edge-gap) !important;
-    right: var(--edge-gap) !important;
-  }
-
-  .side-spoiler {
-    z-index: 90;
-  }
-}
-
-@media (max-width: 560px) {
-  .play-page {
-    --edge-gap: 8px;
-    --inner-gap: 8px;
-    --top-offset: 68px;
-    --voice-width: min(280px, 88vw);
-  }
-
-  .storyteller-seat {
-    border-radius: 7px;
-    padding: 8px 8px 7px;
-  }
-}
-</style>

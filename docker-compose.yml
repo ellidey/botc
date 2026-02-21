@@ -8,7 +8,7 @@ services:
       POSTGRES_USER: botc
       POSTGRES_PASSWORD: botc
     ports:
-      - "5432:5432"
+      - "5433:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -32,9 +32,36 @@ services:
       postgres:
         condition: service_healthy
     command: >
-      sh -c "if [ ! -d vendor ]; then composer install --no-interaction --prefer-dist; fi
+      sh -c "cp .env.docker .env
+      && rm -f bootstrap/cache/config.php
+      && php artisan config:clear
+      && if [ ! -d vendor ]; then composer install --no-interaction --prefer-dist; fi
       && php artisan migrate --force
+      && php artisan storage:link --force
       && php artisan serve --host=0.0.0.0 --port=8000"
+
+  backend_scheduler:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: botc_backend_scheduler
+    restart: unless-stopped
+    working_dir: /var/www/html
+    env_file:
+      - ./backend/.env.docker
+    volumes:
+      - ./backend:/var/www/html
+    depends_on:
+      postgres:
+        condition: service_healthy
+      backend:
+        condition: service_started
+    command: >
+      sh -c "cp .env.docker .env
+      && rm -f bootstrap/cache/config.php
+      && php artisan config:clear
+      && if [ ! -d vendor ]; then composer install --no-interaction --prefer-dist; fi
+      && while true; do php artisan schedule:run --no-interaction; sleep 60; done"
 
   frontend:
     build:

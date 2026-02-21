@@ -1,4 +1,4 @@
-<script setup>
+﻿<script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import tokenImage from '@/assets/image/token.png'
 
@@ -144,151 +144,10 @@ onBeforeUnmount(() => {
   </Teleport>
 </template>
 
-<style scoped lang="scss">
-.token {
-  --token-color: 184, 184, 184;
-  &.townsfolk {
-    --token-color: 77, 144, 255;
-  }
-  &.outsider {
-    --token-color: 74, 220, 255;
-  }
-  &.minion {
-    --token-color: 255, 163, 71;
-  }
-  &.demon {
-    --token-color: 255, 87, 87;
-  }
+<style scoped lang="scss" src="@/assets/scss/components/token.scss"></style>
 
-  width: var(--token-size);
-  height: var(--token-size);
-  position: relative;
-  flex: 0 0 auto;
-  overflow: visible;
-  padding: 0;
-  appearance: none;
-  cursor: pointer;
-  border-radius: 50%;
-  border: 2px solid rgba(106, 167, 255, 0.15);
-  box-shadow:
-    inset 0 0 0 1px rgba(0, 0, 0, 0.35),
-    0 4px 12px rgba(0, 0, 0, 0.22);
-  background-color: rgba(106, 167, 255, 0.08);
-  background-position: center;
-  background-size: cover;
-  background-repeat: no-repeat;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  transition: border-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
 
-  &:hover {
-    border-color: rgba(var(--token-color), 0.9);
-    transform: translateY(-1px);
-  }
 
-  &.is-selected {
-    border-color: rgba(var(--token-color), 0.5);
-    &:hover {
-      border-color: rgba(var(--token-color), 0.9);
-    }
-  }
 
-  &:focus-visible {
-    outline: 2px solid rgba(106, 167, 255, 0.7);
-    outline-offset: 2px;
-  }
-}
 
-.token-role-icon {
-  width: 90%;
-  height: 90%;
-  border-radius: 50%;
-  transform: translateY(-8%);
-  background-position: center;
-  background-size: contain;
-  background-repeat: no-repeat;
-  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.55));
-  pointer-events: none;
-}
 
-.token-role-arc {
-  position: absolute;
-  left: 0;
-  bottom: -48%;
-  width: 100%;
-  height: 100%;
-  overflow: visible;
-  pointer-events: none;
-}
-
-.token-role-arc text {
-  fill: #f5f7fb;
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: 0;
-  text-anchor: middle;
-  paint-order: stroke;
-  stroke: rgba(7, 10, 14, 0.9);
-  stroke-width: 1.8px;
-}
-
-.token-tooltip {
-  position: fixed;
-  z-index: 650;
-  padding: 10px 12px;
-  border: 1px solid var(--color-border);
-  border-radius: 8px;
-  background: rgba(11, 16, 22, 0.97);
-  box-shadow: var(--shadow-soft);
-  color: var(--color-text);
-  font-size: 12px;
-  line-height: 1.4;
-  text-align: left;
-  pointer-events: none;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-
-.token-tooltip.is-top {
-  transform: translate(-50%, -100%);
-}
-
-.token-tooltip.is-bottom {
-  transform: translate(-50%, 0);
-}
-
-.token-tooltip::after {
-  content: '';
-  position: absolute;
-  left: 50%;
-  width: 10px;
-  height: 10px;
-  background: rgba(11, 16, 22, 0.97);
-  border: 1px solid var(--color-border);
-  transform: translateX(-50%) rotate(45deg);
-}
-
-.token-tooltip.is-top::after {
-  bottom: -6px;
-  border-top: 0;
-  border-left: 0;
-}
-
-.token-tooltip.is-bottom::after {
-  top: -6px;
-  border-right: 0;
-  border-bottom: 0;
-}
-
-.token-tooltip-fade-enter-active,
-.token-tooltip-fade-leave-active {
-  transition: opacity 0.16s ease;
-}
-
-.token-tooltip-fade-enter-from,
-.token-tooltip-fade-leave-to {
-  opacity: 0;
-}
-
-</style>

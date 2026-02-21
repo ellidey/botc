@@ -4,17 +4,38 @@ import './assets/main.scss'
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 import { useAuthStore } from '@/stores/auth'
+import { useThemeStore } from '@/stores/theme'
 
 import App from './App.vue'
 import router from './router'
 
-const app = createApp(App)
-const pinia = createPinia()
+function hideAppPreloader() {
+  const preloader = document.getElementById('app-preloader')
+  if (!preloader) return
 
-app.use(pinia)
-const authStore = useAuthStore(pinia)
-authStore.initialize()
+  preloader.classList.add('is-hidden')
+  window.setTimeout(() => {
+    preloader.remove()
+  }, 320)
+}
 
-app.use(router)
+async function bootstrap() {
+  const app = createApp(App)
+  const pinia = createPinia()
 
-app.mount('#app')
+  app.use(pinia)
+  const themeStore = useThemeStore(pinia)
+  themeStore.initialize()
+
+  const authStore = useAuthStore(pinia)
+  authStore.initialize()
+  await authStore.syncSession()
+
+  app.use(router)
+  app.mount('#app')
+  hideAppPreloader()
+}
+
+bootstrap().catch(() => {
+  hideAppPreloader()
+})

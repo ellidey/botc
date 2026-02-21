@@ -1,5 +1,42 @@
 import { createRouter, createWebHistory } from 'vue-router'
+import apiClient from '@/lib/api'
+import { useAuthStore } from '@/stores/auth'
 import HomeView from '../views/HomeView.vue'
+
+function toNotFoundLocation(to) {
+  const pathMatch = String(to.path || '/')
+    .replace(/^\/+/, '')
+    .split('/')
+    .filter(Boolean)
+
+  return {
+    name: 'not-found',
+    params: { pathMatch },
+  }
+}
+
+async function validatePlayRoom(to) {
+  const authStore = useAuthStore()
+
+  if (!authStore.isAuthenticated) {
+    return toNotFoundLocation(to)
+  }
+
+  const identifier = String(to.params.identifier ?? '').trim()
+  if (!identifier) {
+    return toNotFoundLocation(to)
+  }
+
+  try {
+    await apiClient.get(`/rooms/${encodeURIComponent(identifier)}`, {
+      params: { _t: Date.now() },
+    })
+
+    return true
+  } catch {
+    return toNotFoundLocation(to)
+  }
+}
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -15,9 +52,10 @@ const router = createRouter({
       component: () => import('../views/ApiCheckView.vue'),
     },
     {
-      path: '/play',
+      path: '/play/:identifier',
       name: 'play',
       component: () => import('../views/PlayView.vue'),
+      beforeEnter: validatePlayRoom,
     },
     {
       path: '/account',

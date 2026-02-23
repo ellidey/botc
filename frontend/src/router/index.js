@@ -28,9 +28,11 @@ async function validatePlayRoom(to) {
   }
 
   try {
-    await apiClient.get(`/rooms/${encodeURIComponent(identifier)}`, {
-      params: { _t: Date.now() },
-    })
+    const { data } = await apiClient.post(`/rooms/${encodeURIComponent(identifier)}/join`)
+    const nextUser = data?.data ?? null
+    if (nextUser?.id) {
+      authStore.setUser(nextUser)
+    }
 
     return true
   } catch {

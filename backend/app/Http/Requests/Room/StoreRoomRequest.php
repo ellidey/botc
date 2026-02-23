@@ -17,6 +17,18 @@ class StoreRoomRequest extends FormRequest
     }
 
     /**
+     * Prepare the data for validation.
+     */
+    protected function prepareForValidation(): void
+    {
+        if ($this->has('identifier')) {
+            $this->merge([
+                'identifier' => trim((string) $this->input('identifier')),
+            ]);
+        }
+    }
+
+    /**
      * Get the validation rules that apply to the request.
      *
      * @return array<string, \Illuminate\Contracts\Validation\ValidationRule|array<mixed>|string>
@@ -29,7 +41,6 @@ class StoreRoomRequest extends FormRequest
                 'string',
                 'min:3',
                 'max:64',
-                'regex:/^[A-Za-z0-9_-]+$/',
                 Rule::unique('rooms', 'identifier')->whereNull('deleted_at'),
             ],
             'type' => [
@@ -51,7 +62,6 @@ class StoreRoomRequest extends FormRequest
             'identifier.string' => 'Поле :attribute должно быть строкой.',
             'identifier.min' => 'Поле :attribute должно содержать минимум :min символа.',
             'identifier.max' => 'Поле :attribute не должно превышать :max символов.',
-            'identifier.regex' => 'Поле :attribute может содержать только латинские буквы, цифры, дефис и нижнее подчеркивание.',
             'identifier.unique' => 'Комната с таким идентификатором уже существует.',
             'type.required' => 'Поле :attribute обязательно для заполнения.',
             'type.in' => 'Поле :attribute содержит недопустимое значение.',
@@ -71,3 +81,4 @@ class StoreRoomRequest extends FormRequest
         ];
     }
 }
+

@@ -22,7 +22,7 @@ const props = defineProps({
   },
 })
 
-defineEmits(['toggle', 'move-room'])
+defineEmits(['toggle', 'move-room', 'leave-room'])
 </script>
 
 <template>
@@ -46,11 +46,24 @@ defineEmits(['toggle', 'move-room'])
               @click="$emit('move-room', room.id)"
             >
               <span class="room-name">{{ room.name }}</span>
-              <span class="room-users">{{ props.roomUsersById[room.id] ?? 'Пусто' }}</span>
+              <span v-if="props.roomUsersById[room.id]" class="room-users">
+                {{ props.roomUsersById[room.id] }}
+              </span>
             </button>
           </li>
         </ul>
       </div>
+
+      <button
+        v-if="props.selectedRoomId"
+        class="leave-room-button"
+        type="button"
+        :disabled="props.disabled"
+        @click="$emit('leave-room')"
+      >
+        <i class="ri-door-open-line" aria-hidden="true"></i>
+        <span>Выйти из канала</span>
+      </button>
     </div>
   </section>
 </template>

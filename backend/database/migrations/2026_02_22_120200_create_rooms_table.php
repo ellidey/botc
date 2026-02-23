@@ -14,13 +14,17 @@ return new class extends Migration
     {
         Schema::create('rooms', function (Blueprint $table) {
             $table->id();
-            $table->string('identifier')->unique();
+            $table->string('identifier');
             $table->string('type')->default(Room::TYPE_PRIVATE);
+            $table->foreignId('script_id')->nullable()->constrained('scripts')->nullOnDelete();
             $table->foreignId('creator_id')->constrained('users')->cascadeOnDelete();
+            $table->timestamp('closed_at')->nullable();
             $table->softDeletes();
             $table->timestamps();
 
+            $table->index('identifier', 'rooms_identifier_index');
             $table->index('type');
+            $table->index('closed_at', 'rooms_closed_at_index');
         });
     }
 

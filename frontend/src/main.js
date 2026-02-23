@@ -1,10 +1,11 @@
 import 'remixicon/fonts/remixicon.css'
 import './assets/main.scss'
 
-import { createApp } from 'vue'
+import { createApp, watch } from 'vue'
 import { createPinia } from 'pinia'
 import { useAuthStore } from '@/stores/auth'
 import { useThemeStore } from '@/stores/theme'
+import { disconnectRealtime, ensureRealtimeConnection } from '@/lib/realtime'
 
 import App from './App.vue'
 import router from './router'
@@ -30,6 +31,22 @@ async function bootstrap() {
   const authStore = useAuthStore(pinia)
   authStore.initialize()
   await authStore.syncSession()
+
+  if (authStore.token) {
+    await ensureRealtimeConnection(authStore.token)
+  }
+
+  watch(
+    () => authStore.token,
+    (nextToken) => {
+      if (nextToken) {
+        ensureRealtimeConnection(nextToken)
+        return
+      }
+
+      disconnectRealtime()
+    },
+  )
 
   app.use(router)
   app.mount('#app')

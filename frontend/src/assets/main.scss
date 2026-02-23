@@ -23,6 +23,7 @@
   --app-bg-overlay-bottom: rgba(35, 43, 59, 0.94);
   --app-bg-glow-accent: rgba(205, 217, 234, 0.14);
   --app-bg-glow-secondary: rgba(68, 85, 116, 0.28);
+  --script-title-gradient: linear-gradient(92deg, #ffe98d 0%, #8fd7ff 100%);
   --app-bg-base: #252E40;
   --radius-s: 8px;
   --radius-m: 10px;
@@ -45,6 +46,7 @@ body,
 body {
   margin: 0;
   font-family: 'Montserrat', sans-serif;
+  font-weight: 500;
   color: var(--color-text);
   background:
     linear-gradient(180deg, var(--app-bg-overlay-top), var(--app-bg-overlay-bottom)),
@@ -71,4 +73,3 @@ code,
 pre {
   font-family: 'Courier New', Courier, monospace;
 }
-

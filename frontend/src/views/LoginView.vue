@@ -10,6 +10,7 @@ const authStore = useAuthStore()
 const form = reactive({
   email: '',
   password: '',
+  remember: false,
 })
 
 const status = ref('')
@@ -43,6 +44,7 @@ async function handleSubmit() {
     const message = await authStore.login({
       email: form.email.trim(),
       password: form.password,
+      remember: form.remember,
     })
 
     statusTone.value = 'success'
@@ -75,6 +77,11 @@ async function handleSubmit() {
         <label class="field">
           <span>Пароль</span>
           <input v-model="form.password" type="password" autocomplete="current-password" />
+        </label>
+
+        <label class="remember-field">
+          <input v-model="form.remember" type="checkbox" />
+          <span>Запомнить меня</span>
         </label>
 
         <button type="submit" class="auth-submit" :disabled="!canSubmit || authStore.loading">

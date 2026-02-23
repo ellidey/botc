@@ -11,7 +11,9 @@ use App\Http\Requests\Auth\UpdateNameRequest;
 use App\Http\Requests\Auth\UpdatePasswordRequest;
 use App\Http\Resources\AuthResource;
 use App\Http\Resources\UserResource;
+use App\Models\Room;
 use App\Models\User;
+use App\Services\RoomPresenceBroadcaster;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -21,6 +23,10 @@ use Symfony\Component\HttpFoundation\Response;
 
 class AuthController extends Controller
 {
+    public function __construct(private readonly RoomPresenceBroadcaster $roomPresenceBroadcaster)
+    {
+    }
+
     /**
      * Register a new user.
      */
@@ -34,7 +40,7 @@ class AuthController extends Controller
             'password' => $data['password'],
         ]);
 
-        $token = $user->createToken('auth_token')->plainTextToken;
+        $token = $this->issueAccessToken($user, false);
 
         return (new AuthResource([
             'access_token' => $token,
@@ -51,6 +57,7 @@ class AuthController extends Controller
     public function login(LoginRequest $request): JsonResponse
     {
         $data = $request->validated();
+        $remember = $request->boolean('remember');
 
         $user = User::query()->where('email', $data['email'])->first();
 
@@ -63,7 +70,7 @@ class AuthController extends Controller
             ], Response::HTTP_UNPROCESSABLE_ENTITY);
         }
 
-        $token = $user->createToken('auth_token')->plainTextToken;
+        $token = $this->issueAccessToken($user, $remember);
 
         return (new AuthResource([
             'access_token' => $token,
@@ -86,7 +93,30 @@ class AuthController extends Controller
      */
     public function logout(Request $request): JsonResponse
     {
-        $request->user()?->currentAccessToken()?->delete();
+        $user = $request->user();
+        $previousRoomId = $user?->room_id;
+        $previousSeat = $user?->table_seat;
+        $room = null;
+
+        if ($previousRoomId !== null) {
+            $room = Room::query()
+                ->select(['id', 'identifier'])
+                ->find($previousRoomId);
+        }
+
+        if ($user !== null && ($user->room_id !== null || $user->table_seat !== null)) {
+            $user->forceFill([
+                'room_id' => null,
+                'table_seat' => null,
+            ])->save();
+        }
+
+        $freshUser = $user?->fresh();
+        if ($freshUser !== null && $room !== null) {
+            $this->roomPresenceBroadcaster->broadcastLeave($freshUser, $room, $previousSeat);
+        }
+
+        $user?->currentAccessToken()?->delete();
 
         return response()->json([
             'message' => 'Вы вышли из аккаунта.',
@@ -170,6 +200,21 @@ class AuthController extends Controller
         return (new UserResource($user->fresh()))
             ->additional(['message' => 'Аватар обновлен.'])
             ->response();
+    }
+
+    /**
+     * Create sanctum token with sliding expiration by remember mode.
+     */
+    private function issueAccessToken(User $user, bool $remember): string
+    {
+        $ttlMinutes = $remember
+            ? (int) config('sanctum.remember_me_ttl_minutes', 43_200)
+            : (int) config('sanctum.session_ttl_minutes', 1_440);
+
+        $abilities = $remember ? ['api', 'remember'] : ['api'];
+        $expiresAt = now()->addMinutes($ttlMinutes);
+
+        return $user->createToken('auth_token', $abilities, $expiresAt)->plainTextToken;
     }
 
     /**

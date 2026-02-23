@@ -24,6 +24,7 @@ class LoginRequest extends FormRequest
         return [
             'email' => ['required', 'string', 'email', 'max:255'],
             'password' => ['required', 'string'],
+            'remember' => ['nullable', 'boolean'],
         ];
     }
 
@@ -41,6 +42,7 @@ class LoginRequest extends FormRequest
             'email.max' => 'Поле :attribute не должно превышать :max символов.',
             'password.required' => 'Поле :attribute обязательно для заполнения.',
             'password.string' => 'Поле :attribute должно быть строкой.',
+            'remember.boolean' => 'Поле :attribute должно быть логическим значением.',
         ];
     }
 
@@ -54,6 +56,8 @@ class LoginRequest extends FormRequest
         return [
             'email' => 'email',
             'password' => 'пароль',
+            'remember' => 'запомнить меня',
         ];
     }
 }
+

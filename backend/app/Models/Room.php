@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Room extends Model
@@ -22,6 +23,7 @@ class Room extends Model
     protected $fillable = [
         'identifier',
         'type',
+        'script_id',
         'creator_id',
         'closed_at',
     ];
@@ -45,5 +47,21 @@ class Room extends Model
     public function creator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'creator_id');
+    }
+
+    /**
+     * Linked game script.
+     */
+    public function script(): BelongsTo
+    {
+        return $this->belongsTo(Script::class, 'script_id');
+    }
+
+    /**
+     * Users currently seated in this room.
+     */
+    public function users(): HasMany
+    {
+        return $this->hasMany(User::class, 'room_id');
     }
 }

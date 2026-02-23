@@ -1,0 +1,298 @@
+[
+  {
+    "id": "_meta",
+    "name": "Секты и Фиалки",
+    "almanac": "https://www.bloodstar.xyz/p/ZeroOne/Sects-Violets-russion/almanac.html"
+  },
+  {
+    "id": "_sectsvioletsrussion",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/Sects-Violets-russion/_sectsvioletsrussion.png",
+    "firstNightReminder": "Покажите число (1, 2, 3, ...), равное количеству шагов от Демона до ближайшего Приспешника.",
+    "name": "Часовщик",
+    "team": "townsfolk",
+    "ability": "Вы начинаете игру, зная, сколько шагов от Демона до ближайшего к нему Приспешника.",
+    "firstNight": 39
+  },
+  {
+    "id": "1_sectsvioletsrussion",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/Sects-Violets-russion/1_sectsvioletsrussion.png",
+    "firstNightReminder": "Сновидец указывает на игрока. Покажите ему 1 жетон доброй роли и 1 - злой, один из которых соответствует выбранному игроку.",
+    "otherNightReminder": "Сновидец указывает на игрока. Покажите ему 1 жетон доброй роли и 1 - злой, один из которых соответствует выбранному игроку.",
+    "name": "Сновидец",
+    "team": "townsfolk",
+    "ability": "Каждой ночью выберите игрока (кроме себя и Странников). Вы узнаете 1 добрую и 1 злую роль - одна из них принадлежит выбранному игроку.",
+    "firstNight": 36,
+    "otherNight": 14
+  },
+  {
+    "id": "2_sectsvioletsrussion",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/Sects-Violets-russion/2_sectsvioletsrussion.png",
+    "firstNightReminder": "Заклинатель змей указывает на игрока. Если этот игрок - Демон, поменяйте местами роли и стороны Заклинателя змей и Демона. Разбудите обоих игроков по очереди, чтобы объявить им их новую роль и сторону. Новый Заклинатель змей отравлен",
+    "otherNightReminder": "Заклинатель змей указывает на игрока. Если этот игрок - Демон, поменяйте местами роли и стороны Заклинателя змей и Демона. Разбудите обоих игроков по очереди, чтобы объявить им их новую роль и сторону. Новый Заклинатель змей отравлен",
+    "reminders": [
+      "Отравлен"
+    ],
+    "name": "Заклинатель змей",
+    "team": "townsfolk",
+    "ability": "Каждой ночью выберите живого игрока. Если вы выбрали Демона, он меняется с вами ролями и стороной, а затем становится отравлен.",
+    "firstNight": 32,
+    "otherNight": 3
+  },
+  {
+    "id": "3_sectsvioletsrussion",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/Sects-Violets-russion/3_sectsvioletsrussion.png",
+    "firstNightReminder": "Покажите жестом число (0, 1, 2...) игроков, чья способность дала сбой из-за чужой способности.",
+    "otherNightReminder": "Покажите жестом число (0, 1, 2...) игроков, чья способность дала сбой из-за чужой способности.",
+    "reminders": [
+      "Сбой"
+    ],
+    "name": "Математик",
+    "team": "townsfolk",
+    "ability": "Каждой ночью вы узнаете, у скольких игроков некорректно сработала способность (с прошлого рассвета) из-за чужой способности.",
+    "firstNight": 38,
+    "otherNight": 20
+  },
+  {
+    "id": "4_sectsvioletsrussion",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/Sects-Violets-russion/4_sectsvioletsrussion.png",
+    "otherNightReminder": "Кивните (да) или покачайте головой (нет) в зависимости от того, голосовал ли этим днем Демон. Отметьте Цветочницу маркером \"Демон не голосовал\" и уберите маркер \"Демон голосовал\", если он был.",
+    "reminders": [
+      "Демон голосовал",
+      "Демон не голосовал"
+    ],
+    "name": "Цветочница",
+    "team": "townsfolk",
+    "ability": "Каждой ночью* вы узнаете, голосовал ли сегодня Демон.",
+    "otherNight": 15
+  },
+  {
+    "id": "5_sectsvioletsrussion",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/Sects-Violets-russion/5_sectsvioletsrussion.png",
+    "otherNightReminder": "Кивните (да) или покачайте головой (нет) в зависимости от того, выдвигал ли днем кто-то из Приспешников кого-либо. Разместите жетон \"Приспешники не выдвигали\", а жетон \"Приспешник выдвигал\" уберите, если он размещен.",
+    "reminders": [
+      "Приспешник выдвигал",
+      "Приспешники не выдвигали"
+    ],
+    "name": "Глашатай",
+    "team": "townsfolk",
+    "ability": "Каждой ночью* вы узнаете, выдвигал ли сегодня Приспешник.",
+    "otherNight": 16
+  },
+  {
+    "id": "6_sectsvioletsrussion",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/Sects-Violets-russion/6_sectsvioletsrussion.png",
+    "otherNightReminder": "Покажите жестом (0, 1, 2...) число мертвых злых игроков.",
+    "name": "Пророк",
+    "team": "townsfolk",
+    "ability": "Каждой ночью* вы узнаете, сколько злых игроков среди мертвых.",
+    "otherNight": 17
+  },
+  {
+    "id": "7_sectsvioletsrussion",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/Sects-Violets-russion/7_sectsvioletsrussion.png",
+    "name": "Савант",
+    "team": "townsfolk",
+    "ability": "Каждый день вы можете наедине узнать у Рассказчика 2 факта: 1 истинный и 1 ложный."
+  },
+  {
+    "id": "8_sectsvioletsrussion",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/Sects-Violets-russion/8_sectsvioletsrussion.png",
+    "firstNightReminder": "Портниха либо качанием головы отказывается действовать, либо указывает на двух других игроков. Если Портниха выбрала игроков, кивните (да) или покачайте головой (нет) в зависимости от того, на одной ли они стороне.",
+    "otherNightReminder": "Если Портниха еще не применяла способность: Портниха либо качанием головы отказывается действовать, либо указывает на двух других игроков. Если Портниха выбрала игроков, кивните (да) или покачайте головой (нет) в зависимости от того, на одной ли они стороне.",
+    "reminders": [
+      "Истрачено"
+    ],
+    "name": "Портниха",
+    "team": "townsfolk",
+    "ability": "Один раз за игру, ночью, можете выбрать 2 игроков (кроме себя). Вы узнаете, на одной ли они стороне.",
+    "firstNight": 37,
+    "otherNight": 18
+  },
+  {
+    "id": "9_sectsvioletsrussion",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/Sects-Violets-russion/9_sectsvioletsrussion.png",
+    "firstNightReminder": "Философ либо качанием головы отказывается действовать, либо указывает на добрую роль в списке. Если он выбрал роль: замените жетон Философа жетоном этой роли. Или же, если эта роль есть в игре, отметьте ее владельца жетоном \"Пьян\", а Философа - жетоном \"Не Философ\".",
+    "otherNightReminder": "Если Философ еще не применял свою способность: Философ либо качанием головы отказывается действовать, либо указывает на добрую роль в списке. Если он выбрал роль: замените жетон Философа жетоном этой роли. Или же, если эта роль есть в игре, отметьте ее владельца жетоном \"Пьян\", а Философа - жетоном \"Не Философ\".",
+    "reminders": [
+      "Не Философ",
+      "Пьян"
+    ],
+    "name": "Философ",
+    "team": "townsfolk",
+    "ability": "Один раз за игру, ночью, выберите добрую роль: вы получите способность этой роли. Если она присутствует в игре, ее владелец становится пьян.",
+    "firstNight": 31,
+    "otherNight": 2
+  },
+  {
+    "id": "10_sectsvioletsrussion",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/Sects-Violets-russion/10_sectsvioletsrussion.png",
+    "reminders": [
+      "Истрачено"
+    ],
+    "name": "Художник",
+    "team": "townsfolk",
+    "ability": "Один раз за игру днем можете тайно задать Рассказчику вопрос, подразумевающий ответ да/нет."
+  },
+  {
+    "id": "11_sectsvioletsrussion",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/Sects-Violets-russion/11_sectsvioletsrussion.png",
+    "otherNightReminder": "Если предыдущий день был первым днем для Жонглера, покажите жестом число (0, 1, 2...) жетонов \"Верно\". Уберите эти жетоны.",
+    "reminders": [
+      "Верно"
+    ],
+    "name": "Жонглер",
+    "team": "townsfolk",
+    "ability": "В первый день можете открыто сделать до пяти попыток угадать роль какого-либо или каких-либо игроков. Следующей ночью вы узнаете, сколько догадок были верными.",
+    "otherNight": 19
+  },
+  {
+    "id": "12_sectsvioletsrussion",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/Sects-Violets-russion/12_sectsvioletsrussion.png",
+    "otherNightReminder": "Если Мудрец убит Демоном, укажите на двух игроков, из которых один - этот Демон.",
+    "name": "Мудрец",
+    "team": "townsfolk",
+    "ability": "Если Демон убил вас, вы узнаете 2 игроков, 1 из которых - он.",
+    "otherNight": 13
+  },
+  {
+    "id": "13_sectsvioletsrussion",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/Sects-Violets-russion/13_sectsvioletsrussion.png",
+    "name": "Мутант",
+    "team": "outsider",
+    "ability": "Если вы \"помешаны\" на том, что вы Изгой, вы иногда можете быть казнены."
+  },
+  {
+    "id": "14_sectsvioletsrussion",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/Sects-Violets-russion/14_sectsvioletsrussion.png",
+    "otherNightReminder": "Выберите игрока, который опьянеет.",
+    "reminders": [
+      "Пьян"
+    ],
+    "name": "Душечка",
+    "team": "outsider",
+    "ability": "Когда вы умираете, 1 игрок становится пьян до конца игры.",
+    "otherNight": 12
+  },
+  {
+    "id": "15_sectsvioletsrussion",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/Sects-Violets-russion/15_sectsvioletsrussion.png",
+    "otherNightReminder": "Если Брадобрей сегодня умер: разбудите Демона. Покажите ему карточку \"Этот персонаж выбрал вас\", а затем жетон Брадобрея. Демон либо качанием головы отказывается действовать, либо указывает на 2 игроков. Если Демон выбрал игроков, поменяйте их роли местами. Разбудите каждого из игроков по очереди, покажите им карточку \"Вы являетесь\", а затем жетон их новой роли.",
+    "reminders": [
+      "Стрижка ночью"
+    ],
+    "name": "Брадобрей",
+    "team": "outsider",
+    "ability": "Если вы умерли сегодня или этой ночью, Демон может ночью выбрать 2 игроков (но не другого Демона): эти игроки меняются ролями.",
+    "otherNight": 11
+  },
+  {
+    "id": "16_sectsvioletsrussion",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/Sects-Violets-russion/16_sectsvioletsrussion.png",
+    "name": "Растяпа",
+    "team": "outsider",
+    "ability": "Когда вы узнаете, что умерли, открыто укажите на 1 живого игрока. Если он злой, ваша команда проигрывает."
+  },
+  {
+    "id": "17_sectsvioletsrussion",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/Sects-Violets-russion/17_sectsvioletsrussion.png",
+    "firstNightReminder": "Разбудите Злого близнеца и его двойника. Удостоверьтесь, что они познакомились. Укажите на Злого близнеца и покажите жетон его роли его двойнику. Укажите на двойника и покажите его жетон роли Злому близнецу.",
+    "reminders": [
+      "Близнец"
+    ],
+    "name": "Злой близнец",
+    "team": "minion",
+    "ability": "Вы и игрок из противоположной команды знаете личность и роли друг друга. Если доброго игрока в данной паре казнят, зло побеждает. Пока вы оба живы, добро не может победить.",
+    "firstNight": 33
+  },
+  {
+    "id": "18_sectsvioletsrussion",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/Sects-Violets-russion/18_sectsvioletsrussion.png",
+    "firstNightReminder": "Ведьма указывает на игрока. Если этот игрок выдвигает кого-то на следующий день, то немедленно умирает.",
+    "otherNightReminder": "Если живы 4 или больше игроков: Ведьма указывает на игрока. Если этот игрок выдвигает кого-то на следующий день, то немедленно умирает.",
+    "reminders": [
+      "Проклятье"
+    ],
+    "name": "Ведьма",
+    "team": "minion",
+    "ability": "Каждой ночью выберите игрока: если завтра он кого-то выдвинет, то тут же умрет. Если живы только 3 игрока, вы теряете эту способность.",
+    "firstNight": 34,
+    "otherNight": 4
+  },
+  {
+    "id": "19_sectsvioletsrussion",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/Sects-Violets-russion/19_sectsvioletsrussion.png",
+    "firstNightReminder": "Цереновус указывает на игрока, а затем на роль в списке. Разбудите этого игрока и покажите ему табличку \"Этот персонаж выбрал вас\", затем жетон Цереновуса, затем жетон выбранной роли. Если назавтра этот игрок не будет помешан на том, что является этой ролью, вы можете его казнить.",
+    "otherNightReminder": "Цереновус указывает на игрока, а затем на роль в списке. Разбудите этого игрока и покажите ему табличку \"Этот персонаж выбрал вас\", затем жетон Цереновуса, затем жетон выбранной роли. Если назавтра этот игрок не будет помешан на том, что является этой ролью, вы можете его казнить.",
+    "reminders": [
+      "Помешан"
+    ],
+    "name": "Цереновус",
+    "team": "minion",
+    "ability": "Каждой ночью выберите игрока и добрую роль: завтра этот игрок иногда может быть казнен, если не будет \"помешан\" на том, что является этой ролью.",
+    "firstNight": 35,
+    "otherNight": 5
+  },
+  {
+    "id": "20_sectsvioletsrussion",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/Sects-Violets-russion/20_sectsvioletsrussion.png",
+    "otherNightReminder": "Яга указывает на игрока и на роль в списке. Если этой роли нет в игре, разбудите выбранного игрока, покажите ему карточку \"Вы являетесь\" и нужный жетон роли. Если роль в игре есть, ничего не происходит.",
+    "name": "Яга",
+    "team": "minion",
+    "ability": "Каждой ночью* выберите игрока и роль: выбранный игрок получит эту роль, если она отсутствовала в игре. Если вы превратили кого-то в Демона, этой ночью Рассказчик решает, кто и как умрет.",
+    "otherNight": 6
+  },
+  {
+    "id": "21_sectsvioletsrussion",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/Sects-Violets-russion/21_sectsvioletsrussion.png",
+    "otherNightReminder": "Фан Гу указывает на игрока. Этот игрок умирает. Или же, если этот игрок - Изгой, и в игре нет другого Фан Гу, вместо выбранного игрока умирает Фан Гу. Выбранный игрок становится злым Фан Гу. Разбудите нового Фан Гу. Покажите ему карточку \"Вы являетесь\", затем жетон Фан Гу и жест, обозначающий зло (палец вниз).",
+    "reminders": [
+      "Мертв",
+      "Превращал"
+    ],
+    "setup": true,
+    "name": "Фан Гу",
+    "team": "demon",
+    "ability": "Каждой ночью* выберите игрока: он умирает. Первый Изгой, убитый этой способностью, становится злым Фан Гу, а вместо него умираете вы. [+1 Изгой]",
+    "otherNight": 7
+  },
+  {
+    "id": "22_sectsvioletsrussion",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/Sects-Violets-russion/22_sectsvioletsrussion.png",
+    "otherNightReminder": "Вигормортис указывает на игрока. Этот игрок умирает. Если это Приспешник, он сохраняет свою способность, а один из его соседей-Горожан становится отравлен.",
+    "reminders": [
+      "Имеет способность",
+      "Мертв",
+      "Отравлен"
+    ],
+    "setup": true,
+    "name": "Вигормортис",
+    "team": "demon",
+    "ability": "Каждой ночью* выберите игрока: он умирает. Убитые вами Приспешники сохраняют свою способность, а один из их соседей-Горожан становится отравлен. [-1 Изгой]",
+    "otherNight": 10
+  },
+  {
+    "id": "23_sectsvioletsrussion",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/Sects-Violets-russion/23_sectsvioletsrussion.png",
+    "otherNightReminder": "Но Дащи указывает на игрока. Этот игрок умирает.",
+    "reminders": [
+      "Мертв",
+      "Отравлен"
+    ],
+    "name": "Но Дащи",
+    "team": "demon",
+    "ability": "Каждой ночью* выберите игрока: этот игрок умирает. Два ваших ближайших соседа-Горожанина отравлены.",
+    "otherNight": 8
+  },
+  {
+    "id": "24_sectsvioletsrussion",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/Sects-Violets-russion/24_sectsvioletsrussion.png",
+    "otherNightReminder": "Вортокс указывает на игрока. Этот игрок умирает.",
+    "reminders": [
+      "Мертв"
+    ],
+    "name": "Вортокс",
+    "team": "demon",
+    "ability": "Каждой ночью* выберите игрока: он умирает. Способности Горожан дают только ложную информацию. Если день завершается без казни, зло побеждает.",
+    "otherNight": 9
+  }
+]

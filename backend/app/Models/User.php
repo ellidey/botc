@@ -4,6 +4,7 @@ namespace App\Models;
 
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
@@ -24,6 +25,8 @@ class User extends Authenticatable
         'email',
         'password',
         'avatar',
+        'room_id',
+        'table_seat',
     ];
 
     /**
@@ -55,5 +58,13 @@ class User extends Authenticatable
     public function createdRooms(): HasMany
     {
         return $this->hasMany(Room::class, 'creator_id');
+    }
+
+    /**
+     * Active room where user is seated.
+     */
+    public function room(): BelongsTo
+    {
+        return $this->belongsTo(Room::class, 'room_id');
     }
 }

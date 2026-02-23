@@ -6,6 +6,14 @@ const props = defineProps({
     type: String,
     default: 'Создать игру',
   },
+  submitting: {
+    type: Boolean,
+    default: false,
+  },
+  errorMessage: {
+    type: String,
+    default: '',
+  },
 })
 
 const emit = defineEmits(['close', 'submit'])
@@ -22,7 +30,7 @@ function generateSessionId() {
 const sessionId = ref(generateSessionId())
 const isPublic = ref(false)
 
-const canSubmit = computed(() => sessionId.value.trim().length > 0)
+const canSubmit = computed(() => !props.submitting && sessionId.value.trim().length > 0)
 const visibilityLabel = computed(() => (isPublic.value ? 'Публичная' : 'Приватная'))
 const visibilityHint = computed(() =>
   isPublic.value
@@ -31,11 +39,15 @@ const visibilityHint = computed(() =>
 )
 
 function closeModal() {
+  if (props.submitting) {
+    return
+  }
+
   emit('close')
 }
 
 function submitForm() {
-  if (!canSubmit.value) {
+  if (!canSubmit.value || props.submitting) {
     return
   }
 
@@ -46,11 +58,15 @@ function submitForm() {
 }
 
 function regenerateSessionId() {
+  if (props.submitting) {
+    return
+  }
+
   sessionId.value = generateSessionId()
 }
 
 function handleEscape(event) {
-  if (event.key === 'Escape') {
+  if (event.key === 'Escape' && !props.submitting) {
     closeModal()
   }
 }
@@ -66,10 +82,16 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="create-modal-backdrop" @click.self="closeModal">
-    <section class="create-modal" role="dialog" aria-modal="true" :aria-label="title">
+    <section class="create-modal" role="dialog" aria-modal="true" :aria-label="title" :aria-busy="submitting">
       <header class="create-modal-header">
         <h3>{{ title }}</h3>
-        <button type="button" class="create-modal-close" aria-label="Закрыть создание игры" @click="closeModal">
+        <button
+          type="button"
+          class="create-modal-close"
+          aria-label="Закрыть создание игры"
+          :disabled="submitting"
+          @click="closeModal"
+        >
           <i class="ri-close-line" aria-hidden="true"></i>
         </button>
       </header>
@@ -82,13 +104,15 @@ onBeforeUnmount(() => {
               v-model="sessionId"
               type="text"
               inputmode="text"
-              placeholder="Например: TB-4821"
+              placeholder="Например: Моя комната 1"
               autocomplete="off"
+              :disabled="submitting"
             />
             <button
               type="button"
               class="regen-button"
               aria-label="Сгенерировать новый идентификатор"
+              :disabled="submitting"
               @click="regenerateSessionId"
             >
               <i class="ri-refresh-line" aria-hidden="true"></i>
@@ -103,7 +127,7 @@ onBeforeUnmount(() => {
           </div>
 
           <label class="toggle">
-            <input v-model="isPublic" type="checkbox" />
+            <input v-model="isPublic" type="checkbox" :disabled="submitting" />
             <span class="toggle-track"><span class="toggle-thumb"></span></span>
             <span class="toggle-text">Публичная игра</span>
           </label>
@@ -112,9 +136,16 @@ onBeforeUnmount(() => {
         </div>
 
         <div class="create-actions">
-          <button type="button" class="create-action" @click="closeModal">Отмена</button>
-          <button type="submit" class="create-action is-primary" :disabled="!canSubmit">Создать</button>
+          <button type="button" class="create-action" :disabled="submitting" @click="closeModal">Отмена</button>
+          <button type="submit" class="create-action is-primary" :disabled="!canSubmit">
+            {{ submitting ? 'Создание...' : 'Создать' }}
+          </button>
         </div>
+
+        <p v-if="errorMessage" class="create-error" role="alert">
+          <i class="ri-error-warning-line" aria-hidden="true"></i>
+          <span>{{ errorMessage }}</span>
+        </p>
       </form>
     </section>
   </div>

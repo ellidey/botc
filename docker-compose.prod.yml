@@ -30,15 +30,60 @@ services:
       postgres:
         condition: service_healthy
     expose:
-      - "8000"
+      - "9000"
+    volumes:
+      - backend_vendor_prod:/var/www/html/vendor
+      - backend_bootstrap_cache_prod:/var/www/html/bootstrap/cache
+      - backend_public_storage_prod:/var/www/html/storage/app/public
     command: >
       sh -c "cp .env.production .env
       && rm -f bootstrap/cache/config.php
+      && if [ ! -f vendor/autoload.php ] || [ ! -f vendor/brick/math/src/BigNumber.php ]; then find vendor -mindepth 1 -maxdepth 1 -exec rm -rf {} + || true; composer install --no-dev --no-interaction --prefer-dist --optimize-autoloader; fi
       && php artisan config:clear
       && php artisan package:discover --ansi
       && php artisan migrate --force
       && php artisan storage:link --force
-      && php artisan serve --host=0.0.0.0 --port=8000"
+      && php-fpm -F"
+
+  backend_nginx:
+    image: nginx:1.27-alpine
+    container_name: botc_backend_nginx_prod
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_started
+    volumes:
+      - ./backend/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+      - backend_public_storage_prod:/var/www/html/storage/app/public:ro
+    expose:
+      - "80"
+
+  backend_reverb:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.prod
+    container_name: botc_backend_reverb_prod
+    restart: unless-stopped
+    working_dir: /var/www/html
+    env_file:
+      - ./backend/.env.production
+    depends_on:
+      postgres:
+        condition: service_healthy
+      backend:
+        condition: service_started
+    ports:
+      - "8080:8080"
+    volumes:
+      - backend_vendor_prod:/var/www/html/vendor
+      - backend_bootstrap_cache_prod:/var/www/html/bootstrap/cache
+    command: >
+      sh -c "cp .env.production .env
+      && rm -f bootstrap/cache/config.php
+      && while [ ! -f vendor/autoload.php ] || [ ! -f vendor/brick/math/src/BigNumber.php ]; do sleep 1; done
+      && php artisan config:clear
+      && php artisan package:discover --ansi
+      && php artisan reverb:start --host=0.0.0.0 --port=8080"
 
   backend_scheduler:
     build:
@@ -54,9 +99,15 @@ services:
         condition: service_healthy
       backend:
         condition: service_started
+      backend_reverb:
+        condition: service_started
+    volumes:
+      - backend_vendor_prod:/var/www/html/vendor
+      - backend_bootstrap_cache_prod:/var/www/html/bootstrap/cache
     command: >
       sh -c "cp .env.production .env
       && rm -f bootstrap/cache/config.php
+      && while [ ! -f vendor/autoload.php ] || [ ! -f vendor/brick/math/src/BigNumber.php ]; do sleep 1; done
       && php artisan config:clear
       && while true; do php artisan schedule:run --no-interaction; sleep 60; done"
 
@@ -67,9 +118,13 @@ services:
     container_name: botc_frontend_prod
     restart: unless-stopped
     depends_on:
-      - backend
+      - backend_nginx
+      - backend_reverb
     ports:
       - "80:80"
 
 volumes:
   postgres_data_prod:
+  backend_vendor_prod:
+  backend_bootstrap_cache_prod:
+  backend_public_storage_prod:

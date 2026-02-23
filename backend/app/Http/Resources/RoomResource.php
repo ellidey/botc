@@ -14,13 +14,31 @@ class RoomResource extends JsonResource
      */
     public function toArray(Request $request): array
     {
+        $script = $this->script;
+        $scriptPayload = null;
+
+        if ($script !== null) {
+            $scriptPayload = [
+                'id' => $script->id,
+                'name' => $script->name,
+                'image' => $script->image,
+            ];
+
+            if (array_key_exists('json', $script->getAttributes())) {
+                $scriptPayload['json'] = $script->json;
+            }
+        }
+
         return [
             'id' => $this->id,
             'identifier' => $this->identifier,
             'type' => $this->type,
+            'script_id' => $this->script_id,
+            'script' => $scriptPayload,
             'creator' => [
                 'id' => $this->creator?->id,
                 'name' => $this->creator?->name,
+                'avatar' => $this->creator?->avatar,
             ],
             'closed_at' => $this->closed_at,
             'deleted_at' => $this->deleted_at,

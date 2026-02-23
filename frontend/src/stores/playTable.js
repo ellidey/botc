@@ -26,13 +26,14 @@ const initialPlayers = [
 ]
 
 const initialRooms = [
-  { id: 'town-square', name: 'Городская площадь' },
-  { id: 'balcony', name: 'Балкон для шепота' },
+  { id: 'monastery', name: 'Монастырь' },
+  { id: 'church', name: 'Церковь' },
+  { id: 'cemetery', name: 'Кладбище' },
   { id: 'library', name: 'Библиотека' },
-  { id: 'cellar', name: 'Подвал' },
+  { id: 'laboratory', name: 'Лаборатория' },
 ]
 
-const defaultRoomId = 'town-square'
+const defaultRoomId = null
 
 export const usePlayTableStore = defineStore('playTable', () => {
   const scriptSetStore = useScriptSetStore()
@@ -100,6 +101,13 @@ export const usePlayTableStore = defineStore('playTable', () => {
     player.roomId = roomId
   }
 
+  function leavePlayerRoom(playerId = selectedPlayerId.value) {
+    const player = getPlayer(playerId)
+    if (!player || !player.roomId) return
+
+    player.roomId = null
+  }
+
   function assignCharacter(characterId, playerId = selectedPlayerId.value) {
     const player = getPlayer(playerId)
     if (!player || !characterId) return
@@ -143,6 +151,7 @@ export const usePlayTableStore = defineStore('playTable', () => {
     toggleHand,
     toggleLifeState,
     movePlayerToRoom,
+    leavePlayerRoom,
     assignCharacter,
     clearCharacter,
     requestPrivateChat,

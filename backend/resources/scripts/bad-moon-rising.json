@@ -1,0 +1,316 @@
+[
+  {
+    "id": "_meta",
+    "name": "Восход кровавой луны",
+    "almanac": "https://www.bloodstar.xyz/p/ZeroOne/Bad-Moon-Rising-russion/almanac.html"
+  },
+  {
+    "id": "24_badmoonrisingrussion",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/Bad-Moon-Rising-russion/24_badmoonrisingrussion.png",
+    "firstNightReminder": "Отправьте помеченного игрока и его роль.",
+    "otherNightReminder": "Если внук Бабули был убит Демоном этой ночью: Бабуля умирает.",
+    "reminders": [
+      "Внук"
+    ],
+    "name": "Бабуля",
+    "team": "townsfolk",
+    "ability": "Вы начинаете игру, зная личность и роль одного из добрых игроков. Если этого игрока убивает Демон, вы тоже умираете.",
+    "firstNight": 38,
+    "otherNight": 20
+  },
+  {
+    "id": "_badmoonrisingrussion",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/Bad-Moon-Rising-russion/_badmoonrisingrussion.png",
+    "firstNightReminder": "Моряк указывает на игрока. Либо Моряк, либо выбранный игрок становится пьян.",
+    "otherNightReminder": "Ранее опьяневший игрок трезвеет. Моряк указывает на игрока. Либо Моряк, либо выбранный игрок становится пьян.",
+    "reminders": [
+      "Пьян"
+    ],
+    "name": "Моряк",
+    "team": "townsfolk",
+    "ability": "Каждой ночью выберите живого игрока: один из вас пьянеет до заката. Вы не можете умереть.",
+    "firstNight": 32,
+    "otherNight": 2
+  },
+  {
+    "id": "1_badmoonrisingrussion",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/Bad-Moon-Rising-russion/1_badmoonrisingrussion.png",
+    "firstNightReminder": "Горничная указывает на двух игроков. Отправьте число, равное количеству игроков среди этих двух, которые этой ночью проснулись благодаря своей способности.",
+    "otherNightReminder": "Горничная указывает на двух игроков. Отправьте число, равное количеству игроков среди этих двух, которые этой ночью проснулись благодаря своей способности.",
+    "name": "Горничная",
+    "team": "townsfolk",
+    "ability": "Каждой ночью выберите 2 живых игроков (кроме себя): вы узнаете, сколько из них проснулось этой ночью в результате действия своей способности.",
+    "firstNight": 37,
+    "otherNight": 19
+  },
+  {
+    "id": "2_badmoonrisingrussion",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/Bad-Moon-Rising-russion/2_badmoonrisingrussion.png",
+    "otherNightReminder": "Экзорцист выбирает игрока (не того же, которого выбирал прошлой ночью). Если этот игрок - Демон: разбудите Демона. Покажите ему игрока и роль Экзорциста. Этой ночью Демон не сможет действовать.",
+    "reminders": [
+      "Выбран"
+    ],
+    "name": "Экзорцист",
+    "team": "townsfolk",
+    "ability": "Каждой ночью* выберите игрока (не того же, что прошлой ночью). Если это был Демон, то он узнает вашу роль и личность, но этой ночью больше не просыпается.",
+    "otherNight": 8
+  },
+  {
+    "id": "3_badmoonrisingrussion",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/Bad-Moon-Rising-russion/3_badmoonrisingrussion.png",
+    "otherNightReminder": "Снимите маркеры с игроков, защищенных и опьяневших ранее. Трактирщик выбирает двух игроков. Оба они защищены. Один из них пьян.",
+    "reminders": [
+      "Защищен",
+      "Пьян"
+    ],
+    "name": "Трактирщик",
+    "team": "townsfolk",
+    "ability": "Каждой ночью* выберите 2 игроков: этой ночью они не могут умереть, но 1 из них станет пьян до заката.",
+    "otherNight": 4
+  },
+  {
+    "id": "4_badmoonrisingrussion",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/Bad-Moon-Rising-russion/4_badmoonrisingrussion.png",
+    "otherNightReminder": "Азартный игрок выбирает игрока и роль. Если догадка неверная, Игрок умирает.",
+    "reminders": [
+      "Мертв"
+    ],
+    "name": "Азартный игрок",
+    "team": "townsfolk",
+    "ability": "Каждой ночью* выберите игрока и попробуйте угадать его роль. Если вы угадали неправильно, то умираете.",
+    "otherNight": 5
+  },
+  {
+    "id": "5_badmoonrisingrussion",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/Bad-Moon-Rising-russion/5_badmoonrisingrussion.png",
+    "otherNightReminder": "Если открытое заявление Сплетницы было истинным: выберите игрока, который этой ночью не защищен от смерти. Этот игрок умирает.",
+    "reminders": [
+      "Мертв"
+    ],
+    "name": "Сплетница",
+    "team": "townsfolk",
+    "ability": "Каждый день вы можете открыто сделать некое заявление. Ночью, если заявление было истинным, кто-то из игроков умирает.",
+    "otherNight": 15
+  },
+  {
+    "id": "6_badmoonrisingrussion",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/Bad-Moon-Rising-russion/6_badmoonrisingrussion.png",
+    "firstNightReminder": "Льстец либо отказывается действовать, либо выбирает роль. Если Льстец применил способность и выбранная роль находится в игре, ее владелец становится пьян.",
+    "otherNightReminder": "Уменьшите счетчик дней рядом с помеченным пьяным игроком на 1. Если Льстец еще не применял способность: Льстец либо отказывается действовать, либо выбирает роль. Если Льстец применил способность и выбранная роль находится в игре, ее владелец становится пьян.",
+    "reminders": [
+      "Истрачено",
+      "Пьян 1",
+      "Пьян 2",
+      "Пьян 3"
+    ],
+    "name": "Льстец",
+    "team": "townsfolk",
+    "ability": "Один раз за игру ночью вы можете выбрать роль: ее владелец станет пьян на 3 ночи и 3 дня.",
+    "firstNight": 33,
+    "otherNight": 3
+  },
+  {
+    "id": "7_badmoonrisingrussion",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/Bad-Moon-Rising-russion/7_badmoonrisingrussion.png",
+    "otherNightReminder": "Если Профессор не применял способность: Профессор либо отказывается действовать, либо выбирает игрока. Если этот игрок - Горожанин, он оживает.",
+    "reminders": [
+      "Жив",
+      "Истрачено"
+    ],
+    "name": "Профессор",
+    "team": "townsfolk",
+    "ability": "Один раз за игру, ночью*, выберите мертвого игрока. Если это Горожанин, он воскресает.",
+    "otherNight": 16
+  },
+  {
+    "id": "8_badmoonrisingrussion",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/Bad-Moon-Rising-russion/8_badmoonrisingrussion.png",
+    "reminders": [
+      "Все пьяны"
+    ],
+    "name": "Менестрель",
+    "team": "townsfolk",
+    "ability": "Когда Приспешника убивают на казни, все остальные игроки (кроме Странников) становятся пьяными до конца завтрашнего дня."
+  },
+  {
+    "id": "9_badmoonrisingrussion",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/Bad-Moon-Rising-russion/9_badmoonrisingrussion.png",
+    "reminders": [
+      "Не может умереть"
+    ],
+    "name": "Чаевница",
+    "team": "townsfolk",
+    "ability": "Если оба ваших живых соседа - добрые, они не могут умереть."
+  },
+  {
+    "id": "10_badmoonrisingrussion",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/Bad-Moon-Rising-russion/10_badmoonrisingrussion.png",
+    "name": "Пацифист",
+    "team": "townsfolk",
+    "ability": "Казненные добрые игроки могут не умереть."
+  },
+  {
+    "id": "11_badmoonrisingrussion",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/Bad-Moon-Rising-russion/11_badmoonrisingrussion.png",
+    "reminders": [
+      "Истрачено"
+    ],
+    "name": "Шут",
+    "team": "townsfolk",
+    "ability": "Когда вы должны умереть в первый раз, вы не умираете."
+  },
+  {
+    "id": "12_badmoonrisingrussion",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/Bad-Moon-Rising-russion/12_badmoonrisingrussion.png",
+    "otherNightReminder": "Умелец может умереть.",
+    "reminders": [
+      "Мертв"
+    ],
+    "name": "Умелец",
+    "team": "outsider",
+    "ability": "Иногда вы можете умереть просто так.",
+    "otherNight": 17
+  },
+  {
+    "id": "13_badmoonrisingrussion",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/Bad-Moon-Rising-russion/13_badmoonrisingrussion.png",
+    "otherNightReminder": "Если Дитя луны узнал о смерте, запросите выбор игрока: если тот игрок добрый, он умирает.",
+    "reminders": [
+      "Мертв"
+    ],
+    "name": "Дитя луны",
+    "team": "outsider",
+    "ability": "Когда вы узнаете, что умерли, открыто укажите на 1 живого игрока. Если этот игрок добрый, ночью он умрет.",
+    "otherNight": 18
+  },
+  {
+    "id": "14_badmoonrisingrussion",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/Bad-Moon-Rising-russion/14_badmoonrisingrussion.png",
+    "reminders": [
+      "Пьян"
+    ],
+    "name": "Наемник",
+    "team": "outsider",
+    "ability": "Каждой ночью первый игрок, выбравший вас своей способностью, становится пьян до заката. Вы переходите на его сторону."
+  },
+  {
+    "id": "15_badmoonrisingrussion",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/Bad-Moon-Rising-russion/15_badmoonrisingrussion.png",
+    "firstNightReminder": "Если игроков >6: отправьте Безумцу столько игроков, сколько Приспешников должно быть в игре. Покажите ему 3 любых добрых ролей. Если Безумцу досталась роль Демона, который просыпается этой ночью: позвольте Безумцу совершить действия этого Демона. Разместите маркер \"Атака\" соответствующим образом. Разбудите Демона, покажите ему маркер его настоящей роли Демона, затем укажите на игрока-Безумца. Если Безумец атаковал игроков: укажите настоящему Демону на этих игроков. Уберите жетоны \"Атака\".",
+    "otherNightReminder": "Позвольте Безумцу совершить действия Демона. Разместите маркер \"Атака\" соответствующим образом. Если Безумец атаковал игроков: разбудите Демона, покажите ему маркер \"Атака\", затем укажите на атакованных игроков. Уберите маркер \"Атака\".",
+    "reminders": [
+      "Атака 1",
+      "Атака 2",
+      "Атака 3"
+    ],
+    "name": "Безумец",
+    "team": "outsider",
+    "ability": "Вам кажется, что вы - Демон, но это не так. Настоящий Демон знает, кто вы и кого вы выбираете ночью.",
+    "firstNight": 21,
+    "otherNight": 7
+  },
+  {
+    "id": "16_badmoonrisingrussion",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/Bad-Moon-Rising-russion/16_badmoonrisingrussion.png",
+    "firstNightReminder": "Покажите Крестному отцу все роли Изгоев, присутствующих в игре.",
+    "otherNightReminder": "Если сегодня умер Изгой: Крестный отец выбирает игрока. Этот игрок умирает.",
+    "reminders": [
+      "Мертв",
+      "Умер сегодня"
+    ],
+    "setup": true,
+    "name": "Крестный отец",
+    "team": "minion",
+    "ability": "Вы начинаете игру, зная, какие Изгои присутствуют в игре. Если днем умирает Изгой, ночью выберите игрока: он умирает. [-1 или +1 Изгой]",
+    "firstNight": 34,
+    "otherNight": 14
+  },
+  {
+    "id": "17_badmoonrisingrussion",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/Bad-Moon-Rising-russion/17_badmoonrisingrussion.png",
+    "firstNightReminder": "Адвокат дьявола указывает на живого игрока. Этот игрок назавтра не умирает от казни.",
+    "otherNightReminder": "Адвокат дьявола указывает на живого игрока (не того же, которого выбирал прошлой ночью). Этот игрок назавтра не умирает от казни.",
+    "reminders": [
+      "Переживает казнь"
+    ],
+    "name": "Адвокат дьявола",
+    "team": "minion",
+    "ability": "Каждой ночью выберите живого игрока (не того же, что в прошлый раз). Назавтра этот игрок не может умереть от казни.",
+    "firstNight": 35,
+    "otherNight": 6
+  },
+  {
+    "id": "18_badmoonrisingrussion",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/Bad-Moon-Rising-russion/18_badmoonrisingrussion.png",
+    "otherNightReminder": "Если Убийца еще не применял свою способность: Убийца отказывается действовать или указывает на игрока. Тот игрок умирает.",
+    "reminders": [
+      "Истрачено",
+      "Мертв"
+    ],
+    "name": "Убийца",
+    "team": "minion",
+    "ability": "Один раз за игру, ночью*, можете выбрать игрока. Этот игрок умрет, даже если по какой-то причине не должен был.",
+    "otherNight": 13
+  },
+  {
+    "id": "19_badmoonrisingrussion",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/Bad-Moon-Rising-russion/19_badmoonrisingrussion.png",
+    "name": "Кукловод",
+    "team": "minion",
+    "ability": "Если Демон убит на казни и игра должна завершиться, продолжайте играть еще 1 день. Если в этот день казнят игрока, команда казненного проигрывает."
+  },
+  {
+    "id": "20_badmoonrisingrussion",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/Bad-Moon-Rising-russion/20_badmoonrisingrussion.png",
+    "otherNightReminder": "Если никто не умер днем: Зомбул выбирает игрока. Этот игрок умирает.",
+    "reminders": [
+      "Мертв",
+      "Умер сегодня"
+    ],
+    "name": "Зомбул",
+    "team": "demon",
+    "ability": "Каждой ночью*, если этим днем никто не умер, выберите игрока: он умирает. Когда вы умираете в первый раз, то остаетесь в живых, но представляетесь мертвым.",
+    "otherNight": 9
+  },
+  {
+    "id": "21_badmoonrisingrussion",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/Bad-Moon-Rising-russion/21_badmoonrisingrussion.png",
+    "firstNightReminder": "Пукка выбирает игрока. Этот игрок отравлен.",
+    "otherNightReminder": "Пукка выбирает игрока. Этот игрок отравлен. Ранее отравленный игрок умирает.",
+    "reminders": [
+      "Мертв",
+      "Отравлен"
+    ],
+    "name": "Пукка",
+    "team": "demon",
+    "ability": "Каждой ночью выберите игрока: он становится отравлен. Отравленный вами ранее игрок умирает, затем становится здоров.",
+    "firstNight": 36,
+    "otherNight": 10
+  },
+  {
+    "id": "22_badmoonrisingrussion",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/Bad-Moon-Rising-russion/22_badmoonrisingrussion.png",
+    "otherNightReminder": "Один игрок, выбранный Шабалотом прошлой ночью, может быть воскрешен. Шабалот указывает на двух игроков. Эти игроки умирают.",
+    "reminders": [
+      "Жив",
+      "Мертв"
+    ],
+    "name": "Шабалот",
+    "team": "demon",
+    "ability": "Каждой ночью* выберите 2 игроков: они умирают. Один из мертвых игроков, выбранных прошлой ночью, может ожить.",
+    "otherNight": 11
+  },
+  {
+    "id": "23_badmoonrisingrussion",
+    "image": "https://www.bloodstar.xyz/p/ZeroOne/Bad-Moon-Rising-russion/23_badmoonrisingrussion.png",
+    "otherNightReminder": "Если По не стал выбирать прошлой ночью: По указывает на трех игроков. Иначе: По либо отказывается действовать, либо указывает на игрока. Выбранные игроки умирают.",
+    "reminders": [
+      "3 атаки",
+      "Мертв"
+    ],
+    "name": "По",
+    "team": "demon",
+    "ability": "Каждой ночью* можете выбрать игрока: этот игрок умирает. Если прошлой ночью вы не стали выбирать, то этой ночью можете выбрать 3 игроков.",
+    "otherNight": 12
+  }
+]

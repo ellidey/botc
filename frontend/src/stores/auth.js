@@ -4,10 +4,43 @@ import apiClient from '@/lib/api'
 
 const TOKEN_STORAGE_KEY = 'botc_access_token'
 const USER_STORAGE_KEY = 'botc_user'
+const PERSISTENCE_LOCAL = 'local'
+const PERSISTENCE_SESSION = 'session'
+
+function getStorage(mode) {
+  return mode === PERSISTENCE_SESSION ? sessionStorage : localStorage
+}
+
+function parseStoredUser(rawUser) {
+  if (!rawUser) return null
+
+  try {
+    return JSON.parse(rawUser)
+  } catch {
+    return null
+  }
+}
+
+function readPersistedSession(mode) {
+  const storage = getStorage(mode)
+
+  return {
+    token: storage.getItem(TOKEN_STORAGE_KEY),
+    user: parseStoredUser(storage.getItem(USER_STORAGE_KEY)),
+  }
+}
+
+function clearPersistedSession() {
+  localStorage.removeItem(TOKEN_STORAGE_KEY)
+  localStorage.removeItem(USER_STORAGE_KEY)
+  sessionStorage.removeItem(TOKEN_STORAGE_KEY)
+  sessionStorage.removeItem(USER_STORAGE_KEY)
+}
 
 export const useAuthStore = defineStore('auth', () => {
   const token = ref(null)
   const user = ref(null)
+  const persistenceMode = ref(PERSISTENCE_LOCAL)
   const loading = ref(false)
   const loggingOut = ref(false)
   const updatingName = ref(false)
@@ -27,21 +60,39 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   function initialize() {
-    token.value = localStorage.getItem(TOKEN_STORAGE_KEY)
-    user.value = null
-    localStorage.removeItem(USER_STORAGE_KEY)
+    const localSession = readPersistedSession(PERSISTENCE_LOCAL)
+    const sessionSession = readPersistedSession(PERSISTENCE_SESSION)
+    const useLocal = Boolean(localSession.token)
+    const activeSession = useLocal ? localSession : sessionSession
+
+    persistenceMode.value = useLocal ? PERSISTENCE_LOCAL : PERSISTENCE_SESSION
+    token.value = activeSession.token
+    user.value = activeSession.user
     applyToken(token.value)
   }
 
   function setUser(nextUser) {
     user.value = nextUser
 
-    if (nextUser) {
-      localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(nextUser))
+    if (!token.value) {
+      localStorage.removeItem(USER_STORAGE_KEY)
+      sessionStorage.removeItem(USER_STORAGE_KEY)
       return
     }
 
-    localStorage.removeItem(USER_STORAGE_KEY)
+    const storage = getStorage(persistenceMode.value)
+    const staleStorage = getStorage(
+      persistenceMode.value === PERSISTENCE_LOCAL ? PERSISTENCE_SESSION : PERSISTENCE_LOCAL,
+    )
+
+    if (nextUser) {
+      storage.setItem(USER_STORAGE_KEY, JSON.stringify(nextUser))
+      staleStorage.removeItem(USER_STORAGE_KEY)
+      return
+    }
+
+    storage.removeItem(USER_STORAGE_KEY)
+    staleStorage.removeItem(USER_STORAGE_KEY)
   }
 
   function patchUser(partialUser) {
@@ -49,18 +100,27 @@ export const useAuthStore = defineStore('auth', () => {
     setUser({ ...user.value, ...partialUser })
   }
 
-  function setSession(nextToken, nextUser) {
+  function setSession(nextToken, nextUser, remember = true) {
     token.value = nextToken
+    persistenceMode.value = remember ? PERSISTENCE_LOCAL : PERSISTENCE_SESSION
 
-    localStorage.setItem(TOKEN_STORAGE_KEY, nextToken)
+    clearPersistedSession()
+    const storage = getStorage(persistenceMode.value)
+    storage.setItem(TOKEN_STORAGE_KEY, nextToken)
+
+    if (nextUser) {
+      storage.setItem(USER_STORAGE_KEY, JSON.stringify(nextUser))
+    }
+
     setUser(nextUser)
     applyToken(nextToken)
   }
 
   function clearSession() {
     token.value = null
+    persistenceMode.value = PERSISTENCE_LOCAL
 
-    localStorage.removeItem(TOKEN_STORAGE_KEY)
+    clearPersistedSession()
     setUser(null)
     applyToken(null)
   }
@@ -69,10 +129,16 @@ export const useAuthStore = defineStore('auth', () => {
     loading.value = true
 
     try {
-      const { data } = await apiClient.post('/auth/login', payload)
+      const remember = Boolean(payload?.remember)
+      const loginPayload = {
+        email: payload?.email,
+        password: payload?.password,
+        remember,
+      }
+      const { data } = await apiClient.post('/auth/login', loginPayload)
       const authPayload = data?.data ?? {}
 
-      setSession(authPayload.access_token, authPayload.user)
+      setSession(authPayload.access_token, authPayload.user, remember)
 
       return data?.message || 'Вход выполнен успешно.'
     } finally {
@@ -87,7 +153,7 @@ export const useAuthStore = defineStore('auth', () => {
       const { data } = await apiClient.post('/auth/register', payload)
       const authPayload = data?.data ?? {}
 
-      setSession(authPayload.access_token, authPayload.user)
+      setSession(authPayload.access_token, authPayload.user, true)
 
       return data?.message || 'Регистрация выполнена успешно.'
     } finally {

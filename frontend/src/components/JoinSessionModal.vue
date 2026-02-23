@@ -56,12 +56,12 @@ onBeforeUnmount(() => {
             v-model="sessionId"
             type="text"
             inputmode="text"
-            placeholder="Например: LNUT6W"
+            placeholder="Например: Моя комната 1"
             autocomplete="off"
           />
         </label>
 
-        <p class="join-hint">Введите код сессии, который выдал рассказчик.</p>
+        <p class="join-hint">Введите идентификатор комнаты, который выдал рассказчик.</p>
 
         <div class="join-actions">
           <button type="button" class="join-action" @click="closeModal">Отмена</button>

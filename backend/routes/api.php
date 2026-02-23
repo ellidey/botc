@@ -16,7 +16,7 @@ Route::prefix('auth')->group(function (): void {
     Route::post('/register', [AuthController::class, 'register']);
     Route::post('/login', [AuthController::class, 'login']);
 
-    Route::middleware('auth:sanctum')->group(function (): void {
+    Route::middleware(['auth:sanctum', 'sanctum.sliding'])->group(function (): void {
         Route::get('/me', [AuthController::class, 'me']);
         Route::post('/logout', [AuthController::class, 'logout']);
         Route::patch('/name', [AuthController::class, 'updateName']);
@@ -28,8 +28,12 @@ Route::prefix('auth')->group(function (): void {
 
 Route::get('/rooms', [RoomController::class, 'index']);
 
-Route::middleware('auth:sanctum')->group(function (): void {
+Route::middleware(['auth:sanctum', 'sanctum.sliding'])->group(function (): void {
+    Route::get('/rooms/current', [RoomController::class, 'current']);
     Route::post('/rooms', [RoomController::class, 'store']);
     Route::get('/rooms/{identifier}', [RoomController::class, 'show']);
+    Route::get('/rooms/{identifier}/presence', [RoomController::class, 'presence']);
+    Route::post('/rooms/{identifier}/join', [RoomController::class, 'join']);
+    Route::post('/rooms/{identifier}/leave', [RoomController::class, 'leave']);
     Route::patch('/rooms/{identifier}/close', [RoomController::class, 'updateCloseAt']);
 });

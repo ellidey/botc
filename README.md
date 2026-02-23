@@ -2,16 +2,16 @@
 
 Проект для онлайн-игры в стиле Blood on the Clocktower:
 - `frontend` - Vue 3 (Vite, Pinia, Vue Router, Axios, SCSS)
-- `backend` - Laravel API
+- `backend` - Laravel REST API + Sanctum + Reverb (WebSocket)
 - `postgres` - PostgreSQL
 
-В production доступ:
+## Точки доступа
 - Приложение: `http://localhost`
 - API: `http://localhost/api`
 - Проверка API: `http://localhost/api/ping`
+- WebSocket (Reverb): `ws://localhost:8080`
 
 ## Запуск в Dev
-
 Запуск:
 
 ```bash
@@ -24,14 +24,19 @@ docker compose up -d --build
 docker compose down
 ```
 
-Проверка статуса:
+Статус:
 
 ```bash
 docker compose ps
 ```
 
-## Запуск в Prod
+Логи Reverb:
 
+```bash
+docker compose logs -f backend_reverb
+```
+
+## Запуск в Prod
 Запуск:
 
 ```bash
@@ -44,13 +49,29 @@ docker compose -f docker-compose.prod.yml up -d --build
 docker compose -f docker-compose.prod.yml down
 ```
 
-Проверка статуса:
+Статус:
 
 ```bash
 docker compose -f docker-compose.prod.yml ps
 ```
 
-## Важно
+Логи Reverb:
 
-Не запускай `dev` и `prod` одновременно: они используют одинаковые порты (`80`, `5432`).
-Перед переключением режима сначала останови текущий стек командой `down`.
+```bash
+docker compose -f docker-compose.prod.yml logs -f backend_reverb
+```
+
+## Полезные команды
+Перезапуск только realtime-сервиса:
+
+```bash
+docker compose restart backend_reverb
+```
+
+```bash
+docker compose -f docker-compose.prod.yml restart backend_reverb
+```
+
+## Важно
+- Не запускай `dev` и `prod` одновременно: они используют одинаковые порты (`80`, `8080`, `5432/5433`).
+- Перед переключением режима останови текущий стек командой `down`.

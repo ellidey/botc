@@ -1,0 +1,73 @@
+import { ref } from 'vue'
+
+export function usePlayUiState() {
+  const voiceOpen = ref(true)
+  const chatOpen = ref(false)
+  const bluffsOpen = ref(false)
+  const playNavOpen = ref(false)
+
+  const speakerEnabled = ref(true)
+  const microphoneEnabled = ref(true)
+  const cameraEnabled = ref(true)
+
+  const settingsModalOpen = ref(false)
+  const participantsModalOpen = ref(false)
+  const scriptRolesModalOpen = ref(false)
+
+  function toggleLeftSpoiler(target) {
+    const nextVoiceState = target === 'voice' ? !voiceOpen.value : false
+    const nextChatState = target === 'chat' ? !chatOpen.value : false
+    const nextBluffsState = target === 'bluffs' ? !bluffsOpen.value : false
+
+    voiceOpen.value = nextVoiceState
+    chatOpen.value = nextChatState
+    bluffsOpen.value = nextBluffsState
+  }
+
+  function openSettingsModal() {
+    playNavOpen.value = false
+    settingsModalOpen.value = true
+  }
+
+  function openParticipantsModal() {
+    playNavOpen.value = false
+    participantsModalOpen.value = true
+  }
+
+  function openScriptRolesModal() {
+    scriptRolesModalOpen.value = true
+  }
+
+  function toggleSpeaker() {
+    speakerEnabled.value = !speakerEnabled.value
+  }
+
+  function toggleMicrophone() {
+    microphoneEnabled.value = !microphoneEnabled.value
+  }
+
+  function toggleCamera() {
+    cameraEnabled.value = !cameraEnabled.value
+  }
+
+  return {
+    voiceOpen,
+    chatOpen,
+    bluffsOpen,
+    playNavOpen,
+    speakerEnabled,
+    microphoneEnabled,
+    cameraEnabled,
+    settingsModalOpen,
+    participantsModalOpen,
+    scriptRolesModalOpen,
+    toggleLeftSpoiler,
+    openSettingsModal,
+    openParticipantsModal,
+    openScriptRolesModal,
+    toggleSpeaker,
+    toggleMicrophone,
+    toggleCamera,
+  }
+}
+

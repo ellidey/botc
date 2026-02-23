@@ -19,6 +19,12 @@ RUN { \
     echo "realpath_cache_ttl=600"; \
 } > /usr/local/etc/php/conf.d/zz-performance.ini
 
+RUN { \
+    echo "upload_max_filesize=20M"; \
+    echo "post_max_size=20M"; \
+    echo "max_file_uploads=20"; \
+} > /usr/local/etc/php/conf.d/zz-upload.ini
+
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 
 WORKDIR /var/www/html

@@ -1,0 +1,126 @@
+.leave-game-confirm-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 360;
+  display: grid;
+  place-items: center;
+  padding: 14px;
+  background: rgba(4, 8, 13, 0.68);
+}
+
+.leave-game-confirm-modal {
+  width: min(440px, calc(100vw - 28px));
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-m);
+  background: rgba(var(--color-surface-2-rgb), 0.97);
+  box-shadow: var(--shadow-soft);
+  overflow: hidden;
+}
+
+.leave-game-confirm-header {
+  min-height: 48px;
+  padding: 8px 10px 8px 12px;
+  border-bottom: 1px solid var(--color-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+
+  h3 {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--color-text);
+  }
+}
+
+.leave-game-confirm-close {
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: rgba(var(--color-accent-rgb), 0.1);
+  color: var(--color-text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: color 0.2s ease, border-color 0.2s ease, background-color 0.2s ease;
+
+  &:hover {
+    color: var(--color-text);
+    border-color: rgba(var(--color-accent-rgb), 0.55);
+    background: rgba(var(--color-accent-rgb), 0.08);
+  }
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+}
+
+.leave-game-confirm-body {
+  padding: 14px 12px 10px;
+
+  p {
+    margin: 0;
+    color: var(--color-text);
+    font-size: 14px;
+    line-height: 1.45;
+  }
+}
+
+.leave-game-confirm-actions {
+  padding: 0 12px 12px;
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.leave-game-confirm-action {
+  min-height: 34px;
+  padding: 0 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-s);
+  background: var(--color-surface-2);
+  color: var(--color-text);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.2s ease, color 0.2s ease, background-color 0.2s ease, opacity 0.2s ease;
+
+  &:hover {
+    border-color: rgba(var(--color-accent-rgb), 0.56);
+    color: var(--color-accent);
+    background: rgba(var(--color-accent-rgb), 0.12);
+  }
+
+  &:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+    color: var(--color-text-muted);
+    border-color: var(--color-border);
+    background: rgba(var(--color-accent-rgb), 0.1);
+  }
+}
+
+.leave-game-confirm-action.is-danger {
+  color: #f5dcdc;
+  border-color: rgba(180, 80, 80, 0.55);
+  background: rgba(180, 80, 80, 0.24);
+
+  &:hover {
+    color: #ffeaea;
+    border-color: rgba(205, 94, 94, 0.72);
+    background: rgba(205, 94, 94, 0.36);
+  }
+
+  &:disabled {
+    color: rgba(255, 230, 230, 0.66);
+    border-color: rgba(180, 80, 80, 0.42);
+    background: rgba(180, 80, 80, 0.2);
+  }
+}

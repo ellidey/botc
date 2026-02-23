@@ -33,6 +33,7 @@ class RoomResource extends JsonResource
             'id' => $this->id,
             'identifier' => $this->identifier,
             'type' => $this->type,
+            'status' => $this->status,
             'script_id' => $this->script_id,
             'script' => $scriptPayload,
             'creator' => [

@@ -212,6 +212,49 @@
   transition: left 0.4s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+.play-table-loader {
+  flex: 1 1 auto;
+  min-height: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-m);
+  background: var(--play-card-bg-strong);
+  box-shadow: var(--shadow-soft);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.play-table-loader-card {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  color: var(--color-text);
+  text-align: center;
+
+  p {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--color-text-muted);
+  }
+}
+
+.play-table-loader-icon {
+  font-size: 30px;
+  color: var(--color-accent);
+  animation: play-loader-spin 1s linear infinite;
+}
+
+@keyframes play-loader-spin {
+  from {
+    transform: rotate(0deg);
+  }
+
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 .table-header {
   flex: 0 0 auto;
   min-height: 51px;
@@ -545,7 +588,7 @@
     right: 0;
     bottom: 0;
     z-index: 2;
-    padding: 6px 8px;
+    padding: 10px 8px 5px 8px;
     text-align: center;
     font-size: clamp(10px, 1.1vw, 12px);
     font-weight: 600;
@@ -555,8 +598,8 @@
     overflow: hidden;
     background: linear-gradient(
       to top,
-      rgba(var(--color-surface-rgb), 0.84) 0%,
-      rgba(var(--color-surface-rgb), 0.58) 58%,
+      rgba(var(--color-surface-rgb), 1) 0%,
+      rgba(var(--color-surface-rgb), 0.85) 60%,
       rgba(var(--color-surface-rgb), 0) 100%
     );
     pointer-events: none;

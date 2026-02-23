@@ -16,6 +16,7 @@ return new class extends Migration
             $table->id();
             $table->string('identifier');
             $table->string('type')->default(Room::TYPE_PRIVATE);
+            $table->string('status')->default(Room::STATUS_WAIT_START);
             $table->foreignId('script_id')->nullable()->constrained('scripts')->nullOnDelete();
             $table->foreignId('creator_id')->constrained('users')->cascadeOnDelete();
             $table->timestamp('closed_at')->nullable();
@@ -24,6 +25,7 @@ return new class extends Migration
 
             $table->index('identifier', 'rooms_identifier_index');
             $table->index('type');
+            $table->index('status');
             $table->index('closed_at', 'rooms_closed_at_index');
         });
     }

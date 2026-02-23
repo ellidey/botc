@@ -1,8 +1,12 @@
 ﻿<script setup>
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 const props = defineProps({
   open: {
+    type: Boolean,
+    default: false,
+  },
+  hasUnread: {
     type: Boolean,
     default: false,
   },
@@ -36,7 +40,19 @@ const emit = defineEmits(['toggle', 'select-tab', 'update:draft', 'send-message'
 
 const chatListElement = ref(null)
 const chatTabsElement = ref(null)
+const showTabScrollControls = ref(false)
+let tabsResizeObserver = null
 const canSendMessage = computed(() => props.draft.trim().length > 0)
+
+function shouldShowMessageAuthor(message) {
+  const author = String(message?.author ?? '').trim()
+  if (!author) {
+    return false
+  }
+
+  const tone = String(message?.tone ?? '').trim().toLowerCase()
+  return !(tone === 'event' && author.toLowerCase() === 'событие')
+}
 
 function scrollChatToBottom() {
   const element = chatListElement.value
@@ -72,6 +88,16 @@ function handleDraftInput(event) {
   emit('update:draft', event.target.value)
 }
 
+function updateChatTabsOverflow() {
+  const element = chatTabsElement.value
+  if (!element) {
+    showTabScrollControls.value = false
+    return
+  }
+
+  showTabScrollControls.value = element.scrollWidth - element.clientWidth > 1
+}
+
 watch(
   () => props.activeTab,
   () => {
@@ -90,26 +116,70 @@ watch(
   },
 )
 
+watch(
+  () => props.tabs,
+  () => {
+    nextTick(() => {
+      updateChatTabsOverflow()
+    })
+  },
+  { deep: true },
+)
+
+watch(
+  () => props.open,
+  () => {
+    nextTick(() => {
+      updateChatTabsOverflow()
+    })
+  },
+)
+
 onMounted(() => {
   nextTick(() => {
     scrollChatToBottom()
+    updateChatTabsOverflow()
   })
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener('resize', updateChatTabsOverflow)
+  }
+
+  if (typeof ResizeObserver !== 'undefined' && chatTabsElement.value) {
+    tabsResizeObserver = new ResizeObserver(() => {
+      updateChatTabsOverflow()
+    })
+    tabsResizeObserver.observe(chatTabsElement.value)
+  }
+})
+
+onBeforeUnmount(() => {
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('resize', updateChatTabsOverflow)
+  }
+
+  if (tabsResizeObserver) {
+    tabsResizeObserver.disconnect()
+    tabsResizeObserver = null
+  }
 })
 </script>
 
 <template>
   <section class="side-spoiler chat-spoiler" :class="{ 'is-open': open }">
     <button class="spoiler-head spoiler-head-button" type="button" @click="$emit('toggle')">
-      <h2 class="spoiler-title">
+      <h2 class="spoiler-title" :class="{ 'has-unread': hasUnread }">
         <i class="ri-chat-1-line" aria-hidden="true"></i>
-        Чат
+        <span>Чат</span>
+        <span v-if="hasUnread" class="chat-spoiler-unread-dot" aria-hidden="true"></span>
       </h2>
     </button>
 
     <div class="spoiler-body">
       <div class="chat-window">
-        <div class="chat-tabs-wrap">
+        <div class="chat-tabs-wrap" :class="{ 'no-scroll': !showTabScrollControls }">
           <button
+            v-if="showTabScrollControls"
             class="chat-tabs-scroll"
             type="button"
             aria-label="Прокрутить вкладки влево"
@@ -130,14 +200,16 @@ onMounted(() => {
               :key="tab.id"
               class="chat-tab"
               type="button"
-              :class="{ active: activeTab === tab.id }"
+              :class="{ active: activeTab === tab.id, 'is-gold': tab.isGold, 'has-unread': tab.hasUnread }"
               @click="$emit('select-tab', tab.id)"
             >
-              {{ tab.label }}
+              <span class="chat-tab-label">{{ tab.label }}</span>
+              <span v-if="tab.hasUnread" class="chat-tab-unread-dot" aria-hidden="true"></span>
             </button>
           </div>
 
           <button
+            v-if="showTabScrollControls"
             class="chat-tabs-scroll"
             type="button"
             aria-label="Прокрутить вкладки вправо"
@@ -149,10 +221,11 @@ onMounted(() => {
 
         <div ref="chatListElement" class="chat-list">
           <p v-for="message in messages" :key="message.id" class="chat-message" :class="`is-${message.tone}`">
-            <span class="chat-meta">
+            <span class="chat-meta" v-if="shouldShowMessageAuthor(message)">
               <span class="chat-author">{{ message.author }}</span>
               <time class="chat-time">{{ message.time }}</time>
             </span>
+            <time v-else class="chat-time">{{ message.time }}</time>
             <span class="chat-text">{{ message.text }}</span>
           </p>
         </div>
@@ -176,8 +249,6 @@ onMounted(() => {
 </template>
 
 <style scoped lang="scss" src="@/assets/scss/components/chat-spoiler.scss"></style>
-
-
 
 
 

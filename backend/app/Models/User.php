@@ -67,4 +67,20 @@ class User extends Authenticatable
     {
         return $this->belongsTo(Room::class, 'room_id');
     }
+
+    /**
+     * Messages sent by user.
+     */
+    public function sentMessages(): HasMany
+    {
+        return $this->hasMany(Message::class, 'sender_id');
+    }
+
+    /**
+     * Messages addressed to user.
+     */
+    public function receivedMessages(): HasMany
+    {
+        return $this->hasMany(Message::class, 'recipient_id');
+    }
 }

@@ -2,24 +2,40 @@
 
 namespace App\Services;
 
-use App\Events\RoomPresenceUpdated;
+use App\Events\RoomPresence\RoomEventMessage;
+use App\Events\RoomPresence\RoomCommonMessageSent;
+use App\Events\RoomPresence\RoomMessageSynced;
+use App\Events\RoomPresence\RoomPrivateMessageSent;
+use App\Events\RoomPresence\RoomPrivateMessageSynced;
+use App\Events\RoomPresence\RoomPresenceSynced;
+use App\Events\RoomPresence\RoomSeatJoined;
+use App\Events\RoomPresence\RoomSeatLeft;
+use App\Events\RoomPresence\RoomTableJoined;
+use App\Events\RoomPresence\RoomTableLeft;
 use App\Models\Room;
 use App\Models\User;
 
 class RoomPresenceBroadcaster
 {
+    private const MESSAGE_SYNC_CHUNK_MAX_BYTES = 8_000;
+    private const MESSAGE_SYNC_CHUNK_MAX_MESSAGES = 25;
+
     /**
-     * Broadcast user join event with full room member snapshot.
+     * Broadcast user table join event with full room member snapshot.
      */
-    public function broadcastJoin(User $actor, Room $room): void
+    public function broadcastTableJoin(User $actor, Room $room): void
     {
-        $this->broadcast($room, 'joined', $this->memberPayload($actor));
+        $this->dispatch($room, 'table-joined', $this->memberPayload($actor));
     }
 
     /**
-     * Broadcast user leave event with full room member snapshot.
+     * Broadcast user table leave event with full room member snapshot.
      */
-    public function broadcastLeave(User $actor, Room $room, ?string $seatBeforeLeave = null): void
+    public function broadcastTableLeave(
+        User $actor,
+        Room $room,
+        ?string $seatBeforeLeave = null,
+    ): void
     {
         $payload = $this->memberPayload($actor);
 
@@ -27,7 +43,23 @@ class RoomPresenceBroadcaster
             $payload['table_seat'] = $seatBeforeLeave;
         }
 
-        $this->broadcast($room, 'left', $payload);
+        $this->dispatch($room, 'table-left', $payload);
+    }
+
+    /**
+     * Broadcast user seat join event with full room member snapshot.
+     */
+    public function broadcastSeatJoin(User $actor, Room $room, string $seat): void
+    {
+        $this->dispatch($room, 'seat-joined', $this->memberPayloadWithSeat($actor, $seat));
+    }
+
+    /**
+     * Broadcast user seat leave event with full room member snapshot.
+     */
+    public function broadcastSeatLeave(User $actor, Room $room, string $seat): void
+    {
+        $this->dispatch($room, 'seat-left', $this->memberPayloadWithSeat($actor, $seat));
     }
 
     /**
@@ -35,7 +67,124 @@ class RoomPresenceBroadcaster
      */
     public function broadcastSync(Room $room, ?User $actor = null): void
     {
-        $this->broadcast($room, 'sync', $actor ? $this->memberPayload($actor) : null);
+        $this->dispatch($room, 'sync', $actor ? $this->memberPayload($actor) : null);
+    }
+
+    /**
+     * Broadcast table chat event message.
+     *
+     * @param  array<string, mixed>  $message
+     */
+    public function broadcastTableMessage(Room $room, array $message): void
+    {
+        $freshRoom = Room::query()
+            ->select(['id', 'identifier'])
+            ->find($room->id);
+
+        if ($freshRoom === null) {
+            return;
+        }
+
+        event(new RoomEventMessage(
+            roomId: $freshRoom->id,
+            identifier: (string) $freshRoom->identifier,
+            message: $message,
+        ));
+    }
+
+    /**
+     * Broadcast common room chat message.
+     *
+     * @param  array<string, mixed>  $message
+     */
+    public function broadcastCommonMessage(Room $room, array $message): void
+    {
+        $freshRoom = Room::query()
+            ->select(['id', 'identifier'])
+            ->find($room->id);
+
+        if ($freshRoom === null) {
+            return;
+        }
+
+        event(new RoomCommonMessageSent(
+            roomId: $freshRoom->id,
+            identifier: (string) $freshRoom->identifier,
+            message: $message,
+        ));
+    }
+
+    /**
+     * Broadcast private room chat message to selected users.
+     *
+     * @param  array<string, mixed>  $message
+     * @param  array<int, int>  $userIds
+     */
+    public function broadcastPrivateMessage(Room $room, array $message, array $userIds): void
+    {
+        $freshRoom = Room::query()
+            ->select(['id', 'identifier'])
+            ->find($room->id);
+
+        if ($freshRoom === null) {
+            return;
+        }
+
+        event(new RoomPrivateMessageSent(
+            roomId: $freshRoom->id,
+            identifier: (string) $freshRoom->identifier,
+            userIds: $userIds,
+            message: $message,
+        ));
+    }
+
+    /**
+     * Broadcast full room message history to all connected members.
+     *
+     * @param  array<int, array<string, mixed>>  $messages
+     */
+    public function broadcastMessageSync(Room $room, array $messages): void
+    {
+        $freshRoom = Room::query()
+            ->select(['id', 'identifier'])
+            ->find($room->id);
+
+        if ($freshRoom === null) {
+            return;
+        }
+
+        foreach ($this->chunkMessageSyncPayload($messages) as $messageChunk) {
+            event(new RoomMessageSynced(
+                roomId: $freshRoom->id,
+                identifier: (string) $freshRoom->identifier,
+                messages: $messageChunk,
+            ));
+        }
+    }
+
+    /**
+     * Broadcast private direct-message history sync to a single user.
+     *
+     * @param  array<int, array<string, mixed>>  $messages
+     */
+    public function broadcastPrivateMessageSync(Room $room, User $user, array $messages): void
+    {
+        $freshRoom = Room::query()
+            ->select(['id', 'identifier'])
+            ->find($room->id);
+
+        if ($freshRoom === null || $user->id === null) {
+            return;
+        }
+
+        foreach ($this->chunkMessageSyncPayload($messages) as $messageChunk) {
+            event(new RoomPrivateMessageSynced(
+                userId: (int) $user->id,
+                roomId: $freshRoom->id,
+                identifier: (string) $freshRoom->identifier,
+                messages: $messageChunk,
+            ));
+        }
     }
 
     /**
@@ -61,7 +210,7 @@ class RoomPresenceBroadcaster
      *
      * @param  array<string, mixed>|null  $member
      */
-    private function broadcast(Room $room, string $kind, ?array $member): void
+    private function dispatch(Room $room, string $eventType, ?array $member): void
     {
         $freshRoom = Room::query()
             ->select(['id', 'identifier'])
@@ -71,13 +220,39 @@ class RoomPresenceBroadcaster
             return;
         }
 
-        event(new RoomPresenceUpdated(
-            roomId: $freshRoom->id,
-            identifier: (string) $freshRoom->identifier,
-            kind: $kind,
-            member: $member,
-            members: $this->membersSnapshot($freshRoom),
-        ));
+        $members = $this->membersSnapshot($freshRoom);
+        $event = match ($eventType) {
+            'table-joined' => new RoomTableJoined(
+                roomId: $freshRoom->id,
+                identifier: (string) $freshRoom->identifier,
+                player: $member ?? [],
+            ),
+            'table-left' => new RoomTableLeft(
+                roomId: $freshRoom->id,
+                identifier: (string) $freshRoom->identifier,
+                player: $member ?? [],
+            ),
+            'seat-joined' => new RoomSeatJoined(
+                roomId: $freshRoom->id,
+                identifier: (string) $freshRoom->identifier,
+                playerId: (int) ($member['id'] ?? 0),
+                seat: (string) ($member['table_seat'] ?? ''),
+            ),
+            'seat-left' => new RoomSeatLeft(
+                roomId: $freshRoom->id,
+                identifier: (string) $freshRoom->identifier,
+                playerId: (int) ($member['id'] ?? 0),
+                seat: (string) ($member['table_seat'] ?? ''),
+            ),
+            default => new RoomPresenceSynced(
+                roomId: $freshRoom->id,
+                identifier: (string) $freshRoom->identifier,
+                members: $members,
+                updatedMember: $member,
+            ),
+        };
+
+        event($event);
     }
 
     /**
@@ -93,5 +268,63 @@ class RoomPresenceBroadcaster
             'avatar' => $user->avatar,
             'table_seat' => $user->table_seat,
         ];
+    }
+
+    /**
+     * Convert user to room member payload and override seat value.
+     *
+     * @return array<string, mixed>
+     */
+    private function memberPayloadWithSeat(User $user, string $seat): array
+    {
+        $payload = $this->memberPayload($user);
+        $payload['table_seat'] = $seat;
+
+        return $payload;
+    }
+
+    /**
+     * Split message sync payload into smaller chunks to fit websocket payload limits.
+     *
+     * @param  array<int, array<string, mixed>>  $messages
+     * @return array<int, array<int, array<string, mixed>>>
+     */
+    private function chunkMessageSyncPayload(array $messages): array
+    {
+        if ($messages === []) {
+            return [[]];
+        }
+
+        $chunks = [];
+        $currentChunk = [];
+        $currentChunkBytes = 0;
+
+        foreach ($messages as $message) {
+            if (!is_array($message)) {
+                continue;
+            }
+
+            $encodedMessage = json_encode($message, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            $messageBytes = is_string($encodedMessage) ? strlen($encodedMessage) : 1024;
+
+            $wouldExceedBytes = $currentChunk !== []
+                && ($currentChunkBytes + $messageBytes) > self::MESSAGE_SYNC_CHUNK_MAX_BYTES;
+            $wouldExceedCount = count($currentChunk) >= self::MESSAGE_SYNC_CHUNK_MAX_MESSAGES;
+
+            if ($wouldExceedBytes || $wouldExceedCount) {
+                $chunks[] = $currentChunk;
+                $currentChunk = [];
+                $currentChunkBytes = 0;
+            }
+
+            $currentChunk[] = $message;
+            $currentChunkBytes += $messageBytes;
+        }
+
+        if ($currentChunk !== []) {
+            $chunks[] = $currentChunk;
+        }
+
+        return $chunks;
     }
 }

@@ -13,6 +13,7 @@ use App\Http\Resources\AuthResource;
 use App\Http\Resources\UserResource;
 use App\Models\Room;
 use App\Models\User;
+use App\Services\RoomEventMessageService;
 use App\Services\RoomPresenceBroadcaster;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -23,8 +24,10 @@ use Symfony\Component\HttpFoundation\Response;
 
 class AuthController extends Controller
 {
-    public function __construct(private readonly RoomPresenceBroadcaster $roomPresenceBroadcaster)
-    {
+    public function __construct(
+        private readonly RoomPresenceBroadcaster $roomPresenceBroadcaster,
+        private readonly RoomEventMessageService $roomEventMessageService,
+    ) {
     }
 
     /**
@@ -113,7 +116,19 @@ class AuthController extends Controller
 
         $freshUser = $user?->fresh();
         if ($freshUser !== null && $room !== null) {
-            $this->roomPresenceBroadcaster->broadcastLeave($freshUser, $room, $previousSeat);
+            if (is_string($previousSeat) && trim($previousSeat) !== '') {
+                $seatLeaveMessage = $this->roomEventMessageService->createSeatLeaveMessage($room, $freshUser, $previousSeat);
+                $this->roomPresenceBroadcaster->broadcastSeatLeave($freshUser, $room, $previousSeat);
+                if ($seatLeaveMessage !== null) {
+                    $this->roomPresenceBroadcaster->broadcastTableMessage($room, $seatLeaveMessage);
+                }
+            }
+
+            $tableLeaveMessage = $this->roomEventMessageService->createTableLeaveMessage($room, $freshUser);
+            $this->roomPresenceBroadcaster->broadcastTableLeave($freshUser, $room, $previousSeat);
+            if ($tableLeaveMessage !== null) {
+                $this->roomPresenceBroadcaster->broadcastTableMessage($room, $tableLeaveMessage);
+            }
         }
 
         $user?->currentAccessToken()?->delete();
@@ -136,7 +151,10 @@ class AuthController extends Controller
             $user->save();
         }
 
-        return (new UserResource($user->fresh()))
+        $freshUser = $user->fresh() ?? $user;
+        $this->broadcastProfileUpdateForRoom($freshUser);
+
+        return (new UserResource($freshUser))
             ->additional(['message' => 'Ник обновлен.'])
             ->response();
     }
@@ -191,13 +209,27 @@ class AuthController extends Controller
     public function updateAvatar(UpdateAvatarRequest $request): JsonResponse
     {
         $user = $request->user();
-        $this->deleteStoredAvatar($user->avatar);
+        $previousAvatar = $user->avatar;
 
         $path = $request->file('avatar')->store('avatars', 'public');
+
+        if (! is_string($path) || $path === '') {
+            return response()->json([
+                'message' => 'Не удалось сохранить аватар.',
+                'errors' => [
+                    'avatar' => ['Не удалось сохранить файл аватара.'],
+                ],
+            ], Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+
         $user->avatar = '/storage/'.$path;
         $user->save();
+        $this->deleteStoredAvatar($previousAvatar);
 
-        return (new UserResource($user->fresh()))
+        $freshUser = $user->fresh() ?? $user;
+        $this->broadcastProfileUpdateForRoom($freshUser);
+
+        return (new UserResource($freshUser))
             ->additional(['message' => 'Аватар обновлен.'])
             ->response();
     }
@@ -240,5 +272,25 @@ class AuthController extends Controller
         }
 
         Storage::disk('public')->delete($storagePath);
+    }
+
+    /**
+     * Broadcast profile updates to the room where user is currently present.
+     */
+    private function broadcastProfileUpdateForRoom(User $user): void
+    {
+        if ($user->room_id === null) {
+            return;
+        }
+
+        $room = Room::query()
+            ->select(['id', 'identifier'])
+            ->find($user->room_id);
+
+        if ($room === null) {
+            return;
+        }
+
+        $this->roomPresenceBroadcaster->broadcastSync($room, $user);
     }
 }

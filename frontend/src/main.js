@@ -5,7 +5,7 @@ import { createApp, watch } from 'vue'
 import { createPinia } from 'pinia'
 import { useAuthStore } from '@/stores/auth'
 import { useThemeStore } from '@/stores/theme'
-import { disconnectRealtime, ensureRealtimeConnection } from '@/lib/realtime'
+import { disconnectRealtime, ensureRealtimeConnection } from '@/realtime'
 
 import App from './App.vue'
 import router from './router'

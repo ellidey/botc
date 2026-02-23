@@ -66,6 +66,15 @@
   }
 }
 
+.chat-spoiler-unread-dot {
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(var(--color-accent-rgb), 0.98);
+  box-shadow: 0 0 0 2px rgba(var(--color-accent-rgb), 0.16);
+}
+
 .spoiler-body {
   flex: 1;
   min-height: 0;
@@ -116,6 +125,10 @@
   gap: 6px;
 }
 
+.chat-tabs-wrap.no-scroll {
+  grid-template-columns: 1fr;
+}
+
 .chat-tabs-scroll {
   margin-bottom: 2px;
   width: 30px;
@@ -155,6 +168,9 @@
 
 .chat-tab {
   flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   min-height: 30px;
   padding: 0 10px;
   border: 1px solid var(--color-border);
@@ -176,6 +192,49 @@
     color: var(--color-text);
     border-color: rgba(var(--color-accent-rgb), 0.78);
     background: rgba(var(--color-accent-rgb), 0.16);
+  }
+
+  &.has-unread:not(.active) {
+    color: var(--color-text);
+    border-color: rgba(var(--color-accent-rgb), 0.72);
+    box-shadow: 0 0 0 1px rgba(var(--color-accent-rgb), 0.16);
+  }
+}
+
+.chat-tab-label {
+  line-height: 1;
+}
+
+.chat-tab-unread-dot {
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(var(--color-accent-rgb), 0.95);
+  box-shadow: 0 0 0 2px rgba(var(--color-accent-rgb), 0.14);
+}
+
+.chat-tab.is-gold {
+  border-color: rgba(208, 168, 92, 0.6);
+  background: rgba(208, 168, 92, 0.14);
+  color: rgba(255, 230, 174, 0.94);
+
+  &:hover {
+    border-color: rgba(237, 191, 103, 0.84);
+    background: rgba(237, 191, 103, 0.2);
+    color: rgba(255, 239, 194, 0.98);
+  }
+
+  &.active {
+    border-color: rgba(244, 197, 111, 0.94);
+    background: rgba(244, 197, 111, 0.26);
+    color: rgba(255, 245, 215, 0.98);
+    box-shadow: 0 0 0 1px rgba(244, 197, 111, 0.28);
+  }
+
+  .chat-tab-unread-dot {
+    background: rgba(244, 197, 111, 0.98);
+    box-shadow: 0 0 0 2px rgba(244, 197, 111, 0.18);
   }
 }
 
@@ -249,6 +308,9 @@
   border-style: dashed;
   border-color: rgba(var(--color-accent-rgb), 0.45);
   background: rgba(var(--color-accent-rgb), 0.08);
+  padding: 6px 8px;
+  border-radius: 7px;
+  gap: 2px;
 }
 
 .chat-meta {
@@ -256,6 +318,10 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+}
+
+.chat-meta.is-without-author {
+  justify-content: flex-end;
 }
 
 .chat-author {

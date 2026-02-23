@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Events;
+namespace App\Events\RoomPresence;
 
 use Illuminate\Broadcasting\InteractsWithSockets;
 use Illuminate\Broadcasting\PresenceChannel;
@@ -8,22 +8,19 @@ use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
 use Illuminate\Foundation\Events\Dispatchable;
 use Illuminate\Queue\SerializesModels;
 
-class RoomPresenceUpdated implements ShouldBroadcastNow
+class RoomMessageSynced implements ShouldBroadcastNow
 {
     use Dispatchable, InteractsWithSockets, SerializesModels;
 
     /**
      * Create a new event instance.
      *
-     * @param  array<string, mixed>|null  $member
-     * @param  array<int, array<string, mixed>>  $members
+     * @param  array<int, array<string, mixed>>  $messages
      */
     public function __construct(
         public int $roomId,
         public string $identifier,
-        public string $kind,
-        public ?array $member,
-        public array $members,
+        public array $messages,
     ) {
     }
 
@@ -42,7 +39,7 @@ class RoomPresenceUpdated implements ShouldBroadcastNow
      */
     public function broadcastAs(): string
     {
-        return 'room.presence.updated';
+        return 'room.message.synced';
     }
 
     /**
@@ -55,11 +52,8 @@ class RoomPresenceUpdated implements ShouldBroadcastNow
         return [
             'room_id' => $this->roomId,
             'identifier' => $this->identifier,
-            'kind' => $this->kind,
-            'member' => $this->member,
-            'members' => $this->members,
+            'messages' => $this->messages,
             'timestamp' => now()->toIso8601String(),
         ];
     }
 }
-

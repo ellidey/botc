@@ -1,3 +1,5 @@
+import { readRealtimeConfig } from './config'
+
 let echoInstance = null
 let connectPromise = null
 
@@ -6,25 +8,6 @@ function normalizeToken(token) {
   if (!value) return ''
 
   return value.startsWith('Bearer ') ? value.slice(7).trim() : value
-}
-
-function readRealtimeConfig() {
-  const appKey = String(import.meta.env.VITE_REVERB_APP_KEY || '').trim()
-  const host = String(import.meta.env.VITE_REVERB_HOST || window.location.hostname || 'localhost').trim()
-  const rawPort = Number(import.meta.env.VITE_REVERB_PORT || 8080)
-  const port = Number.isFinite(rawPort) && rawPort > 0 ? rawPort : 8080
-  const scheme = String(import.meta.env.VITE_REVERB_SCHEME || 'http').trim().toLowerCase() === 'https'
-    ? 'https'
-    : 'http'
-  const authEndpoint = String(import.meta.env.VITE_REVERB_AUTH_ENDPOINT || '/api/broadcasting/auth').trim()
-
-  return {
-    appKey,
-    host,
-    port,
-    scheme,
-    authEndpoint,
-  }
 }
 
 function applyAuthHeader(token) {
@@ -42,9 +25,28 @@ function applyAuthHeader(token) {
   options.auth.headers.Authorization = `Bearer ${token}`
 }
 
+function canUseEchoClient(value) {
+  return Boolean(
+    value
+      && typeof value.join === 'function'
+      && typeof value.leave === 'function',
+  )
+}
+
+export function getEchoClient() {
+  if (canUseEchoClient(echoInstance)) {
+    return echoInstance
+  }
+
+  if (typeof window === 'undefined') return null
+  const maybeEcho = window.Echo
+  return canUseEchoClient(maybeEcho) ? maybeEcho : null
+}
+
 export function disconnectRealtime() {
-  if (echoInstance) {
-    echoInstance.disconnect()
+  const client = getEchoClient()
+  if (client) {
+    client.disconnect()
   }
 
   echoInstance = null
@@ -69,9 +71,11 @@ export async function ensureRealtimeConnection(rawToken) {
     return null
   }
 
-  if (echoInstance) {
+  const existingClient = getEchoClient()
+  if (existingClient) {
+    echoInstance = existingClient
     applyAuthHeader(token)
-    return echoInstance
+    return existingClient
   }
 
   if (connectPromise) {
@@ -120,3 +124,4 @@ export async function ensureRealtimeConnection(rawToken) {
 
   return connectPromise
 }
+

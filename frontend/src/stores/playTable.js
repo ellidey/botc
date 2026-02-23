@@ -14,15 +14,6 @@ const initialPlayers = [
   { id: 9, name: 'Место 9', seat: 9 },
   { id: 10, name: 'Место 10', seat: 10 },
   { id: 11, name: 'Место 11', seat: 11 },
-  // { id: 12, name: 'Место 12', seat: 12 },
-  // { id: 13, name: 'Место 13', seat: 13 },
-  // { id: 14, name: 'Место 14', seat: 14 },
-  // { id: 15, name: 'Место 15', seat: 15 },
-  // { id: 16, name: 'Место 16', seat: 16 },
-  // { id: 17, name: 'Место 17', seat: 17 },
-  // { id: 18, name: 'Место 18', seat: 18 },
-  // { id: 19, name: 'Место 19', seat: 19 },
-  // { id: 20, name: 'Место 20', seat: 20 },
 ]
 
 const initialRooms = [

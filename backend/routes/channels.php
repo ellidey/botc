@@ -16,3 +16,6 @@ Broadcast::channel('presence.room.{roomId}', function (User $user, int $roomId):
     ];
 });
 
+Broadcast::channel('user.chat.{userId}', function (User $user, int $userId): bool {
+    return (int) $user->id === (int) $userId;
+});

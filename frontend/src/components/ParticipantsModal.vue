@@ -67,6 +67,7 @@ const sortedMembers = computed(() =>
         typeof member.avatar === 'string' && member.avatar.trim().length > 0
           ? member.avatar.trim()
           : defaultAvatarImage,
+      isOnline: member.isOnline !== false,
       seatLabel: formatSeatLabel(member.table_seat),
       order: seatOrder(member.table_seat),
       isSpectator: isSpectator(member.table_seat),
@@ -114,13 +115,25 @@ onBeforeUnmount(() => {
 
       <div class="participants-modal-body">
         <ul v-if="sortedMembers.length > 0" class="participants-list">
-          <li v-for="member in sortedMembers" :key="member.key" class="participant-item" :class="{ 'is-spectator': member.isSpectator }">
-            <img
+          <li
+            v-for="member in sortedMembers"
+            :key="member.key"
+            class="participant-item"
+            :class="{ 'is-spectator': member.isSpectator, 'is-offline': !member.isOnline }"
+          >
+            <div class="participant-avatar-wrap">
+              <img
               class="participant-avatar"
               :src="member.avatar"
               :alt="`Аватар игрока ${member.name}`"
-              @error="handleAvatarError"
-            />
+                @error="handleAvatarError"
+              />
+              <i
+                v-if="!member.isOnline"
+                class="participant-avatar-offline ri-wifi-off-line"
+                aria-hidden="true"
+              ></i>
+            </div>
 
             <div class="participant-meta">
               <strong>{{ member.name }}</strong>

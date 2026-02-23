@@ -14,6 +14,7 @@ class Room extends Model
 
     public const TYPE_PUBLIC = 'public';
     public const TYPE_PRIVATE = 'private';
+    public const STATUS_WAIT_START = 'wait:start';
 
     /**
      * The attributes that are mass assignable.
@@ -23,6 +24,7 @@ class Room extends Model
     protected $fillable = [
         'identifier',
         'type',
+        'status',
         'script_id',
         'creator_id',
         'closed_at',
@@ -63,5 +65,13 @@ class Room extends Model
     public function users(): HasMany
     {
         return $this->hasMany(User::class, 'room_id');
+    }
+
+    /**
+     * Messages sent in this room.
+     */
+    public function messages(): HasMany
+    {
+        return $this->hasMany(Message::class, 'room_id');
     }
 }

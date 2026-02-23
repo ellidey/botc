@@ -24,16 +24,23 @@ return new class extends Migration
 
         DB::table('scripts')->insert([
             [
-                'name' => 'Trouble Brewing',
+                'name' => 'Надвигается беда',
                 'image' => '/images/scripts/trouble-brewing.webp',
                 'json' => $this->loadScriptJson('trouble-brewing'),
                 'created_at' => now(),
                 'updated_at' => now(),
             ],
             [
-                'name' => 'Bad Moon Rising',
+                'name' => 'Восход кровавой луны',
                 'image' => '/images/scripts/bad-moon-rising.webp',
                 'json' => $this->loadScriptJson('bad-moon-rising'),
+                'created_at' => now(),
+                'updated_at' => now(),
+            ],
+            [
+                'name' => 'Секты и Фиалки',
+                'image' => null,
+                'json' => $this->loadScriptJson('sects-and-violets'),
                 'created_at' => now(),
                 'updated_at' => now(),
             ],

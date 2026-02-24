@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import Token from '@/components/Token.vue'
 import defaultAvatarImage from '@/assets/image/avatar.png'
 
@@ -32,14 +32,27 @@ const props = defineProps({
     type: Boolean,
     default: false,
   },
+  currentUserId: {
+    type: Number,
+    default: 0,
+  },
+  currentUserTableSeat: {
+    type: String,
+    default: '',
+  },
+  neighborSeatIds: {
+    type: Array,
+    default: () => [],
+  },
 })
 
-const emit = defineEmits(['take-seat', 'remove-seat'])
+const emit = defineEmits(['take-seat', 'remove-seat', 'occupied-seat-action'])
 
 const tableCanvasRef = ref(null)
+const seatContextMenuRef = ref(null)
 const seatContextMenu = ref(null)
-const SEAT_CONTEXT_MENU_WIDTH = 164
-const SEAT_CONTEXT_MENU_HEIGHT = 44
+const SEAT_CONTEXT_MENU_BASE_HEIGHT = 12
+const SEAT_CONTEXT_MENU_ITEM_HEIGHT = 34
 const SEAT_CONTEXT_MENU_MARGIN = 8
 
 function normalizeSeatId(value) {
@@ -104,6 +117,12 @@ const renderedSeatIds = computed(() => {
 
 const renderedSeatCount = computed(() => renderedSeatIds.value.length)
 const configuredSeatIdSet = computed(() => new Set(configuredSeatIds.value))
+const normalizedCurrentUserId = computed(() => {
+  const userId = Number(props.currentUserId)
+  return Number.isInteger(userId) && userId > 0 ? userId : null
+})
+const currentUserSeatNumber = computed(() => extractSeatNumber(props.currentUserTableSeat))
+const neighborSeatIdSet = computed(() => new Set(normalizeSeatIds(props.neighborSeatIds)))
 
 const tableSeats = computed(() => {
   const seatIds = renderedSeatIds.value
@@ -191,13 +210,68 @@ function isSeatClickable(seatId) {
   )
 }
 
-function canOpenSeatContextMenu(seatId) {
+function canOpenEmptySeatContextMenu(seatId) {
   return (
     props.canManageSeats &&
     !props.managingSeats &&
     configuredSeatIdSet.value.has(seatId) &&
     !isSeatOccupied(seatId)
   )
+}
+
+function occupiedSeatContextMenuItems(seatId) {
+  const member = seatMember(seatId)
+  if (!member || typeof member !== 'object') {
+    return []
+  }
+
+  const targetUserId = Number(member.id)
+  const ownUserId = normalizedCurrentUserId.value
+  if (!Number.isInteger(targetUserId) || targetUserId < 1 || (ownUserId !== null && targetUserId === ownUserId)) {
+    return []
+  }
+
+  if (props.managingSeats) {
+    return []
+  }
+
+  if (props.canManageSeats) {
+    return [
+      { key: 'message', label: 'Написать сообщение', icon: 'ri-chat-1-line' },
+      { key: 'call', label: 'Позвонить', icon: 'ri-phone-line' },
+      { key: 'release-seat', label: 'Освободить место', icon: 'ri-user-unfollow-line', variant: 'danger' },
+    ]
+  }
+
+  const ownSeatId = currentUserSeatNumber.value
+  if (!Number.isInteger(ownSeatId) || ownSeatId < 1) {
+    return []
+  }
+
+  const actions = [{ key: 'request-call', label: 'Запросить звонок', icon: 'ri-phone-line' }]
+  if (neighborSeatIdSet.value.has(seatId)) {
+    actions.unshift({ key: 'message', label: 'Написать сообщение', icon: 'ri-chat-1-line' })
+  }
+
+  return actions
+}
+
+function seatContextMenuItems(seatId) {
+  if (isSeatOccupied(seatId)) {
+    return occupiedSeatContextMenuItems(seatId)
+  }
+
+  if (!canOpenEmptySeatContextMenu(seatId)) {
+    return []
+  }
+
+  return [
+    { key: 'remove-seat', label: 'Удалить место', icon: 'ri-delete-bin-6-line', variant: 'danger' },
+  ]
+}
+
+function canOpenSeatContextMenu(seatId) {
+  return seatContextMenuItems(seatId).length > 0
 }
 
 function closeSeatContextMenu() {
@@ -209,7 +283,8 @@ function clampMenuPosition(value, min, max) {
 }
 
 function openSeatContextMenu(event, seatId) {
-  if (!canOpenSeatContextMenu(seatId)) {
+  const items = seatContextMenuItems(seatId)
+  if (items.length === 0) {
     closeSeatContextMenu()
     return
   }
@@ -223,14 +298,43 @@ function openSeatContextMenu(event, seatId) {
   const rawLeft = Number(event?.clientX ?? 0) - rect.left
   const rawTop = Number(event?.clientY ?? 0) - rect.top
 
-  const maxLeft = Math.max(SEAT_CONTEXT_MENU_MARGIN, rect.width - SEAT_CONTEXT_MENU_WIDTH - SEAT_CONTEXT_MENU_MARGIN)
-  const maxTop = Math.max(SEAT_CONTEXT_MENU_MARGIN, rect.height - SEAT_CONTEXT_MENU_HEIGHT - SEAT_CONTEXT_MENU_MARGIN)
+  const menuHeight = SEAT_CONTEXT_MENU_BASE_HEIGHT + (items.length * SEAT_CONTEXT_MENU_ITEM_HEIGHT)
+  const maxLeft = Math.max(SEAT_CONTEXT_MENU_MARGIN, rect.width - 176 - SEAT_CONTEXT_MENU_MARGIN)
+  const maxTop = Math.max(SEAT_CONTEXT_MENU_MARGIN, rect.height - menuHeight - SEAT_CONTEXT_MENU_MARGIN)
 
   seatContextMenu.value = {
     seatId,
+    kind: isSeatOccupied(seatId) ? 'occupied' : 'empty',
+    items,
     left: clampMenuPosition(rawLeft, SEAT_CONTEXT_MENU_MARGIN, maxLeft),
     top: clampMenuPosition(rawTop, SEAT_CONTEXT_MENU_MARGIN, maxTop),
   }
+
+  nextTick(() => {
+    const canvasElementNext = tableCanvasRef.value
+    const menuElement = seatContextMenuRef.value
+    const openMenu = seatContextMenu.value
+    if (!canvasElementNext || !menuElement || !openMenu || Number(openMenu.seatId) !== Number(seatId)) {
+      return
+    }
+
+    const canvasRect = canvasElementNext.getBoundingClientRect()
+    const menuRect = menuElement.getBoundingClientRect()
+    const measuredMaxLeft = Math.max(
+      SEAT_CONTEXT_MENU_MARGIN,
+      canvasRect.width - menuRect.width - SEAT_CONTEXT_MENU_MARGIN,
+    )
+    const measuredMaxTop = Math.max(
+      SEAT_CONTEXT_MENU_MARGIN,
+      canvasRect.height - menuRect.height - SEAT_CONTEXT_MENU_MARGIN,
+    )
+
+    seatContextMenu.value = {
+      ...openMenu,
+      left: clampMenuPosition(rawLeft, SEAT_CONTEXT_MENU_MARGIN, measuredMaxLeft),
+      top: clampMenuPosition(rawTop, SEAT_CONTEXT_MENU_MARGIN, measuredMaxTop),
+    }
+  })
 }
 
 function handleSeatClick(event, seatId) {
@@ -259,15 +363,36 @@ function handleSeatContextMenu(event, seatId) {
   openSeatContextMenu(event, seatId)
 }
 
-function handleRemoveSeatFromContextMenu() {
+function handleSeatContextAction(actionKey) {
+  const action = String(actionKey ?? '').trim()
+  if (!action) {
+    closeSeatContextMenu()
+    return
+  }
+
   const seatId = Number(seatContextMenu.value?.seatId)
   if (!Number.isInteger(seatId) || seatId < 1) {
     closeSeatContextMenu()
     return
   }
 
+  const member = seatMember(seatId)
   closeSeatContextMenu()
-  emit('remove-seat', seatId)
+
+  if (action === 'remove-seat') {
+    emit('remove-seat', seatId)
+    return
+  }
+
+  if (!member || typeof member !== 'object') {
+    return
+  }
+
+  emit('occupied-seat-action', {
+    action,
+    seatId,
+    member,
+  })
 }
 
 function handleGlobalPointerDown(event) {
@@ -295,7 +420,14 @@ function handleGlobalKeyDown(event) {
 }
 
 watch(
-  [configuredSeatIds, () => props.members, () => props.managingSeats],
+  [
+    configuredSeatIds,
+    () => props.members,
+    () => props.managingSeats,
+    () => props.currentUserId,
+    () => props.currentUserTableSeat,
+    () => props.neighborSeatIds,
+  ],
   () => {
     const openSeatId = Number(seatContextMenu.value?.seatId)
     if (!Number.isInteger(openSeatId)) {
@@ -426,19 +558,23 @@ function tableSeatStyle(seat) {
 
     <div
       v-if="seatContextMenu"
+      ref="seatContextMenuRef"
       class="table-seat-context-menu"
       :style="{ left: `${seatContextMenu.left}px`, top: `${seatContextMenu.top}px` }"
       @click.stop
       @contextmenu.prevent
     >
       <button
+        v-for="item in seatContextMenu.items"
+        :key="item.key"
         type="button"
         class="table-seat-context-button"
+        :class="{ 'is-danger': item.variant === 'danger' }"
         :disabled="managingSeats"
-        @click="handleRemoveSeatFromContextMenu"
+        @click="handleSeatContextAction(item.key)"
       >
-        <i class="ri-delete-bin-6-line" aria-hidden="true"></i>
-        <span>Удалить место</span>
+        <i :class="item.icon" aria-hidden="true"></i>
+        <span>{{ item.label }}</span>
       </button>
     </div>
   </section>

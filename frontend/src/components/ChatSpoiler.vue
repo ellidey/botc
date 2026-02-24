@@ -54,6 +54,18 @@ function shouldShowMessageAuthor(message) {
   return !(tone === 'event' && author.toLowerCase() === 'событие')
 }
 
+function chatMessageClasses(message) {
+  const tone = String(message?.tone ?? '').trim()
+
+  return [
+    tone ? `is-${tone}` : '',
+    {
+      'is-me': Boolean(message?.isOwn),
+      'is-storyteller': Boolean(message?.isStoryteller),
+    },
+  ]
+}
+
 function scrollChatToBottom() {
   const element = chatListElement.value
   if (!element) return
@@ -220,7 +232,7 @@ onBeforeUnmount(() => {
         </div>
 
         <div ref="chatListElement" class="chat-list">
-          <p v-for="message in messages" :key="message.id" class="chat-message" :class="`is-${message.tone}`">
+          <p v-for="message in messages" :key="message.id" class="chat-message" :class="chatMessageClasses(message)">
             <span class="chat-meta" v-if="shouldShowMessageAuthor(message)">
               <span class="chat-author">{{ message.author }}</span>
               <time class="chat-time">{{ message.time }}</time>
@@ -249,7 +261,6 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped lang="scss" src="@/assets/scss/components/chat-spoiler.scss"></style>
-
 
 
 

@@ -78,6 +78,7 @@ export function usePlayRoom({
   const roomSeatIds = ref([...DEFAULT_TABLE_SEAT_IDS])
   const roomPresenceRoomId = ref(null)
   const seatUpdating = ref(false)
+  const seatReleaseUpdating = ref(false)
   const chairsUpdating = ref(false)
   const isPresenceLoading = ref(true)
   const presenceInitialized = ref(false)
@@ -430,6 +431,12 @@ export function usePlayRoom({
       const seat = typeof event?.seat === 'string' ? event.seat : null
       const updated = updateRoomMemberSeat(playerId, seat)
 
+      if (Number(authStore.user?.id) === playerId) {
+        authStore.patchUser({
+          table_seat: seat,
+        })
+      }
+
       if (!updated && Number(authStore.user?.id) === playerId) {
         upsertRoomMember({
           id: authStore.user?.id,
@@ -443,7 +450,14 @@ export function usePlayRoom({
     }
 
     if (eventName === '.room.seat.left') {
-      updateRoomMemberSeat(event?.player_id, null)
+      const playerId = Number(event?.player_id)
+      updateRoomMemberSeat(playerId, null)
+
+      if (Number(authStore.user?.id) === playerId) {
+        authStore.patchUser({
+          table_seat: null,
+        })
+      }
       return
     }
 
@@ -773,6 +787,36 @@ export function usePlayRoom({
     }
   }
 
+  async function releaseSeatForUserOnServer(userId) {
+    if (seatReleaseUpdating.value || chairsUpdating.value || !authStore.isAuthenticated || !isStorytellerUser.value) {
+      return false
+    }
+
+    const identifier = roomIdentifier.value
+    if (!identifier) {
+      return false
+    }
+
+    const normalizedUserId = Number(userId)
+    if (!Number.isInteger(normalizedUserId) || normalizedUserId < 1) {
+      return false
+    }
+
+    seatReleaseUpdating.value = true
+
+    try {
+      await apiClient.post(`/rooms/${encodeURIComponent(identifier)}/seat/release`, {
+        user_id: normalizedUserId,
+      })
+      return true
+    } catch {
+      await loadRoomPresence({ silent: true })
+      return false
+    } finally {
+      seatReleaseUpdating.value = false
+    }
+  }
+
   async function leaveRoomOnServer() {
     if (leftRoomSynced.value || leavingRoom.value) return
     if (!authStore.isAuthenticated) {
@@ -817,6 +861,7 @@ export function usePlayRoom({
     roomMembers,
     roomSeatIds,
     seatUpdating,
+    seatReleaseUpdating,
     chairsUpdating,
     isPresenceLoading,
     storytellerName,
@@ -836,6 +881,7 @@ export function usePlayRoom({
     updateRoomSeatIdsOnServer,
     takeSeat,
     leaveSeatOnServer,
+    releaseSeatForUserOnServer,
     leaveRoomOnServer,
   }
 }

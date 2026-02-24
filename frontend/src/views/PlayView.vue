@@ -67,6 +67,7 @@ const {
   roomMembers,
   roomSeatIds,
   seatUpdating,
+  seatReleaseUpdating,
   chairsUpdating,
   isPresenceLoading,
   storytellerName,
@@ -86,6 +87,7 @@ const {
   updateRoomSeatIdsOnServer,
   takeSeat,
   leaveSeatOnServer,
+  releaseSeatForUserOnServer,
   leaveRoomOnServer,
 } = usePlayRoom({
   authStore,
@@ -107,6 +109,7 @@ const storytellerUserId = computed(() => {
   const value = Number(storyteller?.id ?? 0)
   return Number.isFinite(value) && value > 0 ? value : 0
 })
+const allowedPeerPrivateUserIdsRef = ref([])
 
 const {
   activeChatTab,
@@ -117,6 +120,7 @@ const {
   chatInputPlaceholder,
   canWriteToActiveChat,
   selectChatTab,
+  openPrivateConversation,
   sendChatMessage,
   pushExternalEventMessage,
   pushExternalCommonMessage,
@@ -128,6 +132,8 @@ const {
   storytellerName,
   storytellerUserId,
   currentUserId: computed(() => Number(authStore.user?.id ?? 0) || 0),
+  roomMembers,
+  allowedPeerPrivateUserIds: allowedPeerPrivateUserIdsRef,
   sendCommonMessageRequest: async ({ text }) => {
     const identifier = roomIdentifier.value
     if (!identifier) {
@@ -224,6 +230,80 @@ const occupiedTableSeatIds = computed(() => {
 
   return [...seatIds].sort((left, right) => left - right)
 })
+
+function extractTableSeatNumber(tableSeat) {
+  const value = String(tableSeat ?? '').trim().toLowerCase()
+  if (!value) return null
+
+  const seatMatch = value.match(/^seat[-_\s]?(\d+)$/)
+  const numericMatch = value.match(/^(\d+)$/)
+  const parsed = Number(seatMatch?.[1] ?? numericMatch?.[1] ?? 0)
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : null
+}
+
+const currentUserTableSeatNumber = computed(() => extractTableSeatNumber(authStore.user?.table_seat))
+const neighborTableSeatIds = computed(() => {
+  if (isStorytellerUser.value) return []
+
+  const currentSeatId = currentUserTableSeatNumber.value
+  if (!Number.isInteger(currentSeatId) || currentSeatId < 1) {
+    return []
+  }
+
+  const seatIds = [...new Set([...tableSeatIds.value, ...occupiedTableSeatIds.value])]
+    .map((seatId) => Number(seatId))
+    .filter((seatId) => Number.isInteger(seatId) && seatId > 0)
+    .sort((left, right) => left - right)
+
+  if (seatIds.length < 2) {
+    return []
+  }
+
+  const currentIndex = seatIds.indexOf(currentSeatId)
+  if (currentIndex < 0) {
+    return []
+  }
+
+  const previousSeatId = seatIds[(currentIndex - 1 + seatIds.length) % seatIds.length]
+  const nextSeatId = seatIds[(currentIndex + 1) % seatIds.length]
+  return [...new Set([previousSeatId, nextSeatId])]
+})
+const neighborPrivateChatUserIds = computed(() => {
+  if (isStorytellerUser.value || isSpectatorUser.value) {
+    return []
+  }
+
+  const neighborSeatSet = new Set(neighborTableSeatIds.value)
+  const ownUserId = Number(authStore.user?.id ?? 0)
+
+  return roomMembers.value
+    .map((member) => {
+      const memberId = Number(member?.id ?? 0)
+      if (!Number.isInteger(memberId) || memberId < 1 || memberId === ownUserId) {
+        return null
+      }
+
+      if (String(member?.table_seat ?? '').trim().toLowerCase() === 'storyteller') {
+        return null
+      }
+
+      const seatId = extractTableSeatNumber(member?.table_seat)
+      if (!Number.isInteger(seatId) || !neighborSeatSet.has(seatId)) {
+        return null
+      }
+
+      return memberId
+    })
+    .filter((value) => Number.isInteger(value) && value > 0)
+})
+watch(
+  neighborPrivateChatUserIds,
+  (nextUserIds) => {
+    allowedPeerPrivateUserIdsRef.value = [...nextUserIds]
+  },
+  { immediate: true },
+)
+const tableSeatMenuBusy = computed(() => chairsUpdating.value || seatReleaseUpdating.value)
 watch(
   roomSeatIds,
   (nextSeatIds) => {
@@ -338,6 +418,53 @@ async function handleRemoveSeatFromTable(seatId) {
 
   const nextSeatIds = tableSeatIds.value.filter((value) => Number(value) !== normalizedSeatId)
   await updateRoomSeatIdsOnServer(nextSeatIds)
+}
+
+function openChatPanelAndConversation(member) {
+  const targetUserId = Number(member?.id ?? 0)
+  if (!Number.isInteger(targetUserId) || targetUserId < 1) {
+    return false
+  }
+
+  if (!chatOpen.value) {
+    toggleLeftSpoiler('chat')
+  }
+
+  return openPrivateConversation({
+    userId: targetUserId,
+    label: String(member?.name ?? '').trim(),
+  })
+}
+
+function handleSeatMemberCallAction() {
+  if (!voiceOpen.value) {
+    toggleLeftSpoiler('voice')
+  }
+}
+
+async function handleOccupiedSeatAction(payload) {
+  const action = String(payload?.action ?? '').trim()
+  const seatId = Number(payload?.seatId ?? 0)
+  const member = payload?.member && typeof payload.member === 'object' ? payload.member : null
+  const memberId = Number(member?.id ?? 0)
+
+  if (!action || !Number.isInteger(seatId) || seatId < 1 || !Number.isInteger(memberId) || memberId < 1) {
+    return
+  }
+
+  if (action === 'message') {
+    openChatPanelAndConversation(member)
+    return
+  }
+
+  if (action === 'call' || action === 'request-call') {
+    handleSeatMemberCallAction()
+    return
+  }
+
+  if (action === 'release-seat') {
+    await releaseSeatForUserOnServer(memberId)
+  }
 }
 
 async function confirmLeaveGame() {
@@ -513,9 +640,13 @@ onBeforeUnmount(() => {
         :can-take-seat="isSpectatorUser"
         :taking-seat="seatUpdating"
         :can-manage-seats="isStorytellerUser"
-        :managing-seats="chairsUpdating"
+        :managing-seats="tableSeatMenuBusy"
+        :current-user-id="authStore.user?.id ?? 0"
+        :current-user-table-seat="authStore.user?.table_seat ?? ''"
+        :neighbor-seat-ids="neighborTableSeatIds"
         @take-seat="takeSeat"
         @remove-seat="handleRemoveSeatFromTable"
+        @occupied-seat-action="handleOccupiedSeatAction"
       />
       <div v-else class="play-table-loader" role="status" aria-live="polite" aria-busy="true">
         <div class="play-table-loader-card">

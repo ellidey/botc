@@ -39,6 +39,7 @@ Route::middleware(['auth:sanctum', 'sanctum.sliding'])->group(function (): void 
     Route::post('/rooms/{identifier}/messages/private', [RoomController::class, 'sendPrivateMessage']);
     Route::patch('/rooms/{identifier}/chairs', [RoomController::class, 'updateSeatsConfig']);
     Route::patch('/rooms/{identifier}/seat', [RoomController::class, 'updateSeat']);
+    Route::post('/rooms/{identifier}/seat/release', [RoomController::class, 'releaseSeatForUser']);
     Route::post('/rooms/{identifier}/seat/leave', [RoomController::class, 'leaveSeat']);
     Route::post('/rooms/{identifier}/leave', [RoomController::class, 'leave']);
     Route::patch('/rooms/{identifier}/close', [RoomController::class, 'updateCloseAt']);

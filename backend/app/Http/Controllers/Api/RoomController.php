@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Room\StoreRoomCommonMessageRequest;
 use App\Http\Requests\Room\StoreRoomPrivateMessageRequest;
+use App\Http\Requests\Room\StoreRoomSeatReleaseRequest;
 use App\Http\Requests\Room\StoreRoomStorytellerMessageRequest;
 use App\Http\Requests\Room\StoreRoomRequest;
 use App\Http\Requests\Room\UpdateRoomCloseRequest;
@@ -373,12 +374,116 @@ class RoomController extends Controller
             'message' => 'Сообщение ведущему отправлено.',
         ], Response::HTTP_CREATED);
     }
-
     /**
-     * Send direct private message from storyteller to a room member.
+     * Send direct private message inside room.
+     *
+     * Allowed:
+     * - storyteller -> any room member (except self)
+     * - seated player -> neighboring seated player only
      */
     public function sendPrivateMessage(
         StoreRoomPrivateMessageRequest $request,
+        string $identifier,
+    ): JsonResponse {
+        $room = Room::query()
+            ->select(['id', 'identifier', 'table_seat_ids'])
+            ->where('identifier', $identifier)
+            ->firstOrFail();
+
+        $user = $request->user();
+        if ((int) $user->room_id !== (int) $room->id) {
+            return response()->json([
+                'message' => 'Вы не находитесь в этой комнате.',
+            ], Response::HTTP_FORBIDDEN);
+        }
+
+        $storyteller = $this->resolveStorytellerForRoom($room);
+        if (! $storyteller instanceof User) {
+            return response()->json([
+                'message' => 'В этой комнате сейчас нет ведущего.',
+            ], Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+
+        $recipientId = (int) $request->validated('recipient_id');
+        $recipient = User::query()
+            ->select(['id', 'name', 'avatar', 'room_id', 'table_seat'])
+            ->where('room_id', $room->id)
+            ->where('id', $recipientId)
+            ->first();
+
+        if (! $recipient instanceof User) {
+            return response()->json([
+                'message' => 'Получатель не найден в этой комнате.',
+            ], Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+
+        if ((int) $recipient->id === (int) $user->id) {
+            return response()->json([
+                'message' => 'Нельзя отправить личное сообщение самому себе.',
+            ], Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+
+        $senderIsStoryteller = (int) $storyteller->id === (int) $user->id;
+        $recipientIsStoryteller = (int) $storyteller->id === (int) $recipient->id;
+
+        if (! $senderIsStoryteller) {
+            $senderSeatId = $this->extractSeatNumber($user->table_seat);
+            if ($senderSeatId === null) {
+                return response()->json([
+                    'message' => 'Наблюдатели не могут отправлять личные сообщения игрокам.',
+                ], Response::HTTP_FORBIDDEN);
+            }
+
+            if ($recipientIsStoryteller) {
+                return response()->json([
+                    'message' => 'Для сообщений ведущему используйте чат с ведущим.',
+                ], Response::HTTP_UNPROCESSABLE_ENTITY);
+            }
+
+            $recipientSeatId = $this->extractSeatNumber($recipient->table_seat);
+            if ($recipientSeatId === null) {
+                return response()->json([
+                    'message' => 'Получатель не занимает место за столом.',
+                ], Response::HTTP_UNPROCESSABLE_ENTITY);
+            }
+
+            if (! $this->areNeighborSeats($room, $senderSeatId, $recipientSeatId)) {
+                return response()->json([
+                    'message' => 'Личные сообщения между игроками доступны только соседним местам.',
+                ], Response::HTTP_FORBIDDEN);
+            }
+        }
+
+        $text = (string) $request->validated('text');
+        $message = $this->roomEventMessageService->createDirectMessage($room, $user, $recipient, $text);
+        if ($message === null) {
+            return response()->json([
+                'message' => 'Не удалось отправить личное сообщение.',
+            ], Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+
+        $recipientUserIds = [(int) $user->id, (int) $recipient->id];
+        if (! $senderIsStoryteller && ! $recipientIsStoryteller) {
+            $recipientUserIds[] = (int) $storyteller->id;
+        }
+
+        $this->roomPresenceBroadcaster->broadcastPrivateMessage(
+            $room,
+            $message,
+            array_values(array_unique($recipientUserIds)),
+        );
+
+        return response()->json([
+            'data' => $message,
+            'message' => 'Личное сообщение отправлено.',
+        ], Response::HTTP_CREATED);
+    }
+
+    /**
+     * Storyteller releases player seat and moves player to spectators.
+     */
+    public function releaseSeatForUser(
+        StoreRoomSeatReleaseRequest $request,
         string $identifier,
     ): JsonResponse {
         $room = Room::query()
@@ -394,7 +499,7 @@ class RoomController extends Controller
         }
 
         $storyteller = $this->resolveStorytellerForRoom($room);
-        if (!$storyteller instanceof User) {
+        if (! $storyteller instanceof User) {
             return response()->json([
                 'message' => 'В этой комнате сейчас нет ведущего.',
             ], Response::HTTP_UNPROCESSABLE_ENTITY);
@@ -402,47 +507,58 @@ class RoomController extends Controller
 
         if ((int) $storyteller->id !== (int) $user->id) {
             return response()->json([
-                'message' => 'Отправлять ответ в личный чат может только ведущий.',
+                'message' => 'Освобождать места участников может только ведущий.',
             ], Response::HTTP_FORBIDDEN);
         }
 
-        $recipientId = (int) $request->validated('recipient_id');
-        $recipient = User::query()
+        $targetUserId = (int) $request->validated('user_id');
+        $targetUser = User::query()
             ->select(['id', 'name', 'avatar', 'room_id', 'table_seat'])
             ->where('room_id', $room->id)
-            ->where('id', $recipientId)
+            ->where('id', $targetUserId)
             ->first();
 
-        if (!$recipient instanceof User) {
+        if (! $targetUser instanceof User) {
             return response()->json([
-                'message' => 'Получатель не найден в этой комнате.',
+                'message' => 'Участник не найден в этой комнате.',
             ], Response::HTTP_UNPROCESSABLE_ENTITY);
         }
 
-        if ((int) $recipient->id === (int) $user->id) {
+        if ((int) $targetUser->id === (int) $storyteller->id) {
             return response()->json([
-                'message' => 'Нельзя отправить личное сообщение самому себе.',
+                'message' => 'Место ведущего освобождается через его собственную кнопку.',
             ], Response::HTTP_UNPROCESSABLE_ENTITY);
         }
 
-        $text = (string) $request->validated('text');
-        $message = $this->roomEventMessageService->createDirectMessage($room, $user, $recipient, $text);
-        if ($message === null) {
-            return response()->json([
-                'message' => 'Не удалось отправить личное сообщение.',
-            ], Response::HTTP_UNPROCESSABLE_ENTITY);
+        $previousSeat = $targetUser->table_seat;
+        if (! is_string($previousSeat) || trim($previousSeat) === '') {
+            return (new UserResource($targetUser->fresh() ?? $targetUser))
+                ->additional(['message' => 'Участник уже является наблюдателем.'])
+                ->response();
         }
 
-        $this->roomPresenceBroadcaster->broadcastPrivateMessage(
+        $targetUser->forceFill([
+            'table_seat' => null,
+        ])->save();
+
+        $freshTargetUser = $targetUser->fresh() ?? $targetUser;
+        $seatLeaveMessage = $this->roomEventMessageService->createSeatLeaveMessage(
             $room,
-            $message,
-            [(int) $user->id, (int) $recipient->id],
+            $freshTargetUser,
+            $previousSeat,
         );
+        $this->roomPresenceBroadcaster->broadcastSeatLeave(
+            $freshTargetUser,
+            $room,
+            $previousSeat,
+        );
+        if ($seatLeaveMessage !== null) {
+            $this->roomPresenceBroadcaster->broadcastTableMessage($room, $seatLeaveMessage);
+        }
 
-        return response()->json([
-            'data' => $message,
-            'message' => 'Личное сообщение отправлено.',
-        ], Response::HTTP_CREATED);
+        return (new UserResource($freshTargetUser))
+            ->additional(['message' => 'Место участника освобождено.'])
+            ->response();
     }
 
     /**
@@ -800,6 +916,38 @@ class RoomController extends Controller
         ksort($merged);
 
         return array_values($merged);
+    }
+
+    /**
+     * Check that two seats are adjacent in current visible chair order.
+     */
+    private function areNeighborSeats(Room $room, int $leftSeatId, int $rightSeatId): bool
+    {
+        if ($leftSeatId < 1 || $rightSeatId < 1 || $leftSeatId === $rightSeatId) {
+            return false;
+        }
+
+        $seatIds = $this->mergeSeatIds(
+            $this->normalizeRoomSeatIds($room->table_seat_ids),
+            $this->occupiedRoomSeatIds($room),
+        );
+        $seatCount = count($seatIds);
+
+        if ($seatCount < 2) {
+            return false;
+        }
+
+        $leftIndex = array_search($leftSeatId, $seatIds, true);
+        $rightIndex = array_search($rightSeatId, $seatIds, true);
+
+        if (! is_int($leftIndex) || ! is_int($rightIndex)) {
+            return false;
+        }
+
+        $previousNeighbor = $seatIds[($leftIndex - 1 + $seatCount) % $seatCount];
+        $nextNeighbor = $seatIds[($leftIndex + 1) % $seatCount];
+
+        return $rightSeatId === $previousNeighbor || $rightSeatId === $nextNeighbor;
     }
 
     private function resolveStorytellerForRoom(Room $room): ?User

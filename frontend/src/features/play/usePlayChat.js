@@ -8,6 +8,7 @@ const INITIAL_CHAT_MESSAGES = {
   events: [],
 }
 const STORYTELLER_THREAD_TAB_PREFIX = 'storyteller-thread-'
+const PEER_THREAD_TAB_PREFIX = 'peer-thread-'
 
 function formatMessageTime(date = new Date()) {
   return date.toLocaleTimeString('ru-RU', {
@@ -33,6 +34,24 @@ function normalizeCallback(callback) {
   return typeof callback === 'function' ? callback : null
 }
 
+function normalizeUserIdList(values) {
+  if (!Array.isArray(values)) return []
+
+  const uniqueIds = new Set()
+  values.forEach((value) => {
+    const userId = Number(value)
+    if (Number.isInteger(userId) && userId > 0) {
+      uniqueIds.add(userId)
+    }
+  })
+
+  return [...uniqueIds]
+}
+
+function normalizeRoomMembers(values) {
+  return Array.isArray(values) ? values : []
+}
+
 export function usePlayChat({
   isChatOpen,
   isStorytellerUser,
@@ -40,6 +59,8 @@ export function usePlayChat({
   storytellerName,
   storytellerUserId,
   currentUserId,
+  roomMembers,
+  allowedPeerPrivateUserIds,
   sendCommonMessageRequest,
   sendStorytellerMessageRequest,
   sendPrivateMessageRequest,
@@ -64,11 +85,17 @@ export function usePlayChat({
     events: [...INITIAL_CHAT_MESSAGES.events],
   })
   const storytellerPrivateTabs = ref([])
+  const peerPrivateTabs = ref([])
+  const hiddenPeerPrivateTabs = ref([])
   const unreadStaticTabs = ref({
     private: false,
     'storyteller-direct': false,
     common: false,
   })
+  const normalizedAllowedPeerUserIds = computed(
+    () => new Set(normalizeUserIdList(allowedPeerPrivateUserIds?.value ?? allowedPeerPrivateUserIds)),
+  )
+  const normalizedRoomMembers = computed(() => normalizeRoomMembers(roomMembers?.value ?? roomMembers))
 
   function withChatTabUnread(tab) {
     if (!tab || typeof tab !== 'object') {
@@ -98,6 +125,7 @@ export function usePlayChat({
 
     const storytellerLabel = storytellerName.value.trim() || 'Ведущий'
     const nonStorytellerTabs = [
+      ...peerPrivateTabs.value,
       {
         id: 'storyteller-direct',
         label: storytellerLabel,
@@ -130,15 +158,17 @@ export function usePlayChat({
   )
 
   const canWriteToActiveChat = computed(() => {
-    if (activeChatTab.value === 'events') {
+    const activeTabId = String(activeChatTab.value ?? '').trim()
+
+    if (activeTabId === 'events') {
       return false
     }
 
     if (isSpectatorUser.value) {
-      return activeChatTab.value === 'storyteller-direct'
+      return activeTabId === 'storyteller-direct'
     }
 
-    if (isStorytellerUser.value && activeChatTab.value === 'private') {
+    if (isStorytellerUser.value && activeTabId === 'private') {
       return false
     }
 
@@ -174,6 +204,16 @@ export function usePlayChat({
     },
   )
 
+  watch(
+    [normalizedAllowedPeerUserIds, isStorytellerUser],
+    ([allowedUserIds, storytellerMode]) => {
+      const allowedSet = storytellerMode ? new Set() : (allowedUserIds instanceof Set ? allowedUserIds : new Set())
+      restorePeerPrivateTabs(allowedSet)
+      removePeerPrivateTabsExcept(allowedSet)
+    },
+    { immediate: true },
+  )
+
   function selectChatTab(tabId) {
     if (activeChatTab.value === tabId) return
     const previousTabId = activeChatTab.value
@@ -188,6 +228,16 @@ export function usePlayChat({
   function currentUserNumericId() {
     const value = Number(currentUserId?.value ?? currentUserId ?? 0)
     return Number.isFinite(value) && value > 0 ? value : null
+  }
+
+  function roomMemberNameById(userId) {
+    const normalizedUserId = Number(userId)
+    if (!Number.isInteger(normalizedUserId) || normalizedUserId <= 0) {
+      return ''
+    }
+
+    const member = normalizedRoomMembers.value.find((item) => Number(item?.id) === normalizedUserId)
+    return String(member?.name ?? '').trim()
   }
 
   function isChatSpoilerOpen() {
@@ -226,6 +276,11 @@ export function usePlayChat({
       return
     }
 
+    if (isPeerThreadTabId(normalizedTabId)) {
+      setPeerThreadUnread(normalizedTabId, hasUnread)
+      return
+    }
+
     setStaticTabUnread(normalizedTabId, hasUnread)
   }
 
@@ -260,9 +315,33 @@ export function usePlayChat({
     return String(tabId ?? '').startsWith(STORYTELLER_THREAD_TAB_PREFIX)
   }
 
+  function peerThreadTabId(userId) {
+    const normalizedUserId = Number(userId)
+    if (!Number.isFinite(normalizedUserId) || normalizedUserId <= 0) {
+      return ''
+    }
+
+    return `${PEER_THREAD_TAB_PREFIX}${normalizedUserId}`
+  }
+
+  function isPeerThreadTabId(tabId) {
+    return String(tabId ?? '').startsWith(PEER_THREAD_TAB_PREFIX)
+  }
+
   function storytellerThreadRecipientIdFromTabId(tabId) {
     const normalizedTabId = String(tabId ?? '').trim()
     const match = normalizedTabId.match(/^storyteller-thread-(\d+)$/)
+    if (!match) {
+      return null
+    }
+
+    const recipientId = Number(match[1])
+    return Number.isFinite(recipientId) && recipientId > 0 ? recipientId : null
+  }
+
+  function peerThreadRecipientIdFromTabId(tabId) {
+    const normalizedTabId = String(tabId ?? '').trim()
+    const match = normalizedTabId.match(/^peer-thread-(\d+)$/)
     if (!match) {
       return null
     }
@@ -295,6 +374,30 @@ export function usePlayChat({
     storytellerPrivateTabs.value = nextTabs
   }
 
+  function setPeerThreadUnread(tabId, hasUnread) {
+    const normalizedTabId = String(tabId ?? '').trim()
+    if (!isPeerThreadTabId(normalizedTabId)) {
+      return
+    }
+
+    const existingIndex = peerPrivateTabs.value.findIndex((tab) => tab.id === normalizedTabId)
+    if (existingIndex < 0) {
+      return
+    }
+
+    const existingTab = peerPrivateTabs.value[existingIndex]
+    if (!existingTab || Boolean(existingTab.hasUnread) === Boolean(hasUnread)) {
+      return
+    }
+
+    const nextTabs = [...peerPrivateTabs.value]
+    nextTabs[existingIndex] = {
+      ...existingTab,
+      hasUnread: Boolean(hasUnread),
+    }
+    peerPrivateTabs.value = nextTabs
+  }
+
   function clearStorytellerThreadUnread(tabId) {
     setStorytellerThreadUnread(tabId, false)
   }
@@ -320,6 +423,74 @@ export function usePlayChat({
     if (!Array.isArray(chatMessagesByTab.value[normalizedTabId])) {
       chatMessagesByTab.value[normalizedTabId] = []
     }
+  }
+
+  function removePeerPrivateTabsExcept(allowedUserIdsSet) {
+    if (peerPrivateTabs.value.length === 0) {
+      return
+    }
+
+    const nextTabs = []
+    const hiddenById = new Map(
+      hiddenPeerPrivateTabs.value.map((tab) => [String(tab?.id ?? '').trim(), tab]).filter(([tabId]) => tabId),
+    )
+
+    peerPrivateTabs.value.forEach((tab) => {
+      const tabId = String(tab?.id ?? '').trim()
+      const peerUserId = peerThreadRecipientIdFromTabId(tabId)
+      if (peerUserId !== null && allowedUserIdsSet.has(peerUserId)) {
+        nextTabs.push(tab)
+        return
+      }
+
+      if (tabId) {
+        hiddenById.set(tabId, { ...tab })
+      }
+    })
+
+    if (nextTabs.length === peerPrivateTabs.value.length) {
+      return
+    }
+
+    peerPrivateTabs.value = nextTabs
+    hiddenPeerPrivateTabs.value = [...hiddenById.values()]
+  }
+
+  function restorePeerPrivateTabs(allowedUserIdsSet) {
+    if (hiddenPeerPrivateTabs.value.length === 0) {
+      return
+    }
+
+    const visibleTabIds = new Set(
+      peerPrivateTabs.value.map((tab) => String(tab?.id ?? '').trim()).filter((tabId) => tabId.length > 0),
+    )
+    const nextHiddenTabs = []
+    const restoredTabs = []
+
+    hiddenPeerPrivateTabs.value.forEach((tab) => {
+      const tabId = String(tab?.id ?? '').trim()
+      const peerUserId = peerThreadRecipientIdFromTabId(tabId)
+
+      if (
+        tabId &&
+        peerUserId !== null &&
+        allowedUserIdsSet.has(peerUserId) &&
+        !visibleTabIds.has(tabId)
+      ) {
+        ensureChatTabStorage(tabId)
+        restoredTabs.push(tab)
+        visibleTabIds.add(tabId)
+        return
+      }
+
+      nextHiddenTabs.push(tab)
+    })
+
+    if (restoredTabs.length > 0) {
+      peerPrivateTabs.value = [...peerPrivateTabs.value, ...restoredTabs]
+    }
+
+    hiddenPeerPrivateTabs.value = nextHiddenTabs
   }
 
   function ensureStorytellerPrivateTab({ userId, label }) {
@@ -356,6 +527,61 @@ export function usePlayChat({
       label: normalizedLabel,
     }
     storytellerPrivateTabs.value = nextTabs
+
+    return tabId
+  }
+
+  function ensurePeerPrivateTab({ userId, label }) {
+    const tabId = peerThreadTabId(userId)
+    if (!tabId) {
+      return ''
+    }
+
+    ensureChatTabStorage(tabId)
+
+    const normalizedLabel = String(label ?? '').trim() || `Игрок ${Number(userId)}`
+    const existingIndex = peerPrivateTabs.value.findIndex((tab) => tab.id === tabId)
+    const hiddenIndex = hiddenPeerPrivateTabs.value.findIndex((tab) => tab.id === tabId)
+
+    if (existingIndex < 0) {
+      if (hiddenIndex >= 0) {
+        const hiddenTab = hiddenPeerPrivateTabs.value[hiddenIndex]
+        const nextHiddenTabs = [...hiddenPeerPrivateTabs.value]
+        nextHiddenTabs.splice(hiddenIndex, 1)
+        hiddenPeerPrivateTabs.value = nextHiddenTabs
+
+        peerPrivateTabs.value = [
+          ...peerPrivateTabs.value,
+          {
+            ...hiddenTab,
+            label: String(label ?? '').trim() || String(hiddenTab?.label ?? '').trim() || normalizedLabel,
+          },
+        ]
+        return tabId
+      }
+
+      peerPrivateTabs.value = [
+        ...peerPrivateTabs.value,
+        { id: tabId, label: normalizedLabel, hasUnread: false },
+      ]
+      return tabId
+    }
+
+    if (!String(label ?? '').trim()) {
+      return tabId
+    }
+
+    const existingTab = peerPrivateTabs.value[existingIndex]
+    if (!existingTab || existingTab.label === normalizedLabel) {
+      return tabId
+    }
+
+    const nextTabs = [...peerPrivateTabs.value]
+    nextTabs[existingIndex] = {
+      ...existingTab,
+      label: normalizedLabel,
+    }
+    peerPrivateTabs.value = nextTabs
 
     return tabId
   }
@@ -469,7 +695,9 @@ export function usePlayChat({
       && roomStorytellerId !== null
       && senderId === roomStorytellerId
 
-    const author = isOwnMessage ? 'Вы' : String(message.author ?? '').trim()
+    const author = isOwnMessage
+      ? 'Вы'
+      : (String(message.author ?? '').trim() || roomMemberNameById(senderId))
     const time = parseExternalMessageTime(message.created_at) || parseExternalMessageTime(message.time) || formatMessageTime()
     const rawTone = String(message.tone ?? '').trim()
     const source = String(options?.source ?? 'live').trim().toLowerCase() || 'live'
@@ -486,6 +714,8 @@ export function usePlayChat({
       text,
       time,
       tone,
+      isOwn: isOwnMessage,
+      isStoryteller: isStorytellerMessage,
     })
   }
 
@@ -524,28 +754,47 @@ export function usePlayChat({
     }
 
     const source = String(options?.source ?? 'live').trim().toLowerCase() || 'live'
-    let targetTab = isStorytellerUser.value ? 'private' : 'storyteller-direct'
-    if (isStorytellerUser.value) {
-      const counterpartId = isOwnMessage ? recipientId : senderId
-      const counterpartLabel = isOwnMessage ? '' : String(message.author ?? '').trim()
+    const messageInvolvesStoryteller = roomStorytellerId !== null
+      && ((Number.isFinite(senderId) && senderId === roomStorytellerId)
+        || (Number.isFinite(recipientId) && recipientId === roomStorytellerId))
+    const counterpartId = isOwnMessage ? recipientId : senderId
+    const counterpartLabel = isOwnMessage ? '' : String(message.author ?? '').trim()
 
-      if (source === 'sync') {
-        targetTab = storytellerThreadTabId(counterpartId) || 'private'
+    let targetTab = isStorytellerUser.value ? 'private' : 'storyteller-direct'
+
+    if (isStorytellerUser.value) {
+      if (messageInvolvesStoryteller) {
+        if (source === 'sync') {
+          targetTab = storytellerThreadTabId(counterpartId) || 'private'
+        } else {
+          targetTab = ensureStorytellerPrivateTab({
+            userId: counterpartId,
+            label: counterpartLabel,
+          }) || 'private'
+        }
       } else {
-        targetTab = ensureStorytellerPrivateTab({
-          userId: counterpartId,
-          label: counterpartLabel,
-        }) || 'private'
+        targetTab = 'private'
       }
+    } else if (messageInvolvesStoryteller) {
+      targetTab = 'storyteller-direct'
+    } else {
+      targetTab = ensurePeerPrivateTab({
+        userId: counterpartId,
+        label: counterpartLabel,
+      }) || 'private'
     }
 
     const isIncomingForStoryteller = isStorytellerUser.value && !isOwnMessage
     if (isIncomingForStoryteller && source === 'live') {
       if (!isChatTabVisible(targetTab)) {
-        setStorytellerThreadUnread(targetTab, true)
+        setChatTabUnread(targetTab, true)
       }
-      playStorytellerPrivateMessageNotification()
+
+      if (messageInvolvesStoryteller) {
+        playStorytellerPrivateMessageNotification()
+      }
     }
+
     const isIncomingForPlayer = !isStorytellerUser.value && !isOwnMessage
     if (isIncomingForPlayer && source === 'live' && !isChatTabVisible(targetTab)) {
       setChatTabUnread(targetTab, true)
@@ -553,16 +802,25 @@ export function usePlayChat({
     if (isIncomingForPlayer && source === 'live') {
       playStorytellerPrivateMessageNotification()
     }
-    const author = isOwnMessage ? 'Вы' : String(message.author ?? '').trim()
+    const senderLabel = isOwnMessage
+      ? 'Вы'
+      : (String(message.author ?? '').trim() || roomMemberNameById(senderId))
+    const recipientLabel = String(message.recipient ?? '').trim() || roomMemberNameById(recipientId)
+    const author = targetTab === 'private' && senderLabel && recipientLabel
+      ? `${senderLabel} -> ${recipientLabel}`
+      : senderLabel
     const time = parseExternalMessageTime(message.created_at) || parseExternalMessageTime(message.time) || formatMessageTime()
     const rawTone = String(message.tone ?? '').trim()
 
+    const isStorytellerSender = roomStorytellerId !== null
+      ? (Number.isFinite(senderId) && senderId === roomStorytellerId)
+      : false
     const isStorytellerMessage = isStorytellerUser.value
       ? false
       : (isOwnMessage
         ? false
         : (roomStorytellerId !== null
-          ? Number.isFinite(senderId) && senderId === roomStorytellerId
+          ? isStorytellerSender
           : true))
 
     const tone = isStorytellerMessage
@@ -574,6 +832,8 @@ export function usePlayChat({
       text,
       time,
       tone,
+      isOwn: isOwnMessage,
+      isStoryteller: isStorytellerSender,
     })
   }
 
@@ -627,12 +887,29 @@ export function usePlayChat({
     }
   }
 
+  function activePrivateThreadRecipientId() {
+    const activeTabId = String(activeChatTab.value ?? '').trim()
+    if (!activeTabId) {
+      return null
+    }
+
+    if (isStorytellerThreadTabId(activeTabId)) {
+      return storytellerThreadRecipientIdFromTabId(activeTabId)
+    }
+
+    if (isPeerThreadTabId(activeTabId)) {
+      return peerThreadRecipientIdFromTabId(activeTabId)
+    }
+
+    return null
+  }
+
   async function sendStorytellerPrivateReplyMessage() {
     if (!requestPrivateMessage || privateMessageSending.value) {
       return
     }
 
-    const recipientId = storytellerThreadRecipientIdFromTabId(activeChatTab.value)
+    const recipientId = activePrivateThreadRecipientId()
     if (recipientId === null) {
       return
     }
@@ -657,6 +934,42 @@ export function usePlayChat({
     }
   }
 
+  function openPrivateConversation({ userId, label = '' } = {}) {
+    const normalizedUserId = Number(userId)
+    if (!Number.isFinite(normalizedUserId) || normalizedUserId <= 0) {
+      return false
+    }
+
+    const ownUserId = currentUserNumericId()
+    if (ownUserId !== null && normalizedUserId === ownUserId) {
+      return false
+    }
+
+    const roomStorytellerId = storytellerNumericId()
+    let nextTabId = ''
+
+    if (isStorytellerUser.value) {
+      nextTabId = ensureStorytellerPrivateTab({
+        userId: normalizedUserId,
+        label,
+      })
+    } else if (roomStorytellerId !== null && normalizedUserId === roomStorytellerId) {
+      nextTabId = 'storyteller-direct'
+    } else {
+      nextTabId = ensurePeerPrivateTab({
+        userId: normalizedUserId,
+        label,
+      })
+    }
+
+    if (!nextTabId) {
+      return false
+    }
+
+    selectChatTab(nextTabId)
+    return true
+  }
+
   async function sendChatMessage() {
     if (!canWriteToActiveChat.value) return
 
@@ -671,6 +984,11 @@ export function usePlayChat({
     }
 
     if (isStorytellerUser.value && isStorytellerThreadTabId(activeChatTab.value)) {
+      await sendStorytellerPrivateReplyMessage()
+      return
+    }
+
+    if (isPeerThreadTabId(activeChatTab.value)) {
       await sendStorytellerPrivateReplyMessage()
       return
     }
@@ -702,6 +1020,7 @@ export function usePlayChat({
     chatInputPlaceholder,
     canWriteToActiveChat,
     selectChatTab,
+    openPrivateConversation,
     sendChatMessage,
     pushExternalEventMessage,
     pushExternalCommonMessage,

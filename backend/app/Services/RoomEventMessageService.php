@@ -102,7 +102,7 @@ class RoomEventMessageService
             'text' => $messageText,
         ]);
 
-        return $this->mapPrivateMessage($message, $sender);
+        return $this->mapPrivateMessage($message, $sender, $recipient);
     }
 
     /**
@@ -139,7 +139,7 @@ class RoomEventMessageService
         }
 
         $messages = Message::query()
-            ->with(['sender:id,name'])
+            ->with(['sender:id,name', 'recipient:id,name'])
             ->where('room_id', $room->id)
             ->whereNull('recipient_id')
             ->orderBy('created_at')
@@ -152,10 +152,10 @@ class RoomEventMessageService
     }
 
     /**
-     * Return direct messages for user <-> storyteller thread sync.
+     * Return direct messages visible to current room user.
      *
-     * For storyteller: all direct messages involving storyteller in the room.
-     * For other users: only messages between the user and storyteller.
+     * For storyteller: all direct messages in the room.
+     * For other users: all direct messages involving that user.
      *
      * @return array<int, array<string, mixed>>
      */
@@ -183,25 +183,11 @@ class RoomEventMessageService
             ->whereNotNull('sender_id')
             ->whereNotNull('recipient_id');
 
-        if ($viewerId === $storytellerId) {
-            $messagesQuery->where(function ($query) use ($storytellerId): void {
+        if ($viewerId !== $storytellerId) {
+            $messagesQuery->where(function ($query) use ($viewerId): void {
                 $query
-                    ->where('sender_id', $storytellerId)
-                    ->orWhere('recipient_id', $storytellerId);
-            });
-        } else {
-            $messagesQuery->where(function ($query) use ($viewerId, $storytellerId): void {
-                $query
-                    ->where(function ($pair) use ($viewerId, $storytellerId): void {
-                        $pair
-                            ->where('sender_id', $viewerId)
-                            ->where('recipient_id', $storytellerId);
-                    })
-                    ->orWhere(function ($pair) use ($viewerId, $storytellerId): void {
-                        $pair
-                            ->where('sender_id', $storytellerId)
-                            ->where('recipient_id', $viewerId);
-                    });
+                    ->where('sender_id', $viewerId)
+                    ->orWhere('recipient_id', $viewerId);
             });
         }
 
@@ -215,7 +201,12 @@ class RoomEventMessageService
                     return null;
                 }
 
-                return $this->mapPrivateMessage($message, $sender);
+                $recipient = $message->recipient;
+                if (!($recipient instanceof User)) {
+                    return null;
+                }
+
+                return $this->mapPrivateMessage($message, $sender, $recipient);
             })
             ->filter(fn (mixed $message) => is_array($message))
             ->values()
@@ -307,13 +298,14 @@ class RoomEventMessageService
     /**
      * @return array<string, mixed>
      */
-    private function mapPrivateMessage(Message $message, User $sender): array
+    private function mapPrivateMessage(Message $message, User $sender, User $recipient): array
     {
         $createdAt = $message->created_at?->timezone(config('app.timezone', 'UTC'));
 
         return [
             'id' => $message->id,
             'author' => $this->displayName($sender),
+            'recipient' => $this->displayName($recipient),
             'text' => $message->text,
             'time' => $createdAt?->format('H:i') ?? '',
             'tone' => 'private',

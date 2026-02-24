@@ -2,6 +2,8 @@ import { computed, ref } from 'vue'
 
 const ROOM_PRESENCE_REFRESH_MS = 5000
 const SCRIPT_ROLE_TEAMS = new Set(['townsfolk', 'outsider', 'minion', 'demon'])
+const DEFAULT_TABLE_SEAT_IDS = Array.from({ length: 12 }, (_, index) => index + 1)
+const MAX_TABLE_SEAT_ID = 20
 
 function mapRoomScript(script) {
   if (script && typeof script === 'object') {
@@ -73,8 +75,10 @@ export function usePlayRoom({
   const roomScriptImageFailed = ref(false)
 
   const roomMembers = ref([])
+  const roomSeatIds = ref([...DEFAULT_TABLE_SEAT_IDS])
   const roomPresenceRoomId = ref(null)
   const seatUpdating = ref(false)
+  const chairsUpdating = ref(false)
   const isPresenceLoading = ref(true)
   const presenceInitialized = ref(false)
   const leavingRoom = ref(false)
@@ -152,6 +156,29 @@ export function usePlayRoom({
     }
 
     return memberId
+  }
+
+  function normalizeRoomSeatIds(values) {
+    if (!Array.isArray(values)) {
+      return [...DEFAULT_TABLE_SEAT_IDS]
+    }
+
+    const uniqueSeatIds = new Set()
+
+    values.forEach((value) => {
+      const seatId = Number(value)
+      if (!Number.isInteger(seatId) || seatId < 1 || seatId > MAX_TABLE_SEAT_ID) {
+        return
+      }
+
+      uniqueSeatIds.add(seatId)
+    })
+
+    return [...uniqueSeatIds].sort((left, right) => left - right)
+  }
+
+  function applyRoomSeatIds(values) {
+    roomSeatIds.value = normalizeRoomSeatIds(values)
   }
 
   function isMemberOnline(memberId) {
@@ -374,6 +401,10 @@ export function usePlayRoom({
 
   function handleRoomPresenceEvent(eventName, event) {
     if (eventName === '.room.presence.synced') {
+      if (Array.isArray(event?.table_seat_ids)) {
+        applyRoomSeatIds(event.table_seat_ids)
+      }
+
       const syncedMembers = event?.members
       if (Array.isArray(syncedMembers)) {
         applyRoomMembers(syncedMembers)
@@ -550,6 +581,7 @@ export function usePlayRoom({
 
     if (!authStore.isAuthenticated || !identifier) {
       applyRoomMembers([])
+      applyRoomSeatIds(DEFAULT_TABLE_SEAT_IDS)
       roomPresenceRoomId.value = null
       clearRoomPresenceChannel()
       stopRoomPresencePolling()
@@ -583,6 +615,7 @@ export function usePlayRoom({
 
       const members = Array.isArray(data?.data?.members) ? data.data.members : []
       applyRoomMembers(members)
+      applyRoomSeatIds(data?.data?.room?.table_seat_ids)
 
       const nextRoomId = Number(data?.data?.room?.id)
       if (Number.isFinite(nextRoomId) && nextRoomId > 0) {
@@ -660,6 +693,39 @@ export function usePlayRoom({
       await loadRoomPresence({ silent: true })
     } finally {
       seatUpdating.value = false
+    }
+  }
+
+  async function updateRoomSeatIdsOnServer(nextSeatIds) {
+    if (chairsUpdating.value || !authStore.isAuthenticated || !isStorytellerUser.value) {
+      return null
+    }
+
+    const identifier = roomIdentifier.value
+    if (!identifier) {
+      return null
+    }
+
+    chairsUpdating.value = true
+
+    try {
+      const { data } = await apiClient.patch(`/rooms/${encodeURIComponent(identifier)}/chairs`, {
+        table_seat_ids: normalizeRoomSeatIds(nextSeatIds),
+      })
+
+      const payloadSeatIds = data?.data?.table_seat_ids
+      if (Array.isArray(payloadSeatIds)) {
+        applyRoomSeatIds(payloadSeatIds)
+        return roomSeatIds.value
+      }
+
+      await loadRoomPresence({ silent: true })
+      return roomSeatIds.value
+    } catch {
+      await loadRoomPresence({ silent: true })
+      return null
+    } finally {
+      chairsUpdating.value = false
     }
   }
 
@@ -749,7 +815,9 @@ export function usePlayRoom({
 
   return {
     roomMembers,
+    roomSeatIds,
     seatUpdating,
+    chairsUpdating,
     isPresenceLoading,
     storytellerName,
     storytellerAvatar,
@@ -765,6 +833,7 @@ export function usePlayRoom({
     startRoomPresencePolling,
     stopRoomPresencePolling,
     clearRoomPresenceChannel,
+    updateRoomSeatIdsOnServer,
     takeSeat,
     leaveSeatOnServer,
     leaveRoomOnServer,

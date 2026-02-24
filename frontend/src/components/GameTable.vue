@@ -1,14 +1,20 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import Token from '@/components/Token.vue'
 import defaultAvatarImage from '@/assets/image/avatar.png'
 
-const TABLE_SEAT_COUNT = 12
+const DEFAULT_TABLE_SEAT_IDS = Array.from({ length: 12 }, (_, index) => index + 1)
+const MAX_VISIBLE_TABLE_SEAT_COUNT = 20
+const MAX_SELECTABLE_TABLE_SEAT_COUNT = 12
 
 const props = defineProps({
   members: {
     type: Array,
     default: () => [],
+  },
+  seatIds: {
+    type: Array,
+    default: () => Array.from({ length: 12 }, (_, index) => index + 1),
   },
   canTakeSeat: {
     type: Boolean,
@@ -18,18 +24,101 @@ const props = defineProps({
     type: Boolean,
     default: false,
   },
+  canManageSeats: {
+    type: Boolean,
+    default: false,
+  },
+  managingSeats: {
+    type: Boolean,
+    default: false,
+  },
 })
 
-const emit = defineEmits(['take-seat'])
+const emit = defineEmits(['take-seat', 'remove-seat'])
+
+const tableCanvasRef = ref(null)
+const seatContextMenu = ref(null)
+const SEAT_CONTEXT_MENU_WIDTH = 164
+const SEAT_CONTEXT_MENU_HEIGHT = 44
+const SEAT_CONTEXT_MENU_MARGIN = 8
+
+function normalizeSeatId(value) {
+  const parsed = Number(value)
+  if (!Number.isInteger(parsed)) {
+    return null
+  }
+
+  if (parsed < 1 || parsed > MAX_VISIBLE_TABLE_SEAT_COUNT) {
+    return null
+  }
+
+  return parsed
+}
+
+function normalizeSeatIds(values) {
+  if (!Array.isArray(values)) {
+    return [...DEFAULT_TABLE_SEAT_IDS]
+  }
+
+  const uniqueSeatIds = new Set()
+
+  values.forEach((value) => {
+    const seatId = normalizeSeatId(value)
+    if (seatId !== null) {
+      uniqueSeatIds.add(seatId)
+    }
+  })
+
+  return [...uniqueSeatIds].sort((left, right) => left - right)
+}
+
+const configuredSeatIds = computed(() => normalizeSeatIds(props.seatIds))
+
+const occupiedSeatNumbers = computed(() => {
+  const seatNumbers = []
+
+  props.members.forEach((member) => {
+    if (!member || typeof member !== 'object') return
+
+    const seatNumber = extractSeatNumber(member.table_seat)
+    if (seatNumber === null || seatNumbers.includes(seatNumber)) return
+
+    seatNumbers.push(seatNumber)
+  })
+
+  return seatNumbers.sort((left, right) => left - right)
+})
+
+const renderedSeatIds = computed(() => {
+  const mergedSeatIds = [...configuredSeatIds.value]
+  const seenSeatIds = new Set(mergedSeatIds)
+
+  occupiedSeatNumbers.value.forEach((seatId) => {
+    if (seenSeatIds.has(seatId)) return
+    mergedSeatIds.push(seatId)
+    seenSeatIds.add(seatId)
+  })
+
+  return mergedSeatIds.sort((left, right) => left - right)
+})
+
+const renderedSeatCount = computed(() => renderedSeatIds.value.length)
+const configuredSeatIdSet = computed(() => new Set(configuredSeatIds.value))
 
 const tableSeats = computed(() => {
-  const angleStep = (Math.PI * 2) / TABLE_SEAT_COUNT
+  const seatIds = renderedSeatIds.value
+  const seatCount = seatIds.length
+  if (seatCount <= 0) {
+    return []
+  }
 
-  return Array.from({ length: TABLE_SEAT_COUNT }, (_, index) => {
+  const angleStep = (Math.PI * 2) / seatCount
+
+  return seatIds.map((seatId, index) => {
     const angle = angleStep * index - Math.PI / 2
 
     return {
-      id: index + 1,
+      id: seatId,
       x: Math.cos(angle),
       y: Math.sin(angle),
     }
@@ -46,7 +135,7 @@ function extractSeatNumber(tableSeat) {
   if (!seatString) return null
 
   const parsed = Number(seatString)
-  if (!Number.isInteger(parsed) || parsed < 1 || parsed > TABLE_SEAT_COUNT) {
+  if (!Number.isInteger(parsed) || parsed < 1 || parsed > MAX_VISIBLE_TABLE_SEAT_COUNT) {
     return null
   }
 
@@ -93,13 +182,142 @@ function isSeatOccupied(seatId) {
 }
 
 function isSeatClickable(seatId) {
-  return props.canTakeSeat && !props.takingSeat && !isSeatOccupied(seatId)
+  return (
+    props.canTakeSeat &&
+    !props.takingSeat &&
+    configuredSeatIdSet.value.has(seatId) &&
+    seatId <= MAX_SELECTABLE_TABLE_SEAT_COUNT &&
+    !isSeatOccupied(seatId)
+  )
 }
 
-function handleSeatClick(seatId) {
-  if (!isSeatClickable(seatId)) return
-  emit('take-seat', seatId)
+function canOpenSeatContextMenu(seatId) {
+  return (
+    props.canManageSeats &&
+    !props.managingSeats &&
+    configuredSeatIdSet.value.has(seatId) &&
+    !isSeatOccupied(seatId)
+  )
 }
+
+function closeSeatContextMenu() {
+  seatContextMenu.value = null
+}
+
+function clampMenuPosition(value, min, max) {
+  return Math.min(Math.max(value, min), max)
+}
+
+function openSeatContextMenu(event, seatId) {
+  if (!canOpenSeatContextMenu(seatId)) {
+    closeSeatContextMenu()
+    return
+  }
+
+  const canvasElement = tableCanvasRef.value
+  if (!canvasElement) {
+    return
+  }
+
+  const rect = canvasElement.getBoundingClientRect()
+  const rawLeft = Number(event?.clientX ?? 0) - rect.left
+  const rawTop = Number(event?.clientY ?? 0) - rect.top
+
+  const maxLeft = Math.max(SEAT_CONTEXT_MENU_MARGIN, rect.width - SEAT_CONTEXT_MENU_WIDTH - SEAT_CONTEXT_MENU_MARGIN)
+  const maxTop = Math.max(SEAT_CONTEXT_MENU_MARGIN, rect.height - SEAT_CONTEXT_MENU_HEIGHT - SEAT_CONTEXT_MENU_MARGIN)
+
+  seatContextMenu.value = {
+    seatId,
+    left: clampMenuPosition(rawLeft, SEAT_CONTEXT_MENU_MARGIN, maxLeft),
+    top: clampMenuPosition(rawTop, SEAT_CONTEXT_MENU_MARGIN, maxTop),
+  }
+}
+
+function handleSeatClick(event, seatId) {
+  if (isSeatClickable(seatId)) {
+    closeSeatContextMenu()
+    emit('take-seat', seatId)
+    return
+  }
+
+  if (canOpenSeatContextMenu(seatId)) {
+    openSeatContextMenu(event, seatId)
+    return
+  }
+
+  closeSeatContextMenu()
+}
+
+function handleSeatContextMenu(event, seatId) {
+  event.preventDefault()
+
+  if (!canOpenSeatContextMenu(seatId)) {
+    closeSeatContextMenu()
+    return
+  }
+
+  openSeatContextMenu(event, seatId)
+}
+
+function handleRemoveSeatFromContextMenu() {
+  const seatId = Number(seatContextMenu.value?.seatId)
+  if (!Number.isInteger(seatId) || seatId < 1) {
+    closeSeatContextMenu()
+    return
+  }
+
+  closeSeatContextMenu()
+  emit('remove-seat', seatId)
+}
+
+function handleGlobalPointerDown(event) {
+  if (!seatContextMenu.value) {
+    return
+  }
+
+  const target = event.target
+  if (!(target instanceof Element)) {
+    closeSeatContextMenu()
+    return
+  }
+
+  if (target.closest('.table-seat-context-menu')) {
+    return
+  }
+
+  closeSeatContextMenu()
+}
+
+function handleGlobalKeyDown(event) {
+  if (event.key === 'Escape') {
+    closeSeatContextMenu()
+  }
+}
+
+watch(
+  [configuredSeatIds, () => props.members, () => props.managingSeats],
+  () => {
+    const openSeatId = Number(seatContextMenu.value?.seatId)
+    if (!Number.isInteger(openSeatId)) {
+      return
+    }
+
+    if (!canOpenSeatContextMenu(openSeatId)) {
+      closeSeatContextMenu()
+    }
+  },
+  { deep: true },
+)
+
+onMounted(() => {
+  window.addEventListener('pointerdown', handleGlobalPointerDown)
+  window.addEventListener('keydown', handleGlobalKeyDown)
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('pointerdown', handleGlobalPointerDown)
+  window.removeEventListener('keydown', handleGlobalKeyDown)
+})
 
 function tableSeatStyle(seat) {
   const member = seatMember(seat.id)
@@ -161,14 +379,15 @@ function tableSeatStyle(seat) {
     '--seat-name-padding-top': namePaddingTop,
     '--seat-name-padding-bottom': namePaddingBottom,
     '--seat-filter': seatFilter,
-    '--token-size': '9vh',
+    '--token-size': '10vh',
+    '--seat-count': tableSeats.value.length
   }
 }
 </script>
 
 <template>
-  <section class="table-canvas">
-    <div class="table-ring" :aria-label="`Игровой стол на ${TABLE_SEAT_COUNT} мест`">
+  <section ref="tableCanvasRef" class="table-canvas">
+    <div class="table-ring" :aria-label="`Игровой стол на ${renderedSeatCount} мест`">
       <div
         v-for="seat in tableSeats"
         :key="`table-token-${seat.id}`"
@@ -184,11 +403,14 @@ function tableSeatStyle(seat) {
         class="table-player"
         :class="{
           'is-clickable': isSeatClickable(seat.id),
+          'is-seat-manageable': canOpenSeatContextMenu(seat.id),
+          'is-seat-menu-open': seatContextMenu?.seatId === seat.id,
           'is-occupied': isSeatOccupied(seat.id),
           'is-offline': seatMember(seat.id)?.isOnline === false,
         }"
         :style="tableSeatStyle(seat)"
-        @click="handleSeatClick(seat.id)"
+        @click="handleSeatClick($event, seat.id)"
+        @contextmenu="handleSeatContextMenu($event, seat.id)"
       >
         <div class="table-player-avatar">
           <div class="avatar"></div>
@@ -200,6 +422,24 @@ function tableSeatStyle(seat) {
           ></i>
         </div>
       </div>
+    </div>
+
+    <div
+      v-if="seatContextMenu"
+      class="table-seat-context-menu"
+      :style="{ left: `${seatContextMenu.left}px`, top: `${seatContextMenu.top}px` }"
+      @click.stop
+      @contextmenu.prevent
+    >
+      <button
+        type="button"
+        class="table-seat-context-button"
+        :disabled="managingSeats"
+        @click="handleRemoveSeatFromContextMenu"
+      >
+        <i class="ri-delete-bin-6-line" aria-hidden="true"></i>
+        <span>Удалить место</span>
+      </button>
     </div>
   </section>
 </template>

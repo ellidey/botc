@@ -8,6 +8,45 @@ use Illuminate\Http\Resources\Json\JsonResource;
 class RoomResource extends JsonResource
 {
     /**
+     * Normalize room chairs payload to an array of seat ids.
+     *
+     * @param  mixed  $value
+     * @return array<int, int>
+     */
+    private function normalizeTableSeatIds(mixed $value): array
+    {
+        if (is_string($value)) {
+            $decoded = json_decode($value, true);
+            if (json_last_error() === JSON_ERROR_NONE) {
+                $value = $decoded;
+            }
+        }
+
+        if (!is_array($value)) {
+            return range(1, 12);
+        }
+
+        $seatIds = [];
+
+        foreach ($value as $seatId) {
+            $parsed = is_numeric($seatId) ? (int) $seatId : 0;
+            if ($parsed < 1 || $parsed > 20) {
+                continue;
+            }
+
+            $seatIds[$parsed] = $parsed;
+        }
+
+        if ($seatIds === []) {
+            return [];
+        }
+
+        ksort($seatIds);
+
+        return array_values($seatIds);
+    }
+
+    /**
      * Transform the resource into an array.
      *
      * @return array<string, mixed>
@@ -34,6 +73,7 @@ class RoomResource extends JsonResource
             'identifier' => $this->identifier,
             'type' => $this->type,
             'status' => $this->status,
+            'table_seat_ids' => $this->normalizeTableSeatIds($this->table_seat_ids),
             'script_id' => $this->script_id,
             'script' => $scriptPayload,
             'creator' => [

@@ -25,6 +25,7 @@ class Room extends Model
         'identifier',
         'type',
         'status',
+        'table_seat_ids',
         'script_id',
         'creator_id',
         'closed_at',
@@ -38,6 +39,7 @@ class Room extends Model
     protected function casts(): array
     {
         return [
+            'table_seat_ids' => 'array',
             'closed_at' => 'datetime',
             'deleted_at' => 'datetime',
         ];

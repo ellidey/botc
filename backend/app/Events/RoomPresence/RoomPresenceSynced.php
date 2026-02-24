@@ -17,11 +17,13 @@ class RoomPresenceSynced implements ShouldBroadcastNow
      *
      * @param  array<int, array<string, mixed>>  $members
      * @param  array<string, mixed>|null  $updatedMember
+     * @param  array<int, int>  $tableSeatIds
      */
     public function __construct(
         public int $roomId,
         public string $identifier,
         public array $members,
+        public array $tableSeatIds,
         public ?array $updatedMember = null,
     ) {
     }
@@ -55,6 +57,7 @@ class RoomPresenceSynced implements ShouldBroadcastNow
             'room_id' => $this->roomId,
             'identifier' => $this->identifier,
             'members' => $this->members,
+            'table_seat_ids' => $this->tableSeatIds,
             'updated_member' => $this->updatedMember,
             'timestamp' => now()->toIso8601String(),
         ];

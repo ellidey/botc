@@ -9,6 +9,7 @@ use App\Http\Requests\Room\StoreRoomStorytellerMessageRequest;
 use App\Http\Requests\Room\StoreRoomRequest;
 use App\Http\Requests\Room\UpdateRoomCloseRequest;
 use App\Http\Requests\Room\UpdateRoomSeatRequest;
+use App\Http\Requests\Room\UpdateRoomSeatsConfigRequest;
 use App\Http\Resources\RoomResource;
 use App\Http\Resources\UserResource;
 use App\Models\Room;
@@ -23,6 +24,8 @@ use Symfony\Component\HttpFoundation\Response;
 
 class RoomController extends Controller
 {
+    private const DEFAULT_TABLE_SEAT_IDS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+
     public function __construct(
         private readonly RoomPresenceBroadcaster $roomPresenceBroadcaster,
         private readonly RoomEventMessageService $roomEventMessageService,
@@ -93,7 +96,7 @@ class RoomController extends Controller
     public function presence(Request $request, string $identifier): JsonResponse
     {
         $room = Room::query()
-            ->select(['id', 'identifier'])
+            ->select(['id', 'identifier', 'table_seat_ids'])
             ->where('identifier', $identifier)
             ->firstOrFail();
 
@@ -118,6 +121,7 @@ class RoomController extends Controller
                 'room' => [
                     'id' => $room->id,
                     'identifier' => $room->identifier,
+                    'table_seat_ids' => $this->normalizeRoomSeatIds($room->table_seat_ids),
                 ],
                 'members' => $this->roomPresenceBroadcaster->membersSnapshot($room),
             ],
@@ -146,6 +150,7 @@ class RoomController extends Controller
             'type' => $data['type'],
             'script_id' => $firstScriptId,
             'creator_id' => $user->id,
+            'table_seat_ids' => self::DEFAULT_TABLE_SEAT_IDS,
         ]);
 
         $user->forceFill([
@@ -441,6 +446,54 @@ class RoomController extends Controller
     }
 
     /**
+     * Update visible chairs configuration for room table.
+     */
+    public function updateSeatsConfig(
+        UpdateRoomSeatsConfigRequest $request,
+        string $identifier,
+    ): JsonResponse {
+        $room = Room::query()
+            ->select(['id', 'identifier', 'creator_id', 'table_seat_ids'])
+            ->where('identifier', $identifier)
+            ->firstOrFail();
+
+        $user = $request->user();
+        if ((int) $user->room_id !== (int) $room->id) {
+            return response()->json([
+                'message' => 'Вы не находитесь в этой комнате.',
+            ], Response::HTTP_FORBIDDEN);
+        }
+
+        $isStoryteller = (int) $room->creator_id === (int) $user->id
+            || $user->table_seat === 'storyteller';
+
+        if (! $isStoryteller) {
+            return response()->json([
+                'message' => 'Управлять стульями может только ведущий.',
+            ], Response::HTTP_FORBIDDEN);
+        }
+
+        $requestedSeatIds = $this->normalizeRoomSeatIds($request->validated('table_seat_ids'));
+        $occupiedSeatIds = $this->occupiedRoomSeatIds($room);
+        $nextSeatIds = $this->mergeSeatIds($requestedSeatIds, $occupiedSeatIds);
+
+        $room->forceFill([
+            'table_seat_ids' => $nextSeatIds,
+        ])->save();
+
+        $this->roomPresenceBroadcaster->broadcastSync($room, $user->fresh() ?? $user);
+
+        return response()->json([
+            'data' => [
+                'room_id' => $room->id,
+                'identifier' => $room->identifier,
+                'table_seat_ids' => $nextSeatIds,
+            ],
+            'message' => 'Список стульев обновлен.',
+        ]);
+    }
+
+    /**
      * Update authenticated user table seat inside room.
      */
     public function updateSeat(UpdateRoomSeatRequest $request, string $identifier): JsonResponse
@@ -627,6 +680,126 @@ class RoomController extends Controller
         return (new UserResource($freshUser))
             ->additional(['message' => 'Пользователь покинул комнату.'])
             ->response();
+    }
+
+    /**
+     * Normalize room chairs list from payload/storage.
+     *
+     * @param  mixed  $value
+     * @return array<int, int>
+     */
+    private function normalizeRoomSeatIds(mixed $value): array
+    {
+        if (is_string($value)) {
+            $decoded = json_decode($value, true);
+            if (json_last_error() === JSON_ERROR_NONE) {
+                $value = $decoded;
+            }
+        }
+
+        if (!is_array($value)) {
+            return self::DEFAULT_TABLE_SEAT_IDS;
+        }
+
+        $uniqueSeatIds = [];
+
+        foreach ($value as $seatId) {
+            $parsedSeatId = is_numeric($seatId) ? (int) $seatId : 0;
+            if ($parsedSeatId < 1 || $parsedSeatId > 20) {
+                continue;
+            }
+
+            $uniqueSeatIds[$parsedSeatId] = $parsedSeatId;
+        }
+
+        if ($uniqueSeatIds === []) {
+            return [];
+        }
+
+        ksort($uniqueSeatIds);
+
+        return array_values($uniqueSeatIds);
+    }
+
+    /**
+     * Parse numeric seat from room user seat value.
+     */
+    private function extractSeatNumber(mixed $tableSeat): ?int
+    {
+        $value = strtolower(trim((string) $tableSeat));
+        if ($value === '') {
+            return null;
+        }
+
+        if (preg_match('/^seat[-_\s]?(\d+)$/', $value, $matches) !== 1) {
+            if (preg_match('/^(\d+)$/', $value, $matches) !== 1) {
+                return null;
+            }
+        }
+
+        $seatId = (int) ($matches[1] ?? 0);
+
+        return $seatId >= 1 && $seatId <= 20 ? $seatId : null;
+    }
+
+    /**
+     * List occupied numeric seats in room.
+     *
+     * @return array<int, int>
+     */
+    private function occupiedRoomSeatIds(Room $room): array
+    {
+        $occupiedSeatIds = [];
+
+        User::query()
+            ->where('room_id', $room->id)
+            ->whereNotNull('table_seat')
+            ->pluck('table_seat')
+            ->each(function (mixed $tableSeat) use (&$occupiedSeatIds): void {
+                $seatId = $this->extractSeatNumber($tableSeat);
+                if ($seatId === null) {
+                    return;
+                }
+
+                $occupiedSeatIds[$seatId] = $seatId;
+            });
+
+        if ($occupiedSeatIds === []) {
+            return [];
+        }
+
+        ksort($occupiedSeatIds);
+
+        return array_values($occupiedSeatIds);
+    }
+
+    /**
+     * Merge requested chairs with occupied seats and return sorted unique list.
+     *
+     * @param  array<int, int>  $requestedSeatIds
+     * @param  array<int, int>  $occupiedSeatIds
+     * @return array<int, int>
+     */
+    private function mergeSeatIds(array $requestedSeatIds, array $occupiedSeatIds): array
+    {
+        $merged = [];
+
+        foreach (array_merge($requestedSeatIds, $occupiedSeatIds) as $seatId) {
+            $normalizedSeatId = $this->extractSeatNumber($seatId);
+            if ($normalizedSeatId === null) {
+                continue;
+            }
+
+            $merged[$normalizedSeatId] = $normalizedSeatId;
+        }
+
+        if ($merged === []) {
+            return [];
+        }
+
+        ksort($merged);
+
+        return array_values($merged);
     }
 
     private function resolveStorytellerForRoom(Room $room): ?User

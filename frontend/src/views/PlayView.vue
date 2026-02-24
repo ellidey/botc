@@ -1,5 +1,5 @@
 ﻿<script setup>
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { storeToRefs } from 'pinia'
 import apiClient from '@/lib/api'
@@ -20,6 +20,7 @@ import ChatSpoiler from '@/components/ChatSpoiler.vue'
 import BluffsSpoiler from '@/components/BluffsSpoiler.vue'
 import GameTable from '@/components/GameTable.vue'
 import ParticipantsModal from '@/components/ParticipantsModal.vue'
+import ChairsModal from '@/components/ChairsModal.vue'
 import ScriptRolesModal from '@/components/ScriptRolesModal.vue'
 import LeaveGameConfirmModal from '@/components/LeaveGameConfirmModal.vue'
 import { usePlayUiState } from '@/features/play/usePlayUiState'
@@ -31,7 +32,7 @@ const playStore = usePlayTableStore()
 const router = useRouter()
 const route = useRoute()
 const authStore = useAuthStore()
-const { players, rooms, characters, phase, dayCounter, selectedPlayer } = storeToRefs(playStore)
+const { players, rooms, tableSeatIds, characters, phase, dayCounter, selectedPlayer } = storeToRefs(playStore)
 let appendRoomEventMessage = () => {}
 let appendRoomCommonMessage = () => {}
 let appendRoomPrivateMessage = () => {}
@@ -50,10 +51,12 @@ const {
   cameraEnabled,
   settingsModalOpen,
   participantsModalOpen,
+  chairsModalOpen,
   scriptRolesModalOpen,
   toggleLeftSpoiler,
   openSettingsModal,
   openParticipantsModal,
+  openChairsModal,
   openScriptRolesModal,
   toggleSpeaker,
   toggleMicrophone,
@@ -62,7 +65,9 @@ const {
 
 const {
   roomMembers,
+  roomSeatIds,
   seatUpdating,
+  chairsUpdating,
   isPresenceLoading,
   storytellerName,
   storytellerAvatar,
@@ -78,6 +83,7 @@ const {
   startRoomPresencePolling,
   stopRoomPresencePolling,
   clearRoomPresenceChannel,
+  updateRoomSeatIdsOnServer,
   takeSeat,
   leaveSeatOnServer,
   leaveRoomOnServer,
@@ -201,6 +207,30 @@ const voiceRoomUsersById = computed(() =>
   Object.fromEntries(rooms.value.map((room) => [room.id, roomUsers(room.id)])),
 )
 const hasUserTableSeat = computed(() => String(authStore.user?.table_seat ?? '').trim().length > 0)
+const occupiedTableSeatIds = computed(() => {
+  const seatIds = new Set()
+
+  roomMembers.value.forEach((member) => {
+    const value = String(member?.table_seat ?? '').trim().toLowerCase()
+    if (!value) return
+
+    const seatMatch = value.match(/^seat[-_\s]?(\d+)$/)
+    const numericMatch = value.match(/^(\d+)$/)
+    const parsed = Number(seatMatch?.[1] ?? numericMatch?.[1] ?? 0)
+    if (Number.isInteger(parsed) && parsed > 0) {
+      seatIds.add(parsed)
+    }
+  })
+
+  return [...seatIds].sort((left, right) => left - right)
+})
+watch(
+  roomSeatIds,
+  (nextSeatIds) => {
+    playStore.setTableSeatIds(nextSeatIds)
+  },
+  { immediate: true },
+)
 const leaveActionIsSeat = computed(() => hasUserTableSeat.value)
 const leaveActionLabel = computed(() => {
   if (!leaveActionIsSeat.value) {
@@ -246,6 +276,68 @@ function closeLeaveConfirmModal() {
   }
 
   leaveConfirmOpen.value = false
+}
+
+function closeChairsModal() {
+  chairsModalOpen.value = false
+}
+
+async function handleClearEmptySeats() {
+  if (chairsUpdating.value) {
+    return
+  }
+
+  const occupiedSeatSet = new Set(occupiedTableSeatIds.value)
+  const nextSeatIds = tableSeatIds.value.filter((seatId) => occupiedSeatSet.has(Number(seatId)))
+  await updateRoomSeatIdsOnServer(nextSeatIds)
+}
+
+async function handleAddSeat() {
+  if (chairsUpdating.value) {
+    return
+  }
+
+  const existingSeatIds = new Set(tableSeatIds.value.map((seatId) => Number(seatId)))
+  let nextSeatId = null
+
+  for (let seatId = 1; seatId <= 20; seatId += 1) {
+    if (!existingSeatIds.has(seatId)) {
+      nextSeatId = seatId
+      break
+    }
+  }
+
+  if (nextSeatId === null) {
+    return
+  }
+
+  await updateRoomSeatIdsOnServer([...tableSeatIds.value, nextSeatId])
+}
+
+async function handleClearAllSeats() {
+  if (chairsUpdating.value) {
+    return
+  }
+
+  await updateRoomSeatIdsOnServer([])
+}
+
+async function handleRemoveSeatFromTable(seatId) {
+  if (chairsUpdating.value) {
+    return
+  }
+
+  const normalizedSeatId = Number(seatId)
+  if (!Number.isInteger(normalizedSeatId) || normalizedSeatId < 1) {
+    return
+  }
+
+  if (occupiedTableSeatIds.value.includes(normalizedSeatId)) {
+    return
+  }
+
+  const nextSeatIds = tableSeatIds.value.filter((value) => Number(value) !== normalizedSeatId)
+  await updateRoomSeatIdsOnServer(nextSeatIds)
 }
 
 async function confirmLeaveGame() {
@@ -397,6 +489,10 @@ onBeforeUnmount(() => {
                 <i class="ri-team-line" aria-hidden="true"></i>
                 <span>Участники</span>
               </button>
+              <button v-if="isStorytellerUser" class="play-nav-link play-nav-action" type="button" @click="openChairsModal">
+                <i class="ri-layout-grid-line" aria-hidden="true"></i>
+                <span>Стулья</span>
+              </button>
               <button class="play-nav-link play-nav-action" type="button" @click="openSettingsModal">
                 <i class="ri-settings-3-line" aria-hidden="true"></i>
                 <span>Настройки</span>
@@ -413,9 +509,13 @@ onBeforeUnmount(() => {
       <GameTable
         v-if="!isPresenceLoading"
         :members="roomMembers"
+        :seat-ids="tableSeatIds"
         :can-take-seat="isSpectatorUser"
         :taking-seat="seatUpdating"
+        :can-manage-seats="isStorytellerUser"
+        :managing-seats="chairsUpdating"
         @take-seat="takeSeat"
+        @remove-seat="handleRemoveSeatFromTable"
       />
       <div v-else class="play-table-loader" role="status" aria-live="polite" aria-busy="true">
         <div class="play-table-loader-card">
@@ -460,6 +560,13 @@ onBeforeUnmount(() => {
 
     <SettingsModal v-if="settingsModalOpen" @close="settingsModalOpen = false" />
     <ParticipantsModal v-if="participantsModalOpen" :members="roomMembers" @close="participantsModalOpen = false" />
+    <ChairsModal
+      v-if="chairsModalOpen && isStorytellerUser"
+      @close="closeChairsModal"
+      @clear-empty="handleClearEmptySeats"
+      @add-seat="handleAddSeat"
+      @clear-all="handleClearAllSeats"
+    />
     <ScriptRolesModal
       v-if="scriptRolesModalOpen"
       :script-name="roomScript.name"

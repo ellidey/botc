@@ -25,6 +25,8 @@ const initialRooms = [
 ]
 
 const defaultRoomId = null
+const DEFAULT_TABLE_SEAT_IDS = Array.from({ length: 12 }, (_, index) => index + 1)
+const MAX_TABLE_SEAT_ID = 20
 
 export const usePlayTableStore = defineStore('playTable', () => {
   const scriptSetStore = useScriptSetStore()
@@ -41,6 +43,7 @@ export const usePlayTableStore = defineStore('playTable', () => {
   )
 
   const rooms = ref(initialRooms)
+  const tableSeatIds = ref([...DEFAULT_TABLE_SEAT_IDS])
   const phase = ref('day')
   const dayCounter = ref(1)
   const selectedPlayerId = ref(players.value[0]?.id ?? null)
@@ -127,9 +130,57 @@ export const usePlayTableStore = defineStore('playTable', () => {
     })
   }
 
+  function normalizeSeatId(value) {
+    const parsed = Number(value)
+    if (!Number.isInteger(parsed)) return null
+    if (parsed < 1 || parsed > MAX_TABLE_SEAT_ID) return null
+    return parsed
+  }
+
+  function normalizeSeatIdList(values) {
+    if (!Array.isArray(values)) return []
+
+    const uniqueSeatIds = new Set()
+    values.forEach((value) => {
+      const seatId = normalizeSeatId(value)
+      if (seatId !== null) {
+        uniqueSeatIds.add(seatId)
+      }
+    })
+
+    return [...uniqueSeatIds].sort((left, right) => left - right)
+  }
+
+  function setTableSeatIds(nextSeatIds) {
+    tableSeatIds.value = normalizeSeatIdList(nextSeatIds)
+  }
+
+  function addTableSeat() {
+    const existingSeatIds = new Set(tableSeatIds.value)
+
+    for (let seatId = 1; seatId <= MAX_TABLE_SEAT_ID; seatId += 1) {
+      if (!existingSeatIds.has(seatId)) {
+        tableSeatIds.value = [...tableSeatIds.value, seatId].sort((left, right) => left - right)
+        return seatId
+      }
+    }
+
+    return null
+  }
+
+  function clearEmptyTableSeats(occupiedSeatIds = []) {
+    const occupiedSet = new Set(normalizeSeatIdList(occupiedSeatIds))
+    tableSeatIds.value = tableSeatIds.value.filter((seatId) => occupiedSet.has(seatId))
+  }
+
+  function clearAllTableSeats() {
+    tableSeatIds.value = []
+  }
+
   return {
     players,
     rooms,
+    tableSeatIds,
     characters,
     phase,
     dayCounter,
@@ -147,5 +198,9 @@ export const usePlayTableStore = defineStore('playTable', () => {
     clearCharacter,
     requestPrivateChat,
     resetHands,
+    setTableSeatIds,
+    addTableSeat,
+    clearEmptyTableSeats,
+    clearAllTableSeats,
   }
 })

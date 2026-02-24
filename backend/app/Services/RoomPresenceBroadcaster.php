@@ -17,6 +17,7 @@ use App\Models\User;
 
 class RoomPresenceBroadcaster
 {
+    private const DEFAULT_TABLE_SEAT_IDS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
     private const MESSAGE_SYNC_CHUNK_MAX_BYTES = 8_000;
     private const MESSAGE_SYNC_CHUNK_MAX_MESSAGES = 25;
 
@@ -78,7 +79,7 @@ class RoomPresenceBroadcaster
     public function broadcastTableMessage(Room $room, array $message): void
     {
         $freshRoom = Room::query()
-            ->select(['id', 'identifier'])
+            ->select(['id', 'identifier', 'table_seat_ids'])
             ->find($room->id);
 
         if ($freshRoom === null) {
@@ -213,7 +214,7 @@ class RoomPresenceBroadcaster
     private function dispatch(Room $room, string $eventType, ?array $member): void
     {
         $freshRoom = Room::query()
-            ->select(['id', 'identifier'])
+            ->select(['id', 'identifier', 'table_seat_ids'])
             ->find($room->id);
 
         if ($freshRoom === null) {
@@ -248,6 +249,7 @@ class RoomPresenceBroadcaster
                 roomId: $freshRoom->id,
                 identifier: (string) $freshRoom->identifier,
                 members: $members,
+                tableSeatIds: $this->normalizeRoomSeatIds($freshRoom->table_seat_ids),
                 updatedMember: $member,
             ),
         };
@@ -281,6 +283,45 @@ class RoomPresenceBroadcaster
         $payload['table_seat'] = $seat;
 
         return $payload;
+    }
+
+    /**
+     * Normalize room chair configuration for frontend payload.
+     *
+     * @param  mixed  $value
+     * @return array<int, int>
+     */
+    private function normalizeRoomSeatIds(mixed $value): array
+    {
+        if (is_string($value)) {
+            $decoded = json_decode($value, true);
+            if (json_last_error() === JSON_ERROR_NONE) {
+                $value = $decoded;
+            }
+        }
+
+        if (!is_array($value)) {
+            return self::DEFAULT_TABLE_SEAT_IDS;
+        }
+
+        $uniqueSeatIds = [];
+
+        foreach ($value as $seatId) {
+            $parsedSeatId = is_numeric($seatId) ? (int) $seatId : 0;
+            if ($parsedSeatId < 1 || $parsedSeatId > 20) {
+                continue;
+            }
+
+            $uniqueSeatIds[$parsedSeatId] = $parsedSeatId;
+        }
+
+        if ($uniqueSeatIds === []) {
+            return [];
+        }
+
+        ksort($uniqueSeatIds);
+
+        return array_values($uniqueSeatIds);
     }
 
     /**

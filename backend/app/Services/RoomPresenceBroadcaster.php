@@ -8,10 +8,12 @@ use App\Events\RoomPresence\RoomMessageSynced;
 use App\Events\RoomPresence\RoomPrivateMessageSent;
 use App\Events\RoomPresence\RoomPrivateMessageSynced;
 use App\Events\RoomPresence\RoomPresenceSynced;
+use App\Events\RoomPresence\RoomScriptUpdated;
 use App\Events\RoomPresence\RoomSeatJoined;
 use App\Events\RoomPresence\RoomSeatLeft;
 use App\Events\RoomPresence\RoomTableJoined;
 use App\Events\RoomPresence\RoomTableLeft;
+use App\Events\RoomPresence\RoomTimerUpdated;
 use App\Models\Room;
 use App\Models\User;
 
@@ -112,6 +114,50 @@ class RoomPresenceBroadcaster
             roomId: $freshRoom->id,
             identifier: (string) $freshRoom->identifier,
             message: $message,
+        ));
+    }
+
+    /**
+     * Broadcast room script change.
+     *
+     * @param  array<string, mixed>|null  $script
+     */
+    public function broadcastScriptUpdated(Room $room, ?array $script): void
+    {
+        $freshRoom = Room::query()
+            ->select(['id', 'identifier'])
+            ->find($room->id);
+
+        if ($freshRoom === null) {
+            return;
+        }
+
+        event(new RoomScriptUpdated(
+            roomId: $freshRoom->id,
+            identifier: (string) $freshRoom->identifier,
+            script: $script,
+        ));
+    }
+
+    /**
+     * Broadcast room timer state change.
+     *
+     * @param  array<string, mixed>  $timer
+     */
+    public function broadcastTimerUpdated(Room $room, array $timer): void
+    {
+        $freshRoom = Room::query()
+            ->select(['id', 'identifier'])
+            ->find($room->id);
+
+        if ($freshRoom === null) {
+            return;
+        }
+
+        event(new RoomTimerUpdated(
+            roomId: $freshRoom->id,
+            identifier: (string) $freshRoom->identifier,
+            timer: $timer,
         ));
     }
 

@@ -1,21 +1,138 @@
-<script setup>
-import { onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+﻿<script setup>
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useThemeStore } from '@/stores/theme'
+import { HOTKEY_ACTION_IDS, useSettingsStore } from '@/stores/settings'
 
 const emit = defineEmits(['close'])
 const themeStore = useThemeStore()
+const settingsStore = useSettingsStore()
 const { themes, activeThemeId } = storeToRefs(themeStore)
+const { soundVolumePercent, soundVolumeGain, chatTimestamps, chatSound, chatCompact, hotkeys } = storeToRefs(settingsStore)
 
 const activeTab = ref('general')
+const capturingHotkeyActionId = ref('')
 
-const settings = reactive({
-  chatTimestamps: true,
-  chatSound: false,
-  chatCompact: false,
+const hotkeyActions = [
+  {
+    id: HOTKEY_ACTION_IDS.participants,
+    label: 'Открыть список участников',
+    note: 'Работает у всех игроков',
+    storytellerOnly: false,
+  },
+  {
+    id: HOTKEY_ACTION_IDS.settings,
+    label: 'Открыть настройки',
+    note: 'Работает у всех игроков',
+    storytellerOnly: false,
+  },
+  {
+    id: HOTKEY_ACTION_IDS.roles,
+    label: 'Открыть список ролей',
+    note: 'Работает у всех игроков',
+    storytellerOnly: false,
+  },
+  {
+    id: HOTKEY_ACTION_IDS.chairs,
+    label: 'Открыть управление местами',
+    note: 'Только ведущий',
+    storytellerOnly: true,
+  },
+  {
+    id: HOTKEY_ACTION_IDS.timer,
+    label: 'Открыть управление таймером',
+    note: 'Только ведущий',
+    storytellerOnly: true,
+  },
+  {
+    id: HOTKEY_ACTION_IDS.script,
+    label: 'Открыть выбор набора',
+    note: 'Только ведущий',
+    storytellerOnly: true,
+  },
+]
+
+const soundVolumePercentModel = computed({
+  get: () => Number(soundVolumePercent.value ?? 50),
+  set: (value) => settingsStore.setSoundVolumePercent(value),
 })
 
+const soundVolumeHint = computed(() => {
+  const percent = Number(soundVolumePercentModel.value ?? 50)
+  const gain = Number(soundVolumeGain.value ?? 1)
+
+  if (percent > 50) {
+    return `Усиление текущего звука: x${gain.toFixed(2)}`
+  }
+
+  if (percent === 50) {
+    return '50% — базовая громкость звуков'
+  }
+
+  return `${Math.round(gain * 100)}% от базовой громкости`
+})
+
+const hasCustomHotkeys = computed(() => {
+  const currentHotkeys = hotkeys.value ?? {}
+
+  return hotkeyActions.some((action) => {
+    const currentCode = String(currentHotkeys[action.id] ?? '').trim()
+    const defaultCode = getDefaultHotkeyByActionId(action.id)
+    return currentCode !== defaultCode
+  })
+})
+
+function getDefaultHotkeyByActionId(actionId) {
+  switch (actionId) {
+    case HOTKEY_ACTION_IDS.participants:
+      return 'KeyU'
+    case HOTKEY_ACTION_IDS.settings:
+      return 'KeyQ'
+    case HOTKEY_ACTION_IDS.roles:
+      return 'KeyC'
+    case HOTKEY_ACTION_IDS.chairs:
+      return 'Digit1'
+    case HOTKEY_ACTION_IDS.timer:
+      return 'KeyZ'
+    case HOTKEY_ACTION_IDS.script:
+      return 'Digit0'
+    default:
+      return ''
+  }
+}
+
+function normalizeHotkeyLabel(code) {
+  const raw = String(code ?? '').trim()
+  if (!raw) return 'Не назначено'
+
+  const keyMatch = raw.match(/^Key([A-Z])$/)
+  if (keyMatch) return keyMatch[1]
+
+  const digitMatch = raw.match(/^Digit([0-9])$/)
+  if (digitMatch) return digitMatch[1]
+
+  const specialLabels = {
+    Minus: '-',
+    Equal: '=',
+    BracketLeft: '[',
+    BracketRight: ']',
+    Backslash: '\\',
+    Semicolon: ';',
+    Quote: "'",
+    Comma: ',',
+    Period: '.',
+    Slash: '/',
+    Backquote: '`',
+  }
+
+  return specialLabels[raw] ?? raw
+}
+
 function closeModal() {
+  if (capturingHotkeyActionId.value) {
+    capturingHotkeyActionId.value = ''
+  }
+
   emit('close')
 }
 
@@ -23,18 +140,74 @@ function selectTheme(themeId) {
   themeStore.setTheme(themeId)
 }
 
-function handleEscape(event) {
+function beginHotkeyCapture(actionId) {
+  capturingHotkeyActionId.value = String(actionId ?? '')
+}
+
+function clearHotkey(actionId) {
+  settingsStore.setHotkey(actionId, '')
+  if (capturingHotkeyActionId.value === actionId) {
+    capturingHotkeyActionId.value = ''
+  }
+}
+
+function resetHotkeysToDefaults() {
+  settingsStore.resetHotkeys()
+  capturingHotkeyActionId.value = ''
+}
+
+function isModifierKey(event) {
+  const key = String(event?.key ?? '')
+  return ['Shift', 'Control', 'Alt', 'Meta'].includes(key)
+}
+
+function handleWindowKeydown(event) {
+  if (capturingHotkeyActionId.value) {
+    if (isModifierKey(event)) {
+      return
+    }
+
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      capturingHotkeyActionId.value = ''
+      return
+    }
+
+    if (event.key === 'Backspace' || event.key === 'Delete') {
+      event.preventDefault()
+      settingsStore.setHotkey(capturingHotkeyActionId.value, '')
+      capturingHotkeyActionId.value = ''
+      return
+    }
+
+    const code = String(event.code ?? '').trim()
+    if (!code) {
+      return
+    }
+
+    if (event.ctrlKey || event.altKey || event.metaKey) {
+      return
+    }
+
+    event.preventDefault()
+    event.stopPropagation()
+
+    settingsStore.setHotkey(capturingHotkeyActionId.value, code)
+    capturingHotkeyActionId.value = ''
+    return
+  }
+
   if (event.key === 'Escape') {
     closeModal()
   }
 }
 
 onMounted(() => {
-  window.addEventListener('keydown', handleEscape)
+  window.addEventListener('keydown', handleWindowKeydown)
 })
 
 onBeforeUnmount(() => {
-  window.removeEventListener('keydown', handleEscape)
+  window.removeEventListener('keydown', handleWindowKeydown)
 })
 </script>
 
@@ -113,48 +286,93 @@ onBeforeUnmount(() => {
               </li>
             </ul>
           </div>
+
+          <div class="settings-sound-block">
+            <div class="settings-sound-head">
+              <p class="settings-theme-title">Громкость звуков</p>
+              <strong class="settings-sound-percent">{{ soundVolumePercentModel }}%</strong>
+            </div>
+
+            <label class="settings-range-field">
+              <div class="settings-range-controls">
+                <input
+                  v-model.number="soundVolumePercentModel"
+                  class="settings-range-input"
+                  type="range"
+                  min="0"
+                  max="100"
+                  step="1"
+                />
+                <input
+                  v-model.number="soundVolumePercentModel"
+                  class="settings-range-number"
+                  type="number"
+                  min="0"
+                  max="100"
+                  step="1"
+                />
+              </div>
+              <small class="settings-range-hint">{{ soundVolumeHint }}</small>
+            </label>
+          </div>
         </section>
 
         <section v-else-if="activeTab === 'chat'" class="settings-pane">
           <label class="settings-check">
-            <input v-model="settings.chatTimestamps" type="checkbox" />
+            <input v-model="chatTimestamps" type="checkbox" />
             <span>Показывать время сообщений</span>
           </label>
 
           <label class="settings-check">
-            <input v-model="settings.chatSound" type="checkbox" />
-            <span>Звуковые уведомления</span>
+            <input v-model="chatSound" type="checkbox" />
+            <span>Звуковые уведомления чата</span>
           </label>
 
           <label class="settings-check">
-            <input v-model="settings.chatCompact" type="checkbox" />
+            <input v-model="chatCompact" type="checkbox" />
             <span>Компактный режим сообщений</span>
           </label>
         </section>
 
-        <section v-else class="settings-pane">
-          <ul class="hotkeys-list">
-            <li>
-              <span>Открыть меню</span>
-              <kbd>M</kbd>
-            </li>
-            <li>
-              <span>Открыть чат</span>
-              <kbd>C</kbd>
-            </li>
-            <li>
-              <span>Открыть голос</span>
-              <kbd>V</kbd>
-            </li>
-            <li>
-              <span>Открыть блефы</span>
-              <kbd>B</kbd>
-            </li>
-            <li>
-              <span>Закрыть активное окно</span>
-              <kbd>Esc</kbd>
+        <section v-else class="settings-pane settings-hotkeys-pane">
+          <div class="settings-hotkeys-toolbar">
+            <p class="settings-theme-title">Настройка горячих клавиш для страницы игры</p>
+            <button
+              type="button"
+              class="settings-hotkeys-reset"
+              :disabled="!hasCustomHotkeys"
+              @click="resetHotkeysToDefaults"
+            >
+              Сбросить по умолчанию
+            </button>
+          </div>
+
+          <ul class="hotkeys-list" aria-label="Список горячих клавиш">
+            <li v-for="action in hotkeyActions" :key="action.id" class="hotkey-row">
+              <div class="hotkey-meta">
+                <strong class="hotkey-title">{{ action.label }}</strong>
+                <span class="hotkey-note" :class="{ 'is-storyteller': action.storytellerOnly }">{{ action.note }}</span>
+              </div>
+
+              <div class="hotkey-bindings">
+                <button
+                  type="button"
+                  class="hotkey-key-button"
+                  :class="{ 'is-capturing': capturingHotkeyActionId === action.id }"
+                  @click="beginHotkeyCapture(action.id)"
+                >
+                  {{ capturingHotkeyActionId === action.id ? 'Нажмите клавишу...' : normalizeHotkeyLabel(hotkeys?.[action.id]) }}
+                </button>
+                <button type="button" class="hotkey-clear-button" @click="clearHotkey(action.id)" aria-label="Очистить клавишу">
+                  <i class="ri-close-line" aria-hidden="true"></i>
+                </button>
+              </div>
             </li>
           </ul>
+
+          <p class="settings-hotkeys-help">
+            Назначение: нажмите на кнопку с клавишей и затем нажмите новую клавишу. `Esc` — отмена, `Delete`/`Backspace` — очистка.
+          </p>
         </section>
       </div>
     </section>

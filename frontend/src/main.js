@@ -4,6 +4,7 @@ import './assets/main.scss'
 import { createApp, watch } from 'vue'
 import { createPinia } from 'pinia'
 import { useAuthStore } from '@/stores/auth'
+import { useSettingsStore } from '@/stores/settings'
 import { useThemeStore } from '@/stores/theme'
 import { disconnectRealtime, ensureRealtimeConnection } from '@/realtime'
 
@@ -31,6 +32,9 @@ async function bootstrap() {
   const authStore = useAuthStore(pinia)
   authStore.initialize()
   await authStore.syncSession()
+
+  const settingsStore = useSettingsStore(pinia)
+  settingsStore.initialize()
 
   if (authStore.token) {
     await ensureRealtimeConnection(authStore.token)

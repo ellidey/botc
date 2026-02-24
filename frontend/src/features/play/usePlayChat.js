@@ -1,5 +1,7 @@
 import { computed, ref, watch } from 'vue'
 import lowShortBeepSoundUrl from '@/assets/sound/low-short-beep.wav'
+import { playAudioElementWithVolume } from '@/lib/sound'
+import { useSettingsStore } from '@/stores/settings'
 
 const INITIAL_CHAT_MESSAGES = {
   private: [],
@@ -65,6 +67,7 @@ export function usePlayChat({
   sendStorytellerMessageRequest,
   sendPrivateMessageRequest,
 }) {
+  const settingsStore = useSettingsStore()
   const activeChatTab = ref('common')
   const chatDraft = ref('')
   const chatMessageSeq = ref(1000)
@@ -96,6 +99,13 @@ export function usePlayChat({
     () => new Set(normalizeUserIdList(allowedPeerPrivateUserIds?.value ?? allowedPeerPrivateUserIds)),
   )
   const normalizedRoomMembers = computed(() => normalizeRoomMembers(roomMembers?.value ?? roomMembers))
+  const notificationSoundVolumePercent = computed(() => {
+    if (settingsStore.chatSound === false) {
+      return 0
+    }
+
+    return Number(settingsStore.soundVolumePercent ?? 50)
+  })
 
   function withChatTabUnread(tab) {
     if (!tab || typeof tab !== 'object') {
@@ -611,16 +621,7 @@ export function usePlayChat({
     if (!audio) {
       return
     }
-
-    try {
-      audio.currentTime = 0
-      const maybePromise = audio.play()
-      if (maybePromise && typeof maybePromise.catch === 'function') {
-        maybePromise.catch(() => {})
-      }
-    } catch {
-      // Ignore browser autoplay restrictions.
-    }
+    playAudioElementWithVolume(audio, notificationSoundVolumePercent.value)
   }
 
   function pushMessageToTab(tabId, payload) {

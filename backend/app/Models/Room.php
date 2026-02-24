@@ -25,6 +25,12 @@ class Room extends Model
         'identifier',
         'type',
         'status',
+        'timer_duration_seconds',
+        'timer_started_at',
+        'timer_ends_at',
+        'timer_paused_at',
+        'timer_remaining_seconds',
+        'timer_pause_on_nominations',
         'table_seat_ids',
         'script_id',
         'creator_id',
@@ -40,6 +46,10 @@ class Room extends Model
     {
         return [
             'table_seat_ids' => 'array',
+            'timer_started_at' => 'datetime',
+            'timer_ends_at' => 'datetime',
+            'timer_paused_at' => 'datetime',
+            'timer_pause_on_nominations' => 'boolean',
             'closed_at' => 'datetime',
             'deleted_at' => 'datetime',
         ];

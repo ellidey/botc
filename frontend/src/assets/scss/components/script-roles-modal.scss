@@ -61,6 +61,14 @@
   }
 }
 
+.script-roles-modal-script-name {
+  color: transparent;
+  background: var(--script-title-gradient);
+  background-clip: text;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
 .script-roles-modal-body {
   flex: 1 1 auto;
   min-height: 0;

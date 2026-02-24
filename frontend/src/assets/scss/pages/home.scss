@@ -483,9 +483,17 @@
   .games-page {
     min-height: auto;
     place-items: stretch;
-  }
+}
 
-  .games-card {
+.active-room-script-name {
+  color: transparent;
+  background: var(--script-title-gradient);
+  background-clip: text;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.games-card {
     gap: 10px;
   }
 

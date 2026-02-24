@@ -13,6 +13,8 @@ export function usePlayUiState() {
   const settingsModalOpen = ref(false)
   const participantsModalOpen = ref(false)
   const chairsModalOpen = ref(false)
+  const scriptSelectModalOpen = ref(false)
+  const timerModalOpen = ref(false)
   const scriptRolesModalOpen = ref(false)
 
   function toggleLeftSpoiler(target) {
@@ -38,6 +40,16 @@ export function usePlayUiState() {
   function openChairsModal() {
     playNavOpen.value = false
     chairsModalOpen.value = true
+  }
+
+  function openScriptSelectModal() {
+    playNavOpen.value = false
+    scriptSelectModalOpen.value = true
+  }
+
+  function openTimerModal() {
+    playNavOpen.value = false
+    timerModalOpen.value = true
   }
 
   function openScriptRolesModal() {
@@ -67,11 +79,15 @@ export function usePlayUiState() {
     settingsModalOpen,
     participantsModalOpen,
     chairsModalOpen,
+    scriptSelectModalOpen,
+    timerModalOpen,
     scriptRolesModalOpen,
     toggleLeftSpoiler,
     openSettingsModal,
     openParticipantsModal,
     openChairsModal,
+    openScriptSelectModal,
+    openTimerModal,
     openScriptRolesModal,
     toggleSpeaker,
     toggleMicrophone,

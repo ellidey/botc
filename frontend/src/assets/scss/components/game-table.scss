@@ -34,10 +34,22 @@
   left: 50%;
   top: 50%;
   transform: translate(calc(var(--seat-x) * var(--seat-orbit) - 50%), calc(var(--seat-y) * var(--seat-orbit) - 50%));
-  z-index: 5;
+  z-index: 10;
   border-radius: 100%;
   background-color: rgba(var(--color-surface-3-rgb), 0.9);
   padding: 0;
+
+  &.is-dimmed-by-nomination {
+    opacity: 1;
+    filter: grayscale(0.65) saturate(0.55) brightness(0.46);
+  }
+
+  &.is-nomination-source,
+  &.is-nomination-target {
+    z-index: 18;
+    opacity: 1;
+    filter: none;
+  }
 }
 
 .table-player {
@@ -97,11 +109,44 @@
   &.is-offline .table-player-avatar p {
     color: rgba(var(--color-text-rgb), 0.78);
   }
+
+  &.is-dimmed-by-nomination {
+    opacity: 1;
+    filter: none;
+  }
+
+  &.is-dimmed-by-nomination .table-player-avatar {
+    filter: brightness(0.62) saturate(0.7);
+    box-shadow:
+      inset 0 0 0 999px rgba(8, 11, 16, 0.14),
+      inset 0 0 0 1px rgba(0, 0, 0, 0.12);
+  }
+
+  &.is-nomination-source,
+  &.is-nomination-target {
+    z-index: 14;
+    opacity: 1;
+    filter: none;
+  }
+
+  &.is-nomination-source .table-player-avatar {
+    border-color: rgba(120, 196, 255, 0.95);
+    box-shadow:
+      0 0 0 1px rgba(120, 196, 255, 0.28),
+      0 0 22px rgba(120, 196, 255, 0.22);
+  }
+
+  &.is-nomination-target .table-player-avatar {
+    border-color: rgba(255, 214, 120, 0.98);
+    box-shadow:
+      0 0 0 1px rgba(255, 214, 120, 0.3),
+      0 0 26px rgba(255, 214, 120, 0.24);
+  }
 }
 
 .table-player-avatar {
-  width: 12.5vh;
-  height: 12.5vh;
+  width: var(--seat-avatar-size);
+  height: var(--seat-avatar-size);
   border-radius: 5px;
   background-color: rgba(var(--color-surface-3-rgb), 0.9);
   padding: 0;
@@ -159,7 +204,250 @@
   top: 0;
   transform: translate(-50%, -50%);
   z-index: 2;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.table-nomination-target-button {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 50px;
+  height: 50px;
+  border: 1px solid rgba(255, 219, 132, 0.38);
+  border-radius: 999px;
+  background: radial-gradient(
+    circle at 35% 30%,
+    rgba(255, 235, 179, 0.28) 0%,
+    rgba(255, 209, 107, 0.18) 36%,
+    rgba(var(--color-surface-3-rgb), 0.72) 100%
+  );
+  color: rgba(255, 230, 158, 0.98);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 4;
+  opacity: 0.96;
+  transform: translate(-50%, -50%) scale(1);
+  text-shadow:
+    0 0 2px rgba(0, 0, 0, 0.72),
+    0 0 10px rgba(255, 214, 120, 0.32);
+  box-shadow:
+    0 6px 14px rgba(0, 0, 0, 0.24),
+    0 0 0 1px rgba(255, 219, 132, 0.08) inset;
+  backdrop-filter: blur(4px);
+  transition:
+    transform 0.18s ease,
+    color 0.18s ease,
+    opacity 0.18s ease,
+    border-color 0.18s ease,
+    box-shadow 0.18s ease,
+    background-color 0.18s ease;
+  animation: table-nomination-target-button-in 0.2s ease-out;
+
+  &:hover {
+    transform: translate(-50%, -50%) scale(1.12);
+    color: rgba(255, 236, 178, 1);
+    opacity: 1;
+    border-color: rgba(255, 224, 144, 0.62);
+    box-shadow:
+      0 8px 18px rgba(0, 0, 0, 0.28),
+      0 0 0 1px rgba(255, 224, 144, 0.18) inset,
+      0 0 18px rgba(255, 214, 120, 0.14);
+  }
+
+  i {
+    font-size: 26px;
+    line-height: 1;
+  }
+}
+
+.table-nomination-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 12;
   pointer-events: none;
+  opacity: 1;
+}
+
+.table-nomination-mechanism {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 25vh;
+  height: 25vh;
+  transform: translate(-50%, -50%);
+  object-fit: contain;
+  opacity: 0.94;
+  filter: drop-shadow(0 8px 18px rgba(0, 0, 0, 0.34));
+  will-change: transform, opacity, filter;
+}
+
+.table-nomination-arrow {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: var(--nomination-arrow-length, clamp(110px, 15vmin, 190px));
+  height: auto;
+  transform: translate(-50%, -70%) rotate(var(--nomination-arrow-rotation, 0deg));
+  transform-origin: 50% 70%;
+  opacity: 1;
+  filter: drop-shadow(0 3px 10px rgba(0, 0, 0, 0.35));
+  will-change: transform, opacity;
+
+  &--main {
+    opacity: 1;
+  }
+
+  &--secondary {
+    opacity: 1;
+  }
+}
+
+.table-nomination-enter-active,
+.table-nomination-leave-active {
+  transition: opacity 0.22s ease;
+}
+
+.table-nomination-enter-from,
+.table-nomination-leave-to {
+  opacity: 0;
+}
+
+.table-nomination-enter-active .table-nomination-mechanism {
+  animation: table-nomination-mechanism-in 0.42s cubic-bezier(0.22, 0.9, 0.26, 1) both;
+}
+
+.table-nomination-leave-active .table-nomination-mechanism {
+  animation: table-nomination-mechanism-out 0.2s ease-in both;
+}
+
+.table-nomination-enter-active .table-nomination-arrow--main {
+  animation: table-nomination-arrow-main-in 0.52s cubic-bezier(0.2, 0.88, 0.26, 1) both;
+}
+
+.table-nomination-enter-active .table-nomination-arrow--secondary {
+  animation: table-nomination-arrow-secondary-in 0.52s cubic-bezier(0.2, 0.88, 0.26, 1) both;
+}
+
+.table-nomination-leave-active .table-nomination-arrow--main {
+  animation: table-nomination-arrow-main-out 0.18s ease-in both;
+}
+
+.table-nomination-leave-active .table-nomination-arrow--secondary {
+  animation: table-nomination-arrow-secondary-out 0.18s ease-in both;
+}
+
+@keyframes table-nomination-target-button-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.72);
+  }
+
+  to {
+    opacity: 0.96;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+@keyframes table-nomination-mechanism-in {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.74) rotate(-16deg);
+    filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.18));
+  }
+
+  65% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.04) rotate(4deg);
+  }
+
+  100% {
+    opacity: 0.94;
+    transform: translate(-50%, -50%) scale(1) rotate(0deg);
+    filter: drop-shadow(0 8px 18px rgba(0, 0, 0, 0.34));
+  }
+}
+
+@keyframes table-nomination-mechanism-out {
+  from {
+    opacity: 0.94;
+    transform: translate(-50%, -50%) scale(1) rotate(0deg);
+  }
+
+  to {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.82) rotate(12deg);
+  }
+}
+
+@keyframes table-nomination-arrow-main-in {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -70%) rotate(calc(var(--nomination-arrow-rotation, 0deg) - 220deg))
+      scaleY(0.25);
+  }
+
+  72% {
+    opacity: 1;
+    transform: translate(-50%, -70%) rotate(calc(var(--nomination-arrow-rotation, 0deg) + 12deg))
+      scaleY(1.02);
+  }
+
+  100% {
+    opacity: 0.98;
+    transform: translate(-50%, -70%) rotate(var(--nomination-arrow-rotation, 0deg))
+      scaleY(1);
+  }
+}
+
+@keyframes table-nomination-arrow-secondary-in {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -70%) rotate(calc(var(--nomination-arrow-rotation, 0deg) + 200deg))
+      scaleY(0.25);
+  }
+
+  72% {
+    opacity: 0.88;
+    transform: translate(-50%, -70%) rotate(calc(var(--nomination-arrow-rotation, 0deg) - 10deg))
+      scaleY(1.02);
+  }
+
+  100% {
+    opacity: 0.84;
+    transform: translate(-50%, -70%) rotate(var(--nomination-arrow-rotation, 0deg))
+      scaleY(1);
+  }
+}
+
+@keyframes table-nomination-arrow-main-out {
+  from {
+    opacity: 0.98;
+    transform: translate(-50%, -70%) rotate(var(--nomination-arrow-rotation, 0deg))
+      scaleY(1);
+  }
+
+  to {
+    opacity: 0;
+    transform: translate(-50%, -70%) rotate(calc(var(--nomination-arrow-rotation, 0deg) + 30deg))
+      scaleY(0.72);
+  }
+}
+
+@keyframes table-nomination-arrow-secondary-out {
+  from {
+    opacity: 0.84;
+    transform: translate(-50%, -70%) rotate(var(--nomination-arrow-rotation, 0deg))
+      scaleY(1);
+  }
+
+  to {
+    opacity: 0;
+    transform: translate(-50%, -70%) rotate(calc(var(--nomination-arrow-rotation, 0deg) - 26deg))
+      scaleY(0.72);
+  }
 }
 
 .table-seat-context-menu {

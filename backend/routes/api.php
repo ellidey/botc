@@ -27,6 +27,7 @@ Route::prefix('auth')->group(function (): void {
 });
 
 Route::get('/rooms', [RoomController::class, 'index']);
+Route::get('/scripts', [RoomController::class, 'scripts']);
 
 Route::middleware(['auth:sanctum', 'sanctum.sliding'])->group(function (): void {
     Route::get('/rooms/current', [RoomController::class, 'current']);
@@ -38,6 +39,9 @@ Route::middleware(['auth:sanctum', 'sanctum.sliding'])->group(function (): void 
     Route::post('/rooms/{identifier}/messages/storyteller', [RoomController::class, 'sendStorytellerMessage']);
     Route::post('/rooms/{identifier}/messages/private', [RoomController::class, 'sendPrivateMessage']);
     Route::patch('/rooms/{identifier}/chairs', [RoomController::class, 'updateSeatsConfig']);
+    Route::patch('/rooms/{identifier}/script', [RoomController::class, 'updateScript']);
+    Route::patch('/rooms/{identifier}/timer', [RoomController::class, 'updateTimer']);
+    Route::delete('/rooms/{identifier}/timer', [RoomController::class, 'clearTimer']);
     Route::patch('/rooms/{identifier}/seat', [RoomController::class, 'updateSeat']);
     Route::post('/rooms/{identifier}/seat/release', [RoomController::class, 'releaseSeatForUser']);
     Route::post('/rooms/{identifier}/seat/leave', [RoomController::class, 'leaveSeat']);

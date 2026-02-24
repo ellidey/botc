@@ -1,0 +1,228 @@
+import { computed, ref, watch } from 'vue'
+import { defineStore } from 'pinia'
+import { useAuthStore } from '@/stores/auth'
+import {
+  SOUND_VOLUME_DEFAULT_PERCENT,
+  normalizeSoundVolumePercent,
+  soundVolumePercentToGain,
+} from '@/lib/sound'
+
+const SETTINGS_STORAGE_PREFIX = 'botc.settings'
+
+export const HOTKEY_ACTION_IDS = Object.freeze({
+  participants: 'participants',
+  settings: 'settings',
+  roles: 'roles',
+  chairs: 'chairs',
+  timer: 'timer',
+  script: 'script',
+})
+
+export const DEFAULT_HOTKEYS = Object.freeze({
+  [HOTKEY_ACTION_IDS.participants]: 'KeyU',
+  [HOTKEY_ACTION_IDS.settings]: 'KeyQ',
+  [HOTKEY_ACTION_IDS.roles]: 'KeyC',
+  [HOTKEY_ACTION_IDS.chairs]: 'Digit1',
+  [HOTKEY_ACTION_IDS.timer]: 'KeyZ',
+  [HOTKEY_ACTION_IDS.script]: 'Digit0',
+})
+
+const DEFAULT_SETTINGS = Object.freeze({
+  soundVolumePercent: SOUND_VOLUME_DEFAULT_PERCENT,
+  chatTimestamps: true,
+  chatSound: true,
+  chatCompact: false,
+  hotkeys: DEFAULT_HOTKEYS,
+})
+
+function normalizeHotkeyCode(value, fallback = '') {
+  const raw = String(value ?? '').trim()
+  if (!raw) return fallback
+
+  if (/^(Key[A-Z]|Digit[0-9]|Minus|Equal|BracketLeft|BracketRight|Backslash|Semicolon|Quote|Comma|Period|Slash|Backquote)$/.test(raw)) {
+    return raw
+  }
+
+  return fallback
+}
+
+function normalizeHotkeys(rawHotkeys) {
+  const source = rawHotkeys && typeof rawHotkeys === 'object' ? rawHotkeys : {}
+
+  return {
+    [HOTKEY_ACTION_IDS.participants]: normalizeHotkeyCode(
+      source[HOTKEY_ACTION_IDS.participants],
+      DEFAULT_HOTKEYS[HOTKEY_ACTION_IDS.participants],
+    ),
+    [HOTKEY_ACTION_IDS.settings]: normalizeHotkeyCode(
+      source[HOTKEY_ACTION_IDS.settings],
+      DEFAULT_HOTKEYS[HOTKEY_ACTION_IDS.settings],
+    ),
+    [HOTKEY_ACTION_IDS.roles]: normalizeHotkeyCode(
+      source[HOTKEY_ACTION_IDS.roles],
+      DEFAULT_HOTKEYS[HOTKEY_ACTION_IDS.roles],
+    ),
+    [HOTKEY_ACTION_IDS.chairs]: normalizeHotkeyCode(
+      source[HOTKEY_ACTION_IDS.chairs],
+      DEFAULT_HOTKEYS[HOTKEY_ACTION_IDS.chairs],
+    ),
+    [HOTKEY_ACTION_IDS.timer]: normalizeHotkeyCode(
+      source[HOTKEY_ACTION_IDS.timer],
+      DEFAULT_HOTKEYS[HOTKEY_ACTION_IDS.timer],
+    ),
+    [HOTKEY_ACTION_IDS.script]: normalizeHotkeyCode(
+      source[HOTKEY_ACTION_IDS.script],
+      DEFAULT_HOTKEYS[HOTKEY_ACTION_IDS.script],
+    ),
+  }
+}
+
+function parseStoredSettings(rawValue) {
+  if (!rawValue) return null
+
+  try {
+    const parsed = JSON.parse(rawValue)
+    return parsed && typeof parsed === 'object' ? parsed : null
+  } catch {
+    return null
+  }
+}
+
+function normalizeBoolean(value, fallback) {
+  if (typeof value === 'boolean') return value
+  return fallback
+}
+
+function normalizeStoredSettings(rawSettings) {
+  const source = rawSettings && typeof rawSettings === 'object' ? rawSettings : {}
+
+  return {
+    soundVolumePercent: normalizeSoundVolumePercent(
+      source.soundVolumePercent,
+      DEFAULT_SETTINGS.soundVolumePercent,
+    ),
+    chatTimestamps: normalizeBoolean(source.chatTimestamps, DEFAULT_SETTINGS.chatTimestamps),
+    chatSound: normalizeBoolean(source.chatSound, DEFAULT_SETTINGS.chatSound),
+    chatCompact: normalizeBoolean(source.chatCompact, DEFAULT_SETTINGS.chatCompact),
+    hotkeys: normalizeHotkeys(source.hotkeys),
+  }
+}
+
+export const useSettingsStore = defineStore('settings', () => {
+  const authStore = useAuthStore()
+
+  const initialized = ref(false)
+  const isHydrating = ref(false)
+  const soundVolumePercent = ref(DEFAULT_SETTINGS.soundVolumePercent)
+  const chatTimestamps = ref(DEFAULT_SETTINGS.chatTimestamps)
+  const chatSound = ref(DEFAULT_SETTINGS.chatSound)
+  const chatCompact = ref(DEFAULT_SETTINGS.chatCompact)
+  const hotkeys = ref({ ...DEFAULT_HOTKEYS })
+
+  const storageScope = computed(() => {
+    const userId = Number(authStore.user?.id ?? 0)
+    return Number.isInteger(userId) && userId > 0 ? `user:${userId}` : 'guest'
+  })
+
+  const storageKey = computed(() => `${SETTINGS_STORAGE_PREFIX}.${storageScope.value}`)
+
+  const soundVolumeGain = computed(() => soundVolumePercentToGain(soundVolumePercent.value))
+
+  function applyState(nextState) {
+    isHydrating.value = true
+
+    soundVolumePercent.value = normalizeSoundVolumePercent(nextState.soundVolumePercent)
+    chatTimestamps.value = normalizeBoolean(nextState.chatTimestamps, DEFAULT_SETTINGS.chatTimestamps)
+    chatSound.value = normalizeBoolean(nextState.chatSound, DEFAULT_SETTINGS.chatSound)
+    chatCompact.value = normalizeBoolean(nextState.chatCompact, DEFAULT_SETTINGS.chatCompact)
+    hotkeys.value = normalizeHotkeys(nextState.hotkeys)
+
+    isHydrating.value = false
+  }
+
+  function readCurrentScopeSettings() {
+    if (typeof window === 'undefined') {
+      return { ...DEFAULT_SETTINGS }
+    }
+
+    const rawStored = window.localStorage.getItem(storageKey.value)
+    const parsed = parseStoredSettings(rawStored)
+    return normalizeStoredSettings(parsed)
+  }
+
+  function persistCurrentScopeSettings() {
+    if (typeof window === 'undefined' || isHydrating.value) {
+      return
+    }
+
+    const payload = {
+      soundVolumePercent: normalizeSoundVolumePercent(soundVolumePercent.value),
+      chatTimestamps: Boolean(chatTimestamps.value),
+      chatSound: Boolean(chatSound.value),
+      chatCompact: Boolean(chatCompact.value),
+      hotkeys: normalizeHotkeys(hotkeys.value),
+    }
+
+    window.localStorage.setItem(storageKey.value, JSON.stringify(payload))
+  }
+
+  function loadCurrentScopeSettings() {
+    applyState(readCurrentScopeSettings())
+    initialized.value = true
+  }
+
+  function initialize() {
+    loadCurrentScopeSettings()
+  }
+
+  function setSoundVolumePercent(value) {
+    soundVolumePercent.value = normalizeSoundVolumePercent(value)
+  }
+
+  function setHotkey(actionId, code) {
+    const normalizedActionId = String(actionId ?? '').trim()
+    if (!Object.values(HOTKEY_ACTION_IDS).includes(normalizedActionId)) {
+      return
+    }
+
+    hotkeys.value = {
+      ...hotkeys.value,
+      [normalizedActionId]: normalizeHotkeyCode(code, ''),
+    }
+  }
+
+  function resetHotkeys() {
+    hotkeys.value = { ...DEFAULT_HOTKEYS }
+  }
+
+  watch(
+    storageScope,
+    () => {
+      if (!initialized.value) return
+      loadCurrentScopeSettings()
+    },
+  )
+
+  watch(
+    [soundVolumePercent, chatTimestamps, chatSound, chatCompact, hotkeys],
+    () => {
+      if (!initialized.value) return
+      persistCurrentScopeSettings()
+    },
+    { deep: true },
+  )
+
+  return {
+    initialized,
+    soundVolumePercent,
+    soundVolumeGain,
+    chatTimestamps,
+    chatSound,
+    chatCompact,
+    hotkeys,
+    initialize,
+    setSoundVolumePercent,
+    setHotkey,
+    resetHotkeys,
+  }
+})

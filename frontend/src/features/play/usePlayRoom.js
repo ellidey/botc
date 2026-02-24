@@ -1,28 +1,61 @@
 import { computed, ref } from 'vue'
+import gongSoundUrl from '@/assets/sound/the-sound-of-a-gong.wav'
+import { playAudioElementWithVolume } from '@/lib/sound'
+import { useSettingsStore } from '@/stores/settings'
 
 const ROOM_PRESENCE_REFRESH_MS = 5000
+const ROOM_TIMER_TICK_MS = 250
 const SCRIPT_ROLE_TEAMS = new Set(['townsfolk', 'outsider', 'minion', 'demon'])
 const DEFAULT_TABLE_SEAT_IDS = Array.from({ length: 12 }, (_, index) => index + 1)
 const MAX_TABLE_SEAT_ID = 20
 
 function mapRoomScript(script) {
   if (script && typeof script === 'object') {
+    const scriptId = Number(script.id ?? 0)
     return {
+      id: Number.isInteger(scriptId) && scriptId > 0 ? scriptId : null,
       name: String(script.name || '—'),
       image: typeof script.image === 'string' && script.image.trim().length > 0 ? script.image.trim() : null,
+      description: typeof script.description === 'string' ? script.description.trim() : '',
+      color: typeof script.color === 'string' && script.color.trim().length > 0 ? script.color.trim() : null,
     }
   }
 
   if (typeof script === 'string' && script.trim().length > 0) {
     return {
+      id: null,
       name: script.trim(),
       image: null,
+      description: '',
+      color: null,
     }
   }
 
   return {
+    id: null,
     name: '—',
     image: null,
+    description: '',
+    color: null,
+  }
+}
+
+function mapAvailableScript(script) {
+  if (!script || typeof script !== 'object') {
+    return null
+  }
+
+  const id = Number(script.id ?? 0)
+  if (!Number.isInteger(id) || id < 1) {
+    return null
+  }
+
+  return {
+    id,
+    name: String(script.name ?? '').trim() || `Сценарий #${id}`,
+    image: typeof script.image === 'string' && script.image.trim().length > 0 ? script.image.trim() : null,
+    description: typeof script.description === 'string' ? script.description.trim() : '',
+    color: typeof script.color === 'string' && script.color.trim().length > 0 ? script.color.trim() : null,
   }
 }
 
@@ -46,6 +79,83 @@ function mapScriptRoles(script) {
     }))
 }
 
+function parseIsoTimeMs(value) {
+  const raw = typeof value === 'string' ? value.trim() : ''
+  if (!raw) return null
+
+  const parsedMs = Date.parse(raw)
+  return Number.isFinite(parsedMs) ? parsedMs : null
+}
+
+function createEmptyRoomTimerState() {
+  const clientNowMs = Date.now()
+
+  return {
+    status: 'idle',
+    isActive: false,
+    durationSeconds: null,
+    remainingSeconds: null,
+    pauseOnNominations: false,
+    startedAt: null,
+    endsAt: null,
+    pausedAt: null,
+    serverNow: null,
+    _baseRemainingMs: 0,
+    _syncedClientAtMs: clientNowMs,
+    _timerKey: '',
+  }
+}
+
+function normalizeRoomTimerPayload(timerPayload) {
+  if (!timerPayload || typeof timerPayload !== 'object') {
+    return createEmptyRoomTimerState()
+  }
+
+  const statusRaw = String(timerPayload.status ?? '').trim().toLowerCase()
+  const status = statusRaw === 'paused' || statusRaw === 'running' ? statusRaw : 'idle'
+  const durationSecondsRaw = Number(timerPayload.duration_seconds)
+  const remainingSecondsRaw = Number(timerPayload.remaining_seconds)
+  const durationSeconds =
+    Number.isFinite(durationSecondsRaw) && durationSecondsRaw >= 0 ? Math.floor(durationSecondsRaw) : null
+  const remainingSeconds =
+    Number.isFinite(remainingSecondsRaw) && remainingSecondsRaw >= 0 ? Math.floor(remainingSecondsRaw) : null
+
+  const serverNow = typeof timerPayload.server_now === 'string' ? timerPayload.server_now : null
+  const startedAt = typeof timerPayload.started_at === 'string' ? timerPayload.started_at : null
+  const endsAt = typeof timerPayload.ends_at === 'string' ? timerPayload.ends_at : null
+  const pausedAt = typeof timerPayload.paused_at === 'string' ? timerPayload.paused_at : null
+
+  const serverNowMs = parseIsoTimeMs(serverNow) ?? Date.now()
+  const endsAtMs = parseIsoTimeMs(endsAt)
+  const clientNowMs = Date.now()
+
+  let baseRemainingMs = 0
+  if (status === 'running' && endsAtMs !== null) {
+    baseRemainingMs = Math.max(0, endsAtMs - serverNowMs)
+  } else if (status === 'paused' && remainingSeconds !== null) {
+    baseRemainingMs = Math.max(0, remainingSeconds * 1000)
+  }
+
+  const normalizedRemainingSeconds = status === 'idle'
+    ? null
+    : Math.max(0, Math.ceil(baseRemainingMs / 1000))
+
+  return {
+    status,
+    isActive: status !== 'idle',
+    durationSeconds,
+    remainingSeconds: normalizedRemainingSeconds,
+    pauseOnNominations: Boolean(timerPayload.pause_on_nominations),
+    startedAt,
+    endsAt,
+    pausedAt,
+    serverNow,
+    _baseRemainingMs: baseRemainingMs,
+    _syncedClientAtMs: clientNowMs,
+    _timerKey: [startedAt || '', endsAt || '', durationSeconds ?? '', status].join('|'),
+  }
+}
+
 export function usePlayRoom({
   authStore,
   roomIdentifier,
@@ -60,6 +170,7 @@ export function usePlayRoom({
   onCommonMessage,
   onPrivateMessage,
 }) {
+  const settingsStore = useSettingsStore()
   const emitEventMessage = typeof onEventMessage === 'function' ? onEventMessage : () => {}
   const emitCommonMessage = typeof onCommonMessage === 'function' ? onCommonMessage : () => {}
   const emitPrivateMessage = typeof onPrivateMessage === 'function' ? onPrivateMessage : () => {}
@@ -68,11 +179,16 @@ export function usePlayRoom({
   const storytellerAvatar = ref(defaultAvatarImage)
 
   const roomScript = ref({
+    id: null,
     name: '—',
     image: null,
+    description: '',
+    color: null,
   })
   const roomScriptRoles = ref([])
   const roomScriptImageFailed = ref(false)
+  const availableScripts = ref([])
+  const roomTimer = ref(createEmptyRoomTimerState())
 
   const roomMembers = ref([])
   const roomSeatIds = ref([...DEFAULT_TABLE_SEAT_IDS])
@@ -80,6 +196,9 @@ export function usePlayRoom({
   const seatUpdating = ref(false)
   const seatReleaseUpdating = ref(false)
   const chairsUpdating = ref(false)
+  const scriptsLoading = ref(false)
+  const scriptUpdating = ref(false)
+  const timerUpdating = ref(false)
   const isPresenceLoading = ref(true)
   const presenceInitialized = ref(false)
   const leavingRoom = ref(false)
@@ -91,6 +210,9 @@ export function usePlayRoom({
   let userChatRealtimeChannelName = ''
   let connectedMemberIds = new Set()
   let hasPresenceRoster = false
+  let roomTimerTickHandle = null
+  let roomTimerGongAudio = null
+  let lastPlayedGongTimerKey = ''
 
   const isStorytellerUser = computed(() => {
     const seat = String(authStore.user?.table_seat ?? '').trim().toLowerCase()
@@ -102,6 +224,116 @@ export function usePlayRoom({
     const seat = String(authStore.user?.table_seat ?? '').trim()
     return seat.length === 0
   })
+
+  const roomTimerDisplaySeconds = computed(() => {
+    const seconds = Number(roomTimer.value?.remainingSeconds)
+    if (!Number.isFinite(seconds) || seconds < 0) {
+      return 0
+    }
+
+    return Math.max(0, Math.floor(seconds))
+  })
+
+  const roomTimerFormatted = computed(() => {
+    const totalSeconds = roomTimerDisplaySeconds.value
+    const minutes = Math.floor(totalSeconds / 60)
+    const seconds = totalSeconds % 60
+    return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`
+  })
+  const roomSoundVolumePercent = computed(() => Number(settingsStore.soundVolumePercent ?? 50))
+
+  function stopRoomTimerTicker() {
+    if (typeof window === 'undefined' || roomTimerTickHandle === null) {
+      return
+    }
+
+    window.clearInterval(roomTimerTickHandle)
+    roomTimerTickHandle = null
+  }
+
+  function playRoomTimerGong() {
+    if (typeof window === 'undefined') {
+      return
+    }
+
+    try {
+      if (!roomTimerGongAudio) {
+        roomTimerGongAudio = new Audio(gongSoundUrl)
+      }
+      playAudioElementWithVolume(roomTimerGongAudio, roomSoundVolumePercent.value)
+    } catch {
+      // Autoplay can be blocked. Ignore.
+    }
+  }
+
+  function refreshRoomTimerCountdown(options = {}) {
+    const { allowGong = true } = options
+    const timer = roomTimer.value
+    if (!timer || timer.status !== 'running') {
+      return
+    }
+
+    const previousRemainingSeconds = Number(timer.remainingSeconds)
+    const elapsedMs = Math.max(0, Date.now() - Number(timer._syncedClientAtMs || Date.now()))
+    const nextRemainingMs = Math.max(0, Number(timer._baseRemainingMs || 0) - elapsedMs)
+    const nextRemainingSeconds = Math.max(0, Math.ceil(nextRemainingMs / 1000))
+
+    roomTimer.value = {
+      ...timer,
+      remainingSeconds: nextRemainingSeconds,
+    }
+
+    const timerKey = String(timer._timerKey || '')
+    const shouldPlayGong = allowGong
+      && timerKey
+      && previousRemainingSeconds > 0
+      && nextRemainingSeconds <= 0
+      && lastPlayedGongTimerKey !== timerKey
+
+    if (shouldPlayGong) {
+      lastPlayedGongTimerKey = timerKey
+      playRoomTimerGong()
+    }
+  }
+
+  function startRoomTimerTickerIfNeeded() {
+    const timer = roomTimer.value
+    if (!timer?.isActive || timer.status !== 'running') {
+      stopRoomTimerTicker()
+      return
+    }
+
+    if (typeof window === 'undefined' || roomTimerTickHandle !== null) {
+      return
+    }
+
+    roomTimerTickHandle = window.setInterval(() => {
+      refreshRoomTimerCountdown()
+    }, ROOM_TIMER_TICK_MS)
+  }
+
+  function applyRoomTimer(timerPayload, options = {}) {
+    const { allowGong = false } = options
+    const normalizedTimer = normalizeRoomTimerPayload(timerPayload)
+    roomTimer.value = normalizedTimer
+
+    if (!normalizedTimer.isActive) {
+      stopRoomTimerTicker()
+      return
+    }
+
+    if (normalizedTimer.status === 'running') {
+      if ((normalizedTimer.remainingSeconds ?? 0) > 0) {
+        lastPlayedGongTimerKey = ''
+      }
+
+      refreshRoomTimerCountdown({ allowGong })
+      startRoomTimerTickerIfNeeded()
+      return
+    }
+
+    stopRoomTimerTicker()
+  }
 
   function applyRoomScript(script) {
     roomScript.value = mapRoomScript(script)
@@ -127,6 +359,7 @@ export function usePlayRoom({
       })
       const roomData = data?.data ?? null
       applyRoomScript(roomData?.script ?? null)
+      applyRoomTimer(roomData?.timer ?? null)
       const creator = roomData?.creator ?? null
 
       if (creator) {
@@ -398,9 +631,27 @@ export function usePlayRoom({
     userChatRealtimeChannelName = leaveUserChatChannel(userChatRealtimeChannelName)
     connectedMemberIds = new Set()
     hasPresenceRoster = false
+    stopRoomTimerTicker()
   }
 
   function handleRoomPresenceEvent(eventName, event) {
+    if (eventName === '.room.timer.updated') {
+      applyRoomTimer(event?.timer ?? null)
+      return
+    }
+
+    if (eventName === '.room.script.updated') {
+      const nextScript = event?.script ?? null
+      if (nextScript && typeof nextScript === 'object') {
+        roomScript.value = mapRoomScript(nextScript)
+        roomScriptImageFailed.value = false
+      }
+
+      // Payload from websocket is lightweight (without role JSON) to avoid size limits.
+      void loadStorytellerInfo()
+      return
+    }
+
     if (eventName === '.room.presence.synced') {
       if (Array.isArray(event?.table_seat_ids)) {
         applyRoomSeatIds(event.table_seat_ids)
@@ -596,6 +847,7 @@ export function usePlayRoom({
     if (!authStore.isAuthenticated || !identifier) {
       applyRoomMembers([])
       applyRoomSeatIds(DEFAULT_TABLE_SEAT_IDS)
+      applyRoomTimer(null)
       roomPresenceRoomId.value = null
       clearRoomPresenceChannel()
       stopRoomPresencePolling()
@@ -630,6 +882,7 @@ export function usePlayRoom({
       const members = Array.isArray(data?.data?.members) ? data.data.members : []
       applyRoomMembers(members)
       applyRoomSeatIds(data?.data?.room?.table_seat_ids)
+      applyRoomTimer(data?.data?.room?.timer ?? null)
 
       const nextRoomId = Number(data?.data?.room?.id)
       if (Number.isFinite(nextRoomId) && nextRoomId > 0) {
@@ -743,6 +996,138 @@ export function usePlayRoom({
     }
   }
 
+  async function loadAvailableScripts(options = {}) {
+    const { force = false } = options
+
+    if (scriptsLoading.value) {
+      return availableScripts.value
+    }
+
+    if (!force && availableScripts.value.length > 0) {
+      return availableScripts.value
+    }
+
+    scriptsLoading.value = true
+
+    try {
+      const { data } = await apiClient.get('/scripts', {
+        params: { _t: Date.now() },
+      })
+
+      const nextScripts = Array.isArray(data?.data) ? data.data : []
+      availableScripts.value = nextScripts
+        .map((script) => mapAvailableScript(script))
+        .filter((script) => script && typeof script === 'object')
+
+      return availableScripts.value
+    } catch {
+      if (force) {
+        availableScripts.value = []
+      }
+
+      return availableScripts.value
+    } finally {
+      scriptsLoading.value = false
+    }
+  }
+
+  async function updateRoomScriptOnServer(scriptId) {
+    if (scriptUpdating.value || !authStore.isAuthenticated || !isStorytellerUser.value) {
+      return null
+    }
+
+    const identifier = roomIdentifier.value
+    if (!identifier) {
+      return null
+    }
+
+    const normalizedScriptId = Number(scriptId)
+    if (!Number.isInteger(normalizedScriptId) || normalizedScriptId < 1) {
+      return null
+    }
+
+    scriptUpdating.value = true
+
+    try {
+      const { data } = await apiClient.patch(`/rooms/${encodeURIComponent(identifier)}/script`, {
+        script_id: normalizedScriptId,
+      })
+
+      const nextScript = data?.data?.script ?? null
+      if (nextScript && typeof nextScript === 'object') {
+        applyRoomScript(nextScript)
+      }
+
+      return nextScript
+    } catch {
+      await loadStorytellerInfo()
+      return null
+    } finally {
+      scriptUpdating.value = false
+    }
+  }
+
+  async function updateRoomTimerOnServer({ unit, value, pauseOnNominations }) {
+    if (timerUpdating.value || !authStore.isAuthenticated || !isStorytellerUser.value) {
+      return null
+    }
+
+    const identifier = roomIdentifier.value
+    if (!identifier) {
+      return null
+    }
+
+    const normalizedValue = Number(value)
+    if (!Number.isInteger(normalizedValue) || normalizedValue < 1) {
+      return null
+    }
+
+    const normalizedUnit = String(unit ?? '').trim().toLowerCase() === 'minutes' ? 'minutes' : 'seconds'
+
+    timerUpdating.value = true
+
+    try {
+      const { data } = await apiClient.patch(`/rooms/${encodeURIComponent(identifier)}/timer`, {
+        unit: normalizedUnit,
+        value: normalizedValue,
+        pause_on_nominations: Boolean(pauseOnNominations),
+      })
+
+      const nextTimer = data?.data?.timer ?? null
+      applyRoomTimer(nextTimer)
+      return nextTimer
+    } catch {
+      await loadRoomPresence({ silent: true })
+      return null
+    } finally {
+      timerUpdating.value = false
+    }
+  }
+
+  async function clearRoomTimerOnServer() {
+    if (timerUpdating.value || !authStore.isAuthenticated || !isStorytellerUser.value) {
+      return false
+    }
+
+    const identifier = roomIdentifier.value
+    if (!identifier) {
+      return false
+    }
+
+    timerUpdating.value = true
+
+    try {
+      const { data } = await apiClient.delete(`/rooms/${encodeURIComponent(identifier)}/timer`)
+      applyRoomTimer(data?.data?.timer ?? null)
+      return true
+    } catch {
+      await loadRoomPresence({ silent: true })
+      return false
+    } finally {
+      timerUpdating.value = false
+    }
+  }
+
   async function leaveSeatOnServer() {
     if (leavingSeat.value || seatUpdating.value || !authStore.isAuthenticated) {
       return false
@@ -852,6 +1237,7 @@ export function usePlayRoom({
     } finally {
       leavingRoom.value = false
       leftRoomSynced.value = true
+      applyRoomTimer(null)
       applyRoomMembers([])
       roomPresenceRoomId.value = null
     }
@@ -863,12 +1249,19 @@ export function usePlayRoom({
     seatUpdating,
     seatReleaseUpdating,
     chairsUpdating,
+    scriptsLoading,
+    scriptUpdating,
+    timerUpdating,
     isPresenceLoading,
     storytellerName,
     storytellerAvatar,
     roomScript,
     roomScriptRoles,
     roomScriptImageFailed,
+    roomTimer,
+    roomTimerDisplaySeconds,
+    roomTimerFormatted,
+    availableScripts,
     isStorytellerUser,
     isSpectatorUser,
     handleStorytellerAvatarError,
@@ -878,6 +1271,10 @@ export function usePlayRoom({
     startRoomPresencePolling,
     stopRoomPresencePolling,
     clearRoomPresenceChannel,
+    loadAvailableScripts,
+    updateRoomScriptOnServer,
+    updateRoomTimerOnServer,
+    clearRoomTimerOnServer,
     updateRoomSeatIdsOnServer,
     takeSeat,
     leaveSeatOnServer,

@@ -7,6 +7,10 @@ const props = defineProps({
     type: String,
     default: 'Сценарий',
   },
+  scriptColor: {
+    type: String,
+    default: '',
+  },
   roles: {
     type: Array,
     default: () => [],
@@ -31,6 +35,17 @@ const groupedRoles = computed(() =>
     .filter((group) => group.roles.length > 0),
 )
 
+const scriptNameStyle = computed(() => {
+  const color = String(props.scriptColor ?? '').trim()
+  if (!color) {
+    return undefined
+  }
+
+  return {
+    '--script-title-gradient': `linear-gradient(92deg, var(--color-text) 0%, ${color} 100%)`,
+  }
+})
+
 function closeModal() {
   emit('close')
 }
@@ -54,7 +69,10 @@ onBeforeUnmount(() => {
   <div class="script-roles-modal-backdrop" @click.self="closeModal">
     <section class="script-roles-modal" role="dialog" aria-modal="true" :aria-label="`Роли сценария ${scriptName}`">
       <header class="script-roles-modal-header">
-        <h3>Роли сценария: {{ scriptName }}</h3>
+        <h3>
+          Роли сценария:
+          <span class="script-roles-modal-script-name" :style="scriptNameStyle">{{ scriptName }}</span>
+        </h3>
         <button type="button" class="script-roles-modal-close" aria-label="Закрыть список ролей" @click="closeModal">
           <i class="ri-close-line" aria-hidden="true"></i>
         </button>

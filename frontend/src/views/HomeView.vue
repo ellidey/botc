@@ -38,6 +38,8 @@ function mapScript(script) {
     return {
       name: String(script.name || '—'),
       image: typeof script.image === 'string' && script.image.length > 0 ? script.image : null,
+      description: typeof script.description === 'string' ? script.description : '',
+      color: typeof script.color === 'string' && script.color.trim().length > 0 ? script.color.trim() : null,
     }
   }
 
@@ -45,12 +47,27 @@ function mapScript(script) {
     return {
       name: script,
       image: null,
+      description: '',
+      color: null,
     }
   }
 
   return {
     name: '—',
     image: null,
+    description: '',
+    color: null,
+  }
+}
+
+function scriptTitleStyle(script) {
+  const color = typeof script?.color === 'string' ? script.color.trim() : ''
+  if (!color) {
+    return undefined
+  }
+
+  return {
+    '--script-title-gradient': `linear-gradient(92deg, var(--color-text) 0%, ${color} 100%)`,
   }
 }
 
@@ -344,7 +361,7 @@ watch(
             </span>
             <span class="active-room-chip">
               <i class="ri-ghost-2-line" aria-hidden="true"></i>
-              {{ activeRoom.script.name }}
+              <span class="active-room-script-name" :style="scriptTitleStyle(activeRoom.script)">{{ activeRoom.script.name }}</span>
             </span>
           </div>
 
@@ -444,7 +461,7 @@ watch(
                         />
                         <i v-else class="ri-file-list-3-line"></i>
                       </span>
-                      <span class="script-title">{{ game.script.name }}</span>
+                      <span class="script-title" :style="scriptTitleStyle(game.script)">{{ game.script.name }}</span>
                     </div>
                   </td>
                   <td>{{ game.storyteller }}</td>

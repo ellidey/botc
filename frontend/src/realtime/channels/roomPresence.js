@@ -8,6 +8,8 @@ const ROOM_PRESENCE_EVENT_NAMES = [
   '.room.seat.left',
   '.room.table.left',
   '.room.presence.synced',
+  '.room.script.updated',
+  '.room.timer.updated',
 ]
 
 const ROOM_TABLE_MESSAGE_EVENT_NAME = '.room.table.message'

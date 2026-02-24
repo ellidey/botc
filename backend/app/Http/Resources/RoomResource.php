@@ -47,6 +47,46 @@ class RoomResource extends JsonResource
     }
 
     /**
+     * @return array<string, mixed>
+     */
+    private function serializeTimerPayload(): array
+    {
+        $durationSeconds = is_numeric($this->timer_duration_seconds ?? null)
+            ? max(0, (int) $this->timer_duration_seconds)
+            : null;
+        $pauseOnNominations = (bool) ($this->timer_pause_on_nominations ?? false);
+        $startedAt = $this->timer_started_at;
+        $endsAt = $this->timer_ends_at;
+        $pausedAt = $this->timer_paused_at;
+        $storedRemainingSeconds = is_numeric($this->timer_remaining_seconds ?? null)
+            ? max(0, (int) $this->timer_remaining_seconds)
+            : null;
+
+        $status = 'idle';
+        $remainingSeconds = null;
+
+        if ($pausedAt !== null && $storedRemainingSeconds !== null) {
+            $status = 'paused';
+            $remainingSeconds = $storedRemainingSeconds;
+        } elseif ($endsAt !== null && $durationSeconds !== null) {
+            $status = 'running';
+            $remainingSeconds = max(0, (int) now()->diffInSeconds($endsAt, false));
+        }
+
+        return [
+            'status' => $status,
+            'is_active' => $status !== 'idle',
+            'duration_seconds' => $durationSeconds,
+            'remaining_seconds' => $remainingSeconds,
+            'pause_on_nominations' => $pauseOnNominations,
+            'started_at' => $startedAt?->toIso8601String(),
+            'ends_at' => $endsAt?->toIso8601String(),
+            'paused_at' => $pausedAt?->toIso8601String(),
+            'server_now' => now()->toIso8601String(),
+        ];
+    }
+
+    /**
      * Transform the resource into an array.
      *
      * @return array<string, mixed>
@@ -61,6 +101,8 @@ class RoomResource extends JsonResource
                 'id' => $script->id,
                 'name' => $script->name,
                 'image' => $script->image,
+                'description' => $script->description,
+                'color' => $script->color,
             ];
 
             if (array_key_exists('json', $script->getAttributes())) {
@@ -76,6 +118,7 @@ class RoomResource extends JsonResource
             'table_seat_ids' => $this->normalizeTableSeatIds($this->table_seat_ids),
             'script_id' => $this->script_id,
             'script' => $scriptPayload,
+            'timer' => $this->serializeTimerPayload(),
             'creator' => [
                 'id' => $this->creator?->id,
                 'name' => $this->creator?->name,

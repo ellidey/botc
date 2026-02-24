@@ -11,6 +11,7 @@ import {
   leaveUserChatChannel,
 } from '@/realtime'
 import { useAuthStore } from '@/stores/auth'
+import { HOTKEY_ACTION_IDS, useSettingsStore } from '@/stores/settings'
 import { usePlayTableStore } from '@/stores/playTable'
 import defaultAvatarImage from '@/assets/image/avatar.png'
 import RoleSelectModal from '@/components/RoleSelectModal.vue'
@@ -21,18 +22,23 @@ import BluffsSpoiler from '@/components/BluffsSpoiler.vue'
 import GameTable from '@/components/GameTable.vue'
 import ParticipantsModal from '@/components/ParticipantsModal.vue'
 import ChairsModal from '@/components/ChairsModal.vue'
+import ScriptSelectModal from '@/components/ScriptSelectModal.vue'
 import ScriptRolesModal from '@/components/ScriptRolesModal.vue'
+import TimerModal from '@/components/TimerModal.vue'
 import LeaveGameConfirmModal from '@/components/LeaveGameConfirmModal.vue'
 import { usePlayUiState } from '@/features/play/usePlayUiState'
 import { usePlayChat } from '@/features/play/usePlayChat'
 import { usePlayBluffs } from '@/features/play/usePlayBluffs'
 import { usePlayRoom } from '@/features/play/usePlayRoom'
+import { useSeatTokenRoles } from '@/features/play/useSeatTokenRoles'
 
 const playStore = usePlayTableStore()
 const router = useRouter()
 const route = useRoute()
 const authStore = useAuthStore()
+const settingsStore = useSettingsStore()
 const { players, rooms, tableSeatIds, characters, phase, dayCounter, selectedPlayer } = storeToRefs(playStore)
+const { hotkeys: settingsHotkeys } = storeToRefs(settingsStore)
 let appendRoomEventMessage = () => {}
 let appendRoomCommonMessage = () => {}
 let appendRoomPrivateMessage = () => {}
@@ -52,11 +58,15 @@ const {
   settingsModalOpen,
   participantsModalOpen,
   chairsModalOpen,
+  scriptSelectModalOpen,
+  timerModalOpen,
   scriptRolesModalOpen,
   toggleLeftSpoiler,
   openSettingsModal,
   openParticipantsModal,
   openChairsModal,
+  openScriptSelectModal,
+  openTimerModal,
   openScriptRolesModal,
   toggleSpeaker,
   toggleMicrophone,
@@ -69,12 +79,19 @@ const {
   seatUpdating,
   seatReleaseUpdating,
   chairsUpdating,
+  scriptsLoading,
+  scriptUpdating,
+  timerUpdating,
   isPresenceLoading,
   storytellerName,
   storytellerAvatar,
   roomScript,
   roomScriptRoles,
   roomScriptImageFailed,
+  roomTimer,
+  roomTimerDisplaySeconds,
+  roomTimerFormatted,
+  availableScripts,
   isStorytellerUser,
   isSpectatorUser,
   handleStorytellerAvatarError,
@@ -84,6 +101,10 @@ const {
   startRoomPresencePolling,
   stopRoomPresencePolling,
   clearRoomPresenceChannel,
+  loadAvailableScripts,
+  updateRoomScriptOnServer,
+  updateRoomTimerOnServer,
+  clearRoomTimerOnServer,
   updateRoomSeatIdsOnServer,
   takeSeat,
   leaveSeatOnServer,
@@ -179,26 +200,22 @@ const {
   clearBluffRole,
 } = usePlayBluffs(characters)
 
-const seatedPlayers = computed(() => [...players.value].sort((left, right) => left.seat - right.seat))
-const phaseLabel = computed(() => (phase.value === 'day' ? 'День' : 'Ночь'))
-
-const characterTeamById = computed(() => {
-  const teams = new Map()
-  characters.value.forEach((character) => teams.set(character.id, character.team))
-  return teams
+const {
+  seatTokenRolesBySeatId,
+  seatTokenRoleModalOpen,
+  selectedSeatTokenRoleId,
+  seatTokenRoleModalTitle,
+  openSeatTokenRoleModal,
+  closeSeatTokenRoleModal,
+  setSeatTokenRoleForActiveSeat,
+  clearSeatTokenRoleForActiveSeat,
+} = useSeatTokenRoles({
+  roomIdentifier,
+  roles: roomScriptRoles,
 })
 
-function countPlayersByTeam(team) {
-  return players.value.reduce((count, player) => {
-    const playerTeam = characterTeamById.value.get(player.characterId)
-    return playerTeam === team ? count + 1 : count
-  }, 0)
-}
-
-const townsfolkCount = computed(() => countPlayersByTeam('townsfolk'))
-const outsiderCount = computed(() => countPlayersByTeam('outsider'))
-const minionCount = computed(() => countPlayersByTeam('minion'))
-const demonCount = computed(() => countPlayersByTeam('demon'))
+const seatedPlayers = computed(() => [...players.value].sort((left, right) => left.seat - right.seat))
+const phaseLabel = computed(() => (phase.value === 'day' ? 'День' : 'Ночь'))
 
 function playersInRoom(roomId) {
   return seatedPlayers.value.filter((player) => player.roomId === roomId)
@@ -230,6 +247,43 @@ const occupiedTableSeatIds = computed(() => {
 
   return [...seatIds].sort((left, right) => left - right)
 })
+
+function tableCompositionByPlayerCount(playerCount) {
+  const count = Math.max(0, Number(playerCount) || 0)
+
+  if (count <= 5) {
+    return {
+      townsfolk: Math.max(0, count - 2),
+      outsider: 0,
+      minion: 1,
+      demon: 1,
+    }
+  }
+
+  if (count === 6) return { townsfolk: 3, outsider: 1, minion: 1, demon: 1 }
+  if (count === 7) return { townsfolk: 5, outsider: 0, minion: 1, demon: 1 }
+  if (count === 8) return { townsfolk: 5, outsider: 1, minion: 1, demon: 1 }
+  if (count === 9) return { townsfolk: 5, outsider: 2, minion: 1, demon: 1 }
+  if (count === 10) return { townsfolk: 7, outsider: 0, minion: 2, demon: 1 }
+  if (count === 11) return { townsfolk: 7, outsider: 1, minion: 2, demon: 1 }
+  if (count === 12) return { townsfolk: 7, outsider: 2, minion: 2, demon: 1 }
+  if (count === 13) return { townsfolk: 9, outsider: 0, minion: 3, demon: 1 }
+  if (count === 14) return { townsfolk: 9, outsider: 1, minion: 3, demon: 1 }
+
+  return {
+    townsfolk: Math.max(0, count - 6),
+    outsider: 2,
+    minion: 3,
+    demon: 1,
+  }
+}
+
+const seatedPlayersCountForStatus = computed(() => tableSeatIds.value.length)
+const staticTableComposition = computed(() => tableCompositionByPlayerCount(seatedPlayersCountForStatus.value))
+const townsfolkCount = computed(() => staticTableComposition.value.townsfolk)
+const outsiderCount = computed(() => staticTableComposition.value.outsider)
+const minionCount = computed(() => staticTableComposition.value.minion)
+const demonCount = computed(() => staticTableComposition.value.demon)
 
 function extractTableSeatNumber(tableSeat) {
   const value = String(tableSeat ?? '').trim().toLowerCase()
@@ -344,6 +398,40 @@ const leaveConfirmSubmittingLabel = computed(() =>
 const leaveActionIconClass = computed(() =>
   leaveActionIsSeat.value ? 'ri-door-open-line' : 'ri-logout-box-r-line',
 )
+const roomScriptTitleStyle = computed(() => {
+  const color = typeof roomScript.value?.color === 'string' ? roomScript.value.color.trim() : ''
+  if (!color) {
+    return undefined
+  }
+
+  return {
+    '--script-title-gradient': `linear-gradient(92deg, var(--color-text) 0%, ${color} 100%)`,
+  }
+})
+const roomTimerIsPaused = computed(() => String(roomTimer.value?.status ?? '') === 'paused')
+const roomTimerVisible = computed(
+  () => Boolean(roomTimer.value?.isActive) && (roomTimerIsPaused.value || roomTimerDisplaySeconds.value > 0),
+)
+const roomTimerBadgeClass = computed(() => ({
+  'is-paused': roomTimerIsPaused.value,
+  'is-expired': roomTimerVisible.value && !roomTimerIsPaused.value && roomTimerDisplaySeconds.value <= 0,
+}))
+const roomTimerMetaText = computed(() => {
+  if (!roomTimerVisible.value) {
+    return ''
+  }
+
+  const parts = [roomTimerIsPaused.value ? 'Пауза' : 'Таймер']
+  if (roomTimer.value?.pauseOnNominations) {
+    parts.push('пауза на номинациях')
+  }
+
+  return parts.join(' • ')
+})
+const roomTimerModalState = computed(() => ({
+  ...(roomTimer.value ?? {}),
+  formatted: roomTimerFormatted.value,
+}))
 
 function leaveGame() {
   playNavOpen.value = false
@@ -360,6 +448,66 @@ function closeLeaveConfirmModal() {
 
 function closeChairsModal() {
   chairsModalOpen.value = false
+}
+
+function closeScriptSelectModal() {
+  if (scriptUpdating.value) {
+    return
+  }
+
+  scriptSelectModalOpen.value = false
+}
+
+function closeTimerModalDialog() {
+  if (timerUpdating.value) {
+    return
+  }
+
+  timerModalOpen.value = false
+}
+
+function openTimerSetupModal() {
+  openTimerModal()
+}
+
+async function handleStartRoomTimer(payload) {
+  const nextTimer = await updateRoomTimerOnServer(payload ?? {})
+  if (nextTimer) {
+    timerModalOpen.value = false
+  }
+}
+
+async function handleClearRoomTimer() {
+  const cleared = await clearRoomTimerOnServer()
+  if (cleared) {
+    timerModalOpen.value = false
+  }
+}
+
+async function handleOpenScriptSelectModal() {
+  openScriptSelectModal()
+  await loadAvailableScripts()
+}
+
+async function handleSelectRoomScript(scriptId) {
+  if (scriptUpdating.value) {
+    return
+  }
+
+  const normalizedScriptId = Number(scriptId)
+  if (!Number.isInteger(normalizedScriptId) || normalizedScriptId < 1) {
+    return
+  }
+
+  if (Number(roomScript.value?.id ?? 0) === normalizedScriptId) {
+    scriptSelectModalOpen.value = false
+    return
+  }
+
+  const nextScript = await updateRoomScriptOnServer(normalizedScriptId)
+  if (nextScript) {
+    scriptSelectModalOpen.value = false
+  }
 }
 
 async function handleClearEmptySeats() {
@@ -442,6 +590,19 @@ function handleSeatMemberCallAction() {
   }
 }
 
+function handleSeatTokenClick(seatId) {
+  if (!hasUserTableSeat.value) {
+    return
+  }
+
+  const normalizedSeatId = Number(seatId)
+  if (!Number.isInteger(normalizedSeatId) || normalizedSeatId < 1) {
+    return
+  }
+
+  openSeatTokenRoleModal(normalizedSeatId)
+}
+
 async function handleOccupiedSeatAction(payload) {
   const action = String(payload?.action ?? '').trim()
   const seatId = Number(payload?.seatId ?? 0)
@@ -492,12 +653,99 @@ async function confirmLeaveGame() {
   }
 }
 
+function isTypingTarget(target) {
+  if (!(target instanceof HTMLElement)) {
+    return false
+  }
+
+  if (target.isContentEditable || target.closest('[contenteditable=\"true\"]')) {
+    return true
+  }
+
+  const tagName = String(target.tagName || '').toLowerCase()
+  return tagName === 'input' || tagName === 'textarea' || tagName === 'select'
+}
+
+function findHotkeyActionIdByCode(code) {
+  const normalizedCode = String(code ?? '').trim()
+  if (!normalizedCode) {
+    return ''
+  }
+
+  const hotkeysMap = settingsHotkeys.value ?? {}
+  const entries = Object.entries(hotkeysMap)
+  const matchedEntry = entries.find(([, value]) => String(value ?? '').trim() === normalizedCode)
+
+  return matchedEntry ? String(matchedEntry[0] ?? '') : ''
+}
+
+function handlePlayHotkeys(event) {
+  if (!event || event.defaultPrevented || event.repeat) {
+    return
+  }
+
+  if (event.ctrlKey || event.altKey || event.metaKey) {
+    return
+  }
+
+  if (settingsModalOpen.value) {
+    return
+  }
+
+  const target = event.target instanceof HTMLElement ? event.target : document.activeElement
+  if (isTypingTarget(target)) {
+    return
+  }
+
+  const actionId = findHotkeyActionIdByCode(event.code)
+  if (!actionId) {
+    return
+  }
+
+  event.preventDefault()
+
+  if (actionId === HOTKEY_ACTION_IDS.participants) {
+    openParticipantsModal()
+    return
+  }
+
+  if (actionId === HOTKEY_ACTION_IDS.settings) {
+    openSettingsModal()
+    return
+  }
+
+  if (actionId === HOTKEY_ACTION_IDS.roles) {
+    openScriptRolesModal()
+    return
+  }
+
+  if (!isStorytellerUser.value) {
+    return
+  }
+
+  if (actionId === HOTKEY_ACTION_IDS.chairs) {
+    openChairsModal()
+    return
+  }
+
+  if (actionId === HOTKEY_ACTION_IDS.timer) {
+    openTimerSetupModal()
+    return
+  }
+
+  if (actionId === HOTKEY_ACTION_IDS.script) {
+    void handleOpenScriptSelectModal()
+  }
+}
+
 onMounted(async () => {
+  window.addEventListener('keydown', handlePlayHotkeys)
   await loadStorytellerInfo()
   await loadRoomPresence()
 })
 
 onBeforeUnmount(() => {
+  window.removeEventListener('keydown', handlePlayHotkeys)
   stopRoomPresencePolling()
   clearRoomPresenceChannel()
 })
@@ -552,23 +800,35 @@ onBeforeUnmount(() => {
     </aside>
 
     <main class="table-main">
-      <header class="table-header">
-        <h1 class="table-script-head">
-          <span class="table-script-icon" aria-hidden="true">
-            <img
-              v-if="roomScript.image && !roomScriptImageFailed"
-              :src="roomScript.image"
-              :alt="roomScript.name"
-              loading="lazy"
-              @error="handleRoomScriptImageError"
-            />
-            <i v-else class="ri-file-list-3-line"></i>
-          </span>
-          <button type="button" class="table-script-title-button" @click="openScriptRolesModal">
-            <span class="table-script-title">{{ roomScript.name }}</span>
-          </button>
-        </h1>
+      <div class="table-canvas-overlay table-canvas-overlay--left">
+        <div class="table-script-panel">
+          <h1 class="table-script-head">
+            <span class="table-script-icon" aria-hidden="true">
+              <img
+                v-if="roomScript.image && !roomScriptImageFailed"
+                :src="roomScript.image"
+                :alt="roomScript.name"
+                loading="lazy"
+                @error="handleRoomScriptImageError"
+              />
+              <i v-else class="ri-file-list-3-line"></i>
+            </span>
+            <button type="button" class="table-script-title-button" @click="openScriptRolesModal">
+              <span class="table-script-title" :style="roomScriptTitleStyle">{{ roomScript.name }}</span>
+            </button>
+          </h1>
+        </div>
 
+        <div v-if="roomTimerVisible" class="table-timer-badge" :class="roomTimerBadgeClass" aria-live="polite">
+          <div class="table-timer-main">
+            <i :class="roomTimerIsPaused ? 'ri-pause-circle-line' : 'ri-timer-2-line'" aria-hidden="true"></i>
+            <strong>{{ roomTimerFormatted }}</strong>
+          </div>
+          <span v-if="roomTimerMetaText" class="table-timer-meta">{{ roomTimerMetaText }}</span>
+        </div>
+      </div>
+
+      <div class="table-canvas-overlay table-canvas-overlay--right">
         <div class="table-head-right">
           <div class="play-media-controls" aria-label="Управление устройствами">
             <button
@@ -620,6 +880,14 @@ onBeforeUnmount(() => {
                 <i class="ri-layout-grid-line" aria-hidden="true"></i>
                 <span>Стулья</span>
               </button>
+              <button v-if="isStorytellerUser" class="play-nav-link play-nav-action" type="button" @click="openTimerSetupModal">
+                <i class="ri-timer-line" aria-hidden="true"></i>
+                <span>Таймер</span>
+              </button>
+              <button v-if="isStorytellerUser" class="play-nav-link play-nav-action" type="button" @click="handleOpenScriptSelectModal">
+                <i class="ri-book-open-line" aria-hidden="true"></i>
+                <span>Набор</span>
+              </button>
               <button class="play-nav-link play-nav-action" type="button" @click="openSettingsModal">
                 <i class="ri-settings-3-line" aria-hidden="true"></i>
                 <span>Настройки</span>
@@ -631,12 +899,13 @@ onBeforeUnmount(() => {
             </nav>
           </div>
         </div>
-      </header>
+      </div>
 
       <GameTable
         v-if="!isPresenceLoading"
         :members="roomMembers"
         :seat-ids="tableSeatIds"
+        :seat-token-roles="seatTokenRolesBySeatId"
         :can-take-seat="isSpectatorUser"
         :taking-seat="seatUpdating"
         :can-manage-seats="isStorytellerUser"
@@ -647,6 +916,7 @@ onBeforeUnmount(() => {
         @take-seat="takeSeat"
         @remove-seat="handleRemoveSeatFromTable"
         @occupied-seat-action="handleOccupiedSeatAction"
+        @seat-token-click="handleSeatTokenClick"
       />
       <div v-else class="play-table-loader" role="status" aria-live="polite" aria-busy="true">
         <div class="play-table-loader-card">
@@ -688,6 +958,15 @@ onBeforeUnmount(() => {
       @select-role="selectBluffRole"
       @clear-role="clearBluffRole"
     />
+    <RoleSelectModal
+      v-if="seatTokenRoleModalOpen"
+      :characters="roomScriptRoles"
+      :selected-role-id="selectedSeatTokenRoleId"
+      :modal-title="seatTokenRoleModalTitle"
+      @close="closeSeatTokenRoleModal"
+      @select-role="setSeatTokenRoleForActiveSeat"
+      @clear-role="clearSeatTokenRoleForActiveSeat"
+    />
 
     <SettingsModal v-if="settingsModalOpen" @close="settingsModalOpen = false" />
     <ParticipantsModal v-if="participantsModalOpen" :members="roomMembers" @close="participantsModalOpen = false" />
@@ -698,9 +977,27 @@ onBeforeUnmount(() => {
       @add-seat="handleAddSeat"
       @clear-all="handleClearAllSeats"
     />
+    <ScriptSelectModal
+      v-if="scriptSelectModalOpen && isStorytellerUser"
+      :scripts="availableScripts"
+      :current-script-id="roomScript.id"
+      :loading="scriptsLoading"
+      :submitting="scriptUpdating"
+      @close="closeScriptSelectModal"
+      @select-script="handleSelectRoomScript"
+    />
+    <TimerModal
+      v-if="timerModalOpen && isStorytellerUser"
+      :timer="roomTimerModalState"
+      :submitting="timerUpdating"
+      @close="closeTimerModalDialog"
+      @start="handleStartRoomTimer"
+      @clear="handleClearRoomTimer"
+    />
     <ScriptRolesModal
       v-if="scriptRolesModalOpen"
       :script-name="roomScript.name"
+      :script-color="roomScript.color"
       :roles="roomScriptRoles"
       @close="scriptRolesModalOpen = false"
     />

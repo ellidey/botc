@@ -17,6 +17,8 @@ class Script extends Model
     protected $fillable = [
         'name',
         'image',
+        'description',
+        'color',
         'json',
     ];
 

@@ -29,6 +29,9 @@ export const DEFAULT_HOTKEYS = Object.freeze({
 
 const DEFAULT_SETTINGS = Object.freeze({
   soundVolumePercent: SOUND_VOLUME_DEFAULT_PERCENT,
+  chatNotificationVolumePercent: SOUND_VOLUME_DEFAULT_PERCENT,
+  timerGongVolumePercent: SOUND_VOLUME_DEFAULT_PERCENT,
+  nominationSweepVolumePercent: SOUND_VOLUME_DEFAULT_PERCENT,
   chatTimestamps: true,
   chatSound: true,
   chatCompact: false,
@@ -95,11 +98,24 @@ function normalizeBoolean(value, fallback) {
 
 function normalizeStoredSettings(rawSettings) {
   const source = rawSettings && typeof rawSettings === 'object' ? rawSettings : {}
+  const legacySoundVolumePercent = normalizeSoundVolumePercent(
+    source.soundVolumePercent,
+    DEFAULT_SETTINGS.soundVolumePercent,
+  )
 
   return {
-    soundVolumePercent: normalizeSoundVolumePercent(
-      source.soundVolumePercent,
-      DEFAULT_SETTINGS.soundVolumePercent,
+    soundVolumePercent: legacySoundVolumePercent,
+    chatNotificationVolumePercent: normalizeSoundVolumePercent(
+      source.chatNotificationVolumePercent,
+      legacySoundVolumePercent,
+    ),
+    timerGongVolumePercent: normalizeSoundVolumePercent(
+      source.timerGongVolumePercent,
+      legacySoundVolumePercent,
+    ),
+    nominationSweepVolumePercent: normalizeSoundVolumePercent(
+      source.nominationSweepVolumePercent,
+      legacySoundVolumePercent,
     ),
     chatTimestamps: normalizeBoolean(source.chatTimestamps, DEFAULT_SETTINGS.chatTimestamps),
     chatSound: normalizeBoolean(source.chatSound, DEFAULT_SETTINGS.chatSound),
@@ -114,6 +130,9 @@ export const useSettingsStore = defineStore('settings', () => {
   const initialized = ref(false)
   const isHydrating = ref(false)
   const soundVolumePercent = ref(DEFAULT_SETTINGS.soundVolumePercent)
+  const chatNotificationVolumePercent = ref(DEFAULT_SETTINGS.chatNotificationVolumePercent)
+  const timerGongVolumePercent = ref(DEFAULT_SETTINGS.timerGongVolumePercent)
+  const nominationSweepVolumePercent = ref(DEFAULT_SETTINGS.nominationSweepVolumePercent)
   const chatTimestamps = ref(DEFAULT_SETTINGS.chatTimestamps)
   const chatSound = ref(DEFAULT_SETTINGS.chatSound)
   const chatCompact = ref(DEFAULT_SETTINGS.chatCompact)
@@ -132,6 +151,18 @@ export const useSettingsStore = defineStore('settings', () => {
     isHydrating.value = true
 
     soundVolumePercent.value = normalizeSoundVolumePercent(nextState.soundVolumePercent)
+    chatNotificationVolumePercent.value = normalizeSoundVolumePercent(
+      nextState.chatNotificationVolumePercent,
+      DEFAULT_SETTINGS.chatNotificationVolumePercent,
+    )
+    timerGongVolumePercent.value = normalizeSoundVolumePercent(
+      nextState.timerGongVolumePercent,
+      DEFAULT_SETTINGS.timerGongVolumePercent,
+    )
+    nominationSweepVolumePercent.value = normalizeSoundVolumePercent(
+      nextState.nominationSweepVolumePercent,
+      DEFAULT_SETTINGS.nominationSweepVolumePercent,
+    )
     chatTimestamps.value = normalizeBoolean(nextState.chatTimestamps, DEFAULT_SETTINGS.chatTimestamps)
     chatSound.value = normalizeBoolean(nextState.chatSound, DEFAULT_SETTINGS.chatSound)
     chatCompact.value = normalizeBoolean(nextState.chatCompact, DEFAULT_SETTINGS.chatCompact)
@@ -157,6 +188,9 @@ export const useSettingsStore = defineStore('settings', () => {
 
     const payload = {
       soundVolumePercent: normalizeSoundVolumePercent(soundVolumePercent.value),
+      chatNotificationVolumePercent: normalizeSoundVolumePercent(chatNotificationVolumePercent.value),
+      timerGongVolumePercent: normalizeSoundVolumePercent(timerGongVolumePercent.value),
+      nominationSweepVolumePercent: normalizeSoundVolumePercent(nominationSweepVolumePercent.value),
       chatTimestamps: Boolean(chatTimestamps.value),
       chatSound: Boolean(chatSound.value),
       chatCompact: Boolean(chatCompact.value),
@@ -177,6 +211,18 @@ export const useSettingsStore = defineStore('settings', () => {
 
   function setSoundVolumePercent(value) {
     soundVolumePercent.value = normalizeSoundVolumePercent(value)
+  }
+
+  function setChatNotificationVolumePercent(value) {
+    chatNotificationVolumePercent.value = normalizeSoundVolumePercent(value)
+  }
+
+  function setTimerGongVolumePercent(value) {
+    timerGongVolumePercent.value = normalizeSoundVolumePercent(value)
+  }
+
+  function setNominationSweepVolumePercent(value) {
+    nominationSweepVolumePercent.value = normalizeSoundVolumePercent(value)
   }
 
   function setHotkey(actionId, code) {
@@ -204,7 +250,16 @@ export const useSettingsStore = defineStore('settings', () => {
   )
 
   watch(
-    [soundVolumePercent, chatTimestamps, chatSound, chatCompact, hotkeys],
+    [
+      soundVolumePercent,
+      chatNotificationVolumePercent,
+      timerGongVolumePercent,
+      nominationSweepVolumePercent,
+      chatTimestamps,
+      chatSound,
+      chatCompact,
+      hotkeys,
+    ],
     () => {
       if (!initialized.value) return
       persistCurrentScopeSettings()
@@ -216,12 +271,18 @@ export const useSettingsStore = defineStore('settings', () => {
     initialized,
     soundVolumePercent,
     soundVolumeGain,
+    chatNotificationVolumePercent,
+    timerGongVolumePercent,
+    nominationSweepVolumePercent,
     chatTimestamps,
     chatSound,
     chatCompact,
     hotkeys,
     initialize,
     setSoundVolumePercent,
+    setChatNotificationVolumePercent,
+    setTimerGongVolumePercent,
+    setNominationSweepVolumePercent,
     setHotkey,
     resetHotkeys,
   }

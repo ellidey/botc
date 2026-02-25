@@ -1,6 +1,7 @@
 ﻿<script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { storeToRefs } from 'pinia'
+import { soundVolumePercentToGain } from '@/lib/sound'
 import { useThemeStore } from '@/stores/theme'
 import { HOTKEY_ACTION_IDS, useSettingsStore } from '@/stores/settings'
 
@@ -8,7 +9,15 @@ const emit = defineEmits(['close'])
 const themeStore = useThemeStore()
 const settingsStore = useSettingsStore()
 const { themes, activeThemeId } = storeToRefs(themeStore)
-const { soundVolumePercent, soundVolumeGain, chatTimestamps, chatSound, chatCompact, hotkeys } = storeToRefs(settingsStore)
+const {
+  chatNotificationVolumePercent,
+  timerGongVolumePercent,
+  nominationSweepVolumePercent,
+  chatTimestamps,
+  chatSound,
+  chatCompact,
+  hotkeys,
+} = storeToRefs(settingsStore)
 
 const activeTab = ref('general')
 const capturingHotkeyActionId = ref('')
@@ -52,14 +61,24 @@ const hotkeyActions = [
   },
 ]
 
-const soundVolumePercentModel = computed({
-  get: () => Number(soundVolumePercent.value ?? 50),
-  set: (value) => settingsStore.setSoundVolumePercent(value),
+const chatNotificationVolumePercentModel = computed({
+  get: () => Number(chatNotificationVolumePercent.value ?? 50),
+  set: (value) => settingsStore.setChatNotificationVolumePercent(value),
 })
 
-const soundVolumeHint = computed(() => {
-  const percent = Number(soundVolumePercentModel.value ?? 50)
-  const gain = Number(soundVolumeGain.value ?? 1)
+const timerGongVolumePercentModel = computed({
+  get: () => Number(timerGongVolumePercent.value ?? 50),
+  set: (value) => settingsStore.setTimerGongVolumePercent(value),
+})
+
+const nominationSweepVolumePercentModel = computed({
+  get: () => Number(nominationSweepVolumePercent.value ?? 50),
+  set: (value) => settingsStore.setNominationSweepVolumePercent(value),
+})
+
+function volumeHintByPercent(value) {
+  const percent = Number(value ?? 50)
+  const gain = Number(soundVolumePercentToGain(percent) ?? 1)
 
   if (percent > 50) {
     return `Усиление текущего звука: x${gain.toFixed(2)}`
@@ -70,7 +89,11 @@ const soundVolumeHint = computed(() => {
   }
 
   return `${Math.round(gain * 100)}% от базовой громкости`
-})
+}
+
+const chatNotificationVolumeHint = computed(() => volumeHintByPercent(chatNotificationVolumePercentModel.value))
+const timerGongVolumeHint = computed(() => volumeHintByPercent(timerGongVolumePercentModel.value))
+const nominationSweepVolumeHint = computed(() => volumeHintByPercent(nominationSweepVolumePercentModel.value))
 
 const hasCustomHotkeys = computed(() => {
   const currentHotkeys = hotkeys.value ?? {}
@@ -290,13 +313,14 @@ onBeforeUnmount(() => {
           <div class="settings-sound-block">
             <div class="settings-sound-head">
               <p class="settings-theme-title">Громкость звуков</p>
-              <strong class="settings-sound-percent">{{ soundVolumePercentModel }}%</strong>
+              <strong class="settings-sound-percent">Отдельно по типам</strong>
             </div>
 
             <label class="settings-range-field">
+              <span class="settings-range-label">Уведомление чата</span>
               <div class="settings-range-controls">
                 <input
-                  v-model.number="soundVolumePercentModel"
+                  v-model.number="chatNotificationVolumePercentModel"
                   class="settings-range-input"
                   type="range"
                   min="0"
@@ -304,7 +328,7 @@ onBeforeUnmount(() => {
                   step="1"
                 />
                 <input
-                  v-model.number="soundVolumePercentModel"
+                  v-model.number="chatNotificationVolumePercentModel"
                   class="settings-range-number"
                   type="number"
                   min="0"
@@ -312,7 +336,53 @@ onBeforeUnmount(() => {
                   step="1"
                 />
               </div>
-              <small class="settings-range-hint">{{ soundVolumeHint }}</small>
+              <small class="settings-range-hint">{{ chatNotificationVolumeHint }}</small>
+            </label>
+
+            <label class="settings-range-field">
+              <span class="settings-range-label">Таймер (гонг)</span>
+              <div class="settings-range-controls">
+                <input
+                  v-model.number="timerGongVolumePercentModel"
+                  class="settings-range-input"
+                  type="range"
+                  min="0"
+                  max="100"
+                  step="1"
+                />
+                <input
+                  v-model.number="timerGongVolumePercentModel"
+                  class="settings-range-number"
+                  type="number"
+                  min="0"
+                  max="100"
+                  step="1"
+                />
+              </div>
+              <small class="settings-range-hint">{{ timerGongVolumeHint }}</small>
+            </label>
+
+            <label class="settings-range-field">
+              <span class="settings-range-label">Номинация (звук стрелки)</span>
+              <div class="settings-range-controls">
+                <input
+                  v-model.number="nominationSweepVolumePercentModel"
+                  class="settings-range-input"
+                  type="range"
+                  min="0"
+                  max="100"
+                  step="1"
+                />
+                <input
+                  v-model.number="nominationSweepVolumePercentModel"
+                  class="settings-range-number"
+                  type="number"
+                  min="0"
+                  max="100"
+                  step="1"
+                />
+              </div>
+              <small class="settings-range-hint">{{ nominationSweepVolumeHint }}</small>
             </label>
           </div>
         </section>

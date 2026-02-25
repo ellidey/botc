@@ -104,7 +104,11 @@ export function usePlayChat({
       return 0
     }
 
-    return Number(settingsStore.soundVolumePercent ?? 50)
+    return Number(
+      settingsStore.chatNotificationVolumePercent
+      ?? settingsStore.soundVolumePercent
+      ?? 50,
+    )
   })
 
   function withChatTabUnread(tab) {

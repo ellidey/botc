@@ -33,10 +33,10 @@
   position: absolute;
   left: 50%;
   top: 50%;
+  perspective: 1000px;
   transform: translate(calc(var(--seat-x) * var(--seat-orbit) - 50%), calc(var(--seat-y) * var(--seat-orbit) - 50%));
   z-index: 10;
   border-radius: 100%;
-  background-color: rgba(var(--color-surface-3-rgb), 0.9);
   padding: 0;
 
   &.is-dimmed-by-nomination {
@@ -142,6 +142,12 @@
       0 0 0 1px rgba(255, 214, 120, 0.3),
       0 0 26px rgba(255, 214, 120, 0.24);
   }
+
+  &.is-nomination-marked .table-player-avatar {
+    box-shadow:
+      0 0 0 1px rgba(122, 235, 178, 0.34),
+      0 0 22px rgba(122, 235, 178, 0.18);
+  }
 }
 
 .table-player-avatar {
@@ -206,6 +212,14 @@
   z-index: 2;
   pointer-events: auto;
   cursor: pointer;
+
+  &.is-nomination-token-hidden {
+    filter: grayscale(0.9) saturate(0.35) brightness(0.45);
+  }
+
+  &.is-nomination-token-marked {
+    filter: drop-shadow(0 0 10px rgba(122, 235, 178, 0.22));
+  }
 }
 
 .table-nomination-target-button {
@@ -271,6 +285,87 @@
   opacity: 1;
 }
 
+.table-nomination-controls {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  z-index: 24;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, max-content));
+  gap: 8px;
+}
+
+.table-nomination-control-button {
+  border: 1px solid rgba(var(--color-border-rgb), 0.72);
+  background: rgba(var(--color-surface-3-rgb), 0.92);
+  color: rgba(var(--color-text-rgb), 0.98);
+  border-radius: 8px;
+  padding: 8px 12px;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow:
+    0 8px 16px rgba(0, 0, 0, 0.18),
+    0 0 0 1px rgba(var(--color-accent-rgb), 0.05);
+  backdrop-filter: blur(8px);
+  transition: transform 0.16s ease, border-color 0.16s ease, background-color 0.16s ease, opacity 0.16s ease;
+
+  &:hover:not(:disabled) {
+    transform: translateY(-1px);
+    border-color: rgba(var(--color-accent-rgb), 0.45);
+    background: rgba(var(--color-surface-2-rgb), 0.95);
+  }
+
+  &:disabled {
+    opacity: 0.55;
+    cursor: wait;
+  }
+
+  &.is-danger {
+    border-color: rgba(220, 110, 110, 0.35);
+    background: rgba(220, 110, 110, 0.08);
+  }
+
+  &.is-danger:hover:not(:disabled) {
+    border-color: rgba(220, 110, 110, 0.52);
+    background: rgba(220, 110, 110, 0.14);
+  }
+}
+
+.table-nomination-countdown {
+  position: absolute;
+  inset: 0;
+  z-index: 26;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.table-nomination-countdown-value {
+  min-width: 1.3em;
+  text-align: center;
+  font-size: clamp(58px, 10vmin, 108px);
+  font-weight: 700;
+  line-height: 1;
+  color: rgba(255, 231, 171, 0.98);
+  text-shadow:
+    0 2px 8px rgba(0, 0, 0, 0.62),
+    0 0 18px rgba(255, 214, 120, 0.2);
+  animation: table-nomination-countdown-pop 0.34s ease;
+}
+
+.table-nomination-countdown-enter-active,
+.table-nomination-countdown-leave-active {
+  transition: opacity 0.18s ease;
+}
+
+.table-nomination-countdown-enter-from,
+.table-nomination-countdown-leave-to {
+  opacity: 0;
+}
+
 .table-nomination-mechanism {
   position: absolute;
   left: 50%;
@@ -295,6 +390,10 @@
   opacity: 1;
   filter: drop-shadow(0 3px 10px rgba(0, 0, 0, 0.35));
   will-change: transform, opacity;
+
+  &.is-sweeping {
+    transition: transform 500ms cubic-bezier(0.18, 0.9, 0.24, 1), opacity 0.18s ease;
+  }
 
   &--main {
     opacity: 1;
@@ -348,6 +447,23 @@
   to {
     opacity: 0.96;
     transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+@keyframes table-nomination-countdown-pop {
+  0% {
+    transform: scale(0.78);
+    opacity: 0;
+  }
+
+  65% {
+    transform: scale(1.04);
+    opacity: 1;
+  }
+
+  100% {
+    transform: scale(1);
+    opacity: 1;
   }
 }
 

@@ -240,7 +240,9 @@ export function usePlayRoom({
     const seconds = totalSeconds % 60
     return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`
   })
-  const roomSoundVolumePercent = computed(() => Number(settingsStore.soundVolumePercent ?? 50))
+  const roomSoundVolumePercent = computed(() =>
+    Number(settingsStore.timerGongVolumePercent ?? settingsStore.soundVolumePercent ?? 50),
+  )
 
   function stopRoomTimerTicker() {
     if (typeof window === 'undefined' || roomTimerTickHandle === null) {

@@ -1,5 +1,5 @@
 ﻿<script setup>
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, useAttrs } from 'vue'
 import tokenImage from '@/assets/image/token.png'
 
 const props = defineProps({
@@ -30,6 +30,7 @@ const props = defineProps({
 })
 
 const emit = defineEmits(['click'])
+const attrs = useAttrs()
 const arcPathId = `token-arc-${Math.random().toString(36).slice(2, 10)}`
 const tooltipId = `token-tooltip-${Math.random().toString(36).slice(2, 10)}`
 const tokenElement = ref(null)
@@ -102,6 +103,7 @@ onBeforeUnmount(() => {
 <template>
   <button
     ref="tokenElement"
+    v-bind="attrs"
     class="token"
     :class="{ 'is-selected': selected, [team]: true }"
     type="button"

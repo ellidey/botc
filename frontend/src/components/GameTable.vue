@@ -3,9 +3,9 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import Token from '@/components/Token.vue'
 import clockSoundUrl from '@/assets/sound/clock.wav'
 import defaultAvatarImage from '@/assets/image/avatar.png'
-import nominationMechanismImage from '@/assets/image/nomination_mechanism.gif'
-import nominationArrowMainImage from '@/assets/image/arrow_main.png'
-import nominationArrowSecondaryImage from '@/assets/image/arrow_secondary.png'
+import nominationArrowMainImage from '@/assets/image/arrow-main.png'
+import nominationArrowNominateImage from '@/assets/image/arrow-nomination.png'
+import nominationArrowSecondaryImage from '@/assets/image/arrow-secondary.png'
 import { playAudioElementWithVolume } from '@/lib/sound'
 import { useSettingsStore } from '@/stores/settings'
 
@@ -962,8 +962,9 @@ function nominationArrowStyle(kind) {
   }
 
   const isMainArrow = kind === 'main'
+  const isNomination = kind === 'nomination'
   const targetSeatId = Number(
-    isMainArrow ? nominationMainArrowSeatId.value : activeNomination.value?.nominatorSeatId,
+      (isNomination || isMainArrow) ? (isNomination ? nominationMainArrowSeatId.value : activeNomination.value?.nomineeSeatId) : activeNomination.value?.nominatorSeatId,
   )
   const seat = tableSeatById.value.get(targetSeatId)
   if (!seat) {
@@ -971,7 +972,7 @@ function nominationArrowStyle(kind) {
   }
 
   let rotationDegrees = seatArrowRotationDegrees(seat)
-  if (isMainArrow && nominationSweepRunning.value) {
+  if (isNomination && nominationSweepRunning.value) {
     if (Number.isFinite(nominationSweepRotationDegrees.value)) {
       rotationDegrees = nominationSweepRotationDegrees.value
     } else {
@@ -985,7 +986,7 @@ function nominationArrowStyle(kind) {
   return {
     '--nomination-seat-x': seat.x.toFixed(6),
     '--nomination-seat-y': seat.y.toFixed(6),
-    '--nomination-arrow-length': isMainArrow ? 'calc(65vh * 0.5)' : 'calc(65vh * 0.5)',
+    '--nomination-arrow-length': isMainArrow ? 'calc(65vh * 0.13)' : isNomination ? 'calc(65vh * 0.12)' : 'calc(65vh * 0.08)',
     '--nomination-arrow-rotation': `${rotationDegrees}deg`,
   }
 }
@@ -1302,13 +1303,22 @@ function tableSeatStyle(seat) {
 
     <transition name="table-nomination">
       <div v-if="nominationActive" class="table-nomination-overlay" aria-hidden="true">
-        <img class="table-nomination-mechanism" :src="nominationMechanismImage" alt="" />
+        <div class="table-nomination-clock table-nomination-clock-1">
+        </div>
+        <div class="table-nomination-clock table-nomination-clock-2">
+        </div>
         <img
           class="table-nomination-arrow table-nomination-arrow--main"
-          :class="{ 'is-sweeping': nominationSweepRunning }"
           :src="nominationArrowMainImage"
           alt=""
           :style="nominationArrowStyle('main')"
+        />
+        <img
+            class="table-nomination-arrow table-nomination-arrow--nominate"
+            :class="{ 'is-sweeping': nominationSweepRunning }"
+            :src="nominationArrowNominateImage"
+            alt=""
+            :style="nominationArrowStyle('nomination')"
         />
         <img
           class="table-nomination-arrow table-nomination-arrow--secondary"

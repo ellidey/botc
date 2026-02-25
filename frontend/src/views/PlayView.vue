@@ -20,6 +20,7 @@ import VoiceSpoiler from '@/components/VoiceSpoiler.vue'
 import ChatSpoiler from '@/components/ChatSpoiler.vue'
 import BluffsSpoiler from '@/components/BluffsSpoiler.vue'
 import GameTable from '@/components/GameTable.vue'
+import HandRaiseIcon from '@/components/HandRaiseIcon.vue'
 import ParticipantsModal from '@/components/ParticipantsModal.vue'
 import ChairsModal from '@/components/ChairsModal.vue'
 import ScriptSelectModal from '@/components/ScriptSelectModal.vue'
@@ -78,6 +79,7 @@ const {
   roomSeatIds,
   seatUpdating,
   seatReleaseUpdating,
+  handUpdating,
   chairsUpdating,
   scriptsLoading,
   scriptUpdating,
@@ -105,6 +107,7 @@ const {
   updateRoomScriptOnServer,
   updateRoomTimerOnServer,
   clearRoomTimerOnServer,
+  updateHandRaisedOnServer,
   updateRoomSeatIdsOnServer,
   takeSeat,
   leaveSeatOnServer,
@@ -230,6 +233,43 @@ const voiceRoomUsersById = computed(() =>
   Object.fromEntries(rooms.value.map((room) => [room.id, roomUsers(room.id)])),
 )
 const hasUserTableSeat = computed(() => String(authStore.user?.table_seat ?? '').trim().length > 0)
+const currentUserNumericId = computed(() => {
+  const value = Number(authStore.user?.id ?? 0)
+  return Number.isInteger(value) && value > 0 ? value : 0
+})
+const isCurrentUserHandRaised = computed(() => {
+  const userId = currentUserNumericId.value
+  if (userId < 1) {
+    return false
+  }
+
+  const currentMember = roomMembers.value.find((member) => Number(member?.id ?? 0) === userId)
+  if (currentMember) {
+    return Boolean(currentMember.hand_raised ?? currentMember.handRaised ?? currentMember.isHandRaised)
+  }
+
+  return Boolean(authStore.user?.hand_raised)
+})
+const raisedHandUserIds = computed(() => {
+  const userIds = new Set()
+
+  roomMembers.value.forEach((member) => {
+    const userId = Number(member?.id ?? 0)
+    if (!Number.isInteger(userId) || userId < 1) {
+      return
+    }
+
+    if (member?.handRaised || member?.hand_raised || member?.isHandRaised) {
+      userIds.add(userId)
+    }
+  })
+
+  return [...userIds]
+})
+const showStorytellerRaisedHand = computed(() => {
+  const storyteller = roomMembers.value.find((member) => String(member?.table_seat ?? '') === 'storyteller')
+  return Boolean(storyteller?.hand_raised ?? storyteller?.handRaised ?? storyteller?.isHandRaised)
+})
 const occupiedTableSeatIds = computed(() => {
   const seatIds = new Set()
 
@@ -366,6 +406,7 @@ watch(
   { immediate: true },
 )
 const leaveActionIsSeat = computed(() => hasUserTableSeat.value)
+const handActionLabel = computed(() => (isCurrentUserHandRaised.value ? 'Опустить руку' : 'Поднять руку'))
 const leaveActionLabel = computed(() => {
   if (!leaveActionIsSeat.value) {
     return 'Покинуть игру'
@@ -436,6 +477,24 @@ const roomTimerModalState = computed(() => ({
 function leaveGame() {
   playNavOpen.value = false
   leaveConfirmOpen.value = true
+}
+
+async function toggleRaisedHand() {
+  if (!hasUserTableSeat.value) {
+    return
+  }
+
+  const userId = currentUserNumericId.value
+  if (!Number.isInteger(userId) || userId < 1) {
+    return
+  }
+
+  if (handUpdating.value) {
+    return
+  }
+
+  playNavOpen.value = false
+  await updateHandRaisedOnServer(!isCurrentUserHandRaised.value)
 }
 
 function closeLeaveConfirmModal() {
@@ -719,6 +778,11 @@ function handlePlayHotkeys(event) {
     return
   }
 
+  if (actionId === HOTKEY_ACTION_IDS.raiseHand) {
+    toggleRaisedHand()
+    return
+  }
+
   if (!isStorytellerUser.value) {
     return
   }
@@ -762,6 +826,11 @@ onBeforeUnmount(() => {
           :alt="`Аватар ведущего ${storytellerName}`"
           @error="handleStorytellerAvatarError"
         />
+        <transition name="storyteller-raised-hand">
+          <div v-if="showStorytellerRaisedHand" class="storyteller-raised-hand" aria-hidden="true">
+            <HandRaiseIcon class="storyteller-raised-hand-icon" />
+          </div>
+        </transition>
         <span>{{ storytellerName }}</span>
       </div>
 
@@ -888,6 +957,16 @@ onBeforeUnmount(() => {
                 <i class="ri-book-open-line" aria-hidden="true"></i>
                 <span>Набор</span>
               </button>
+              <button
+                v-if="hasUserTableSeat"
+                class="play-nav-link play-nav-action"
+                type="button"
+                :disabled="handUpdating"
+                @click="toggleRaisedHand"
+              >
+                <HandRaiseIcon class="play-nav-hand-icon" aria-hidden="true" />
+                <span>{{ handActionLabel }}</span>
+              </button>
               <button class="play-nav-link play-nav-action" type="button" @click="openSettingsModal">
                 <i class="ri-settings-3-line" aria-hidden="true"></i>
                 <span>Настройки</span>
@@ -913,6 +992,7 @@ onBeforeUnmount(() => {
         :current-user-id="authStore.user?.id ?? 0"
         :current-user-table-seat="authStore.user?.table_seat ?? ''"
         :neighbor-seat-ids="neighborTableSeatIds"
+        :raised-hand-user-ids="raisedHandUserIds"
         @take-seat="takeSeat"
         @remove-seat="handleRemoveSeatFromTable"
         @occupied-seat-action="handleOccupiedSeatAction"

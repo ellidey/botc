@@ -13,6 +13,7 @@ export const HOTKEY_ACTION_IDS = Object.freeze({
   participants: 'participants',
   settings: 'settings',
   roles: 'roles',
+  raiseHand: 'raiseHand',
   chairs: 'chairs',
   timer: 'timer',
   script: 'script',
@@ -22,6 +23,7 @@ export const DEFAULT_HOTKEYS = Object.freeze({
   [HOTKEY_ACTION_IDS.participants]: 'KeyU',
   [HOTKEY_ACTION_IDS.settings]: 'KeyQ',
   [HOTKEY_ACTION_IDS.roles]: 'KeyC',
+  [HOTKEY_ACTION_IDS.raiseHand]: 'Space',
   [HOTKEY_ACTION_IDS.chairs]: 'Digit1',
   [HOTKEY_ACTION_IDS.timer]: 'KeyZ',
   [HOTKEY_ACTION_IDS.script]: 'Digit0',
@@ -42,7 +44,7 @@ function normalizeHotkeyCode(value, fallback = '') {
   const raw = String(value ?? '').trim()
   if (!raw) return fallback
 
-  if (/^(Key[A-Z]|Digit[0-9]|Minus|Equal|BracketLeft|BracketRight|Backslash|Semicolon|Quote|Comma|Period|Slash|Backquote)$/.test(raw)) {
+  if (/^(Key[A-Z]|Digit[0-9]|Space|Minus|Equal|BracketLeft|BracketRight|Backslash|Semicolon|Quote|Comma|Period|Slash|Backquote)$/.test(raw)) {
     return raw
   }
 
@@ -64,6 +66,10 @@ function normalizeHotkeys(rawHotkeys) {
     [HOTKEY_ACTION_IDS.roles]: normalizeHotkeyCode(
       source[HOTKEY_ACTION_IDS.roles],
       DEFAULT_HOTKEYS[HOTKEY_ACTION_IDS.roles],
+    ),
+    [HOTKEY_ACTION_IDS.raiseHand]: normalizeHotkeyCode(
+      source[HOTKEY_ACTION_IDS.raiseHand],
+      DEFAULT_HOTKEYS[HOTKEY_ACTION_IDS.raiseHand],
     ),
     [HOTKEY_ACTION_IDS.chairs]: normalizeHotkeyCode(
       source[HOTKEY_ACTION_IDS.chairs],

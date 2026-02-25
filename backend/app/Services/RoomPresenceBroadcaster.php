@@ -8,6 +8,7 @@ use App\Events\RoomPresence\RoomMessageSynced;
 use App\Events\RoomPresence\RoomPrivateMessageSent;
 use App\Events\RoomPresence\RoomPrivateMessageSynced;
 use App\Events\RoomPresence\RoomPresenceSynced;
+use App\Events\RoomPresence\RoomHandRaisedUpdated;
 use App\Events\RoomPresence\RoomScriptUpdated;
 use App\Events\RoomPresence\RoomSeatJoined;
 use App\Events\RoomPresence\RoomSeatLeft;
@@ -158,6 +159,27 @@ class RoomPresenceBroadcaster
             roomId: $freshRoom->id,
             identifier: (string) $freshRoom->identifier,
             timer: $timer,
+        ));
+    }
+
+    /**
+     * Broadcast user hand raised state change inside room.
+     */
+    public function broadcastHandRaisedUpdated(Room $room, User $user, bool $handRaised): void
+    {
+        $freshRoom = Room::query()
+            ->select(['id', 'identifier'])
+            ->find($room->id);
+
+        if ($freshRoom === null || $user->id === null) {
+            return;
+        }
+
+        event(new RoomHandRaisedUpdated(
+            roomId: $freshRoom->id,
+            identifier: (string) $freshRoom->identifier,
+            userId: (int) $user->id,
+            handRaised: $handRaised,
         ));
     }
 
@@ -315,6 +337,7 @@ class RoomPresenceBroadcaster
             'name' => $user->name,
             'avatar' => $user->avatar,
             'table_seat' => $user->table_seat,
+            'hand_raised' => (bool) ($user->hand_raised ?? false),
         ];
     }
 

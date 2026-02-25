@@ -665,6 +665,13 @@
   }
 }
 
+.play-nav-hand-icon {
+  width: 16px;
+  height: 16px;
+  display: block;
+  color: currentColor;
+}
+
 .play-nav-action {
   width: 100%;
   appearance: none;
@@ -694,7 +701,7 @@
   border-radius: 8px;
   background: transparent;
   box-shadow: none;
-  overflow: hidden;
+  overflow: visible;
   z-index: 90;
   color: var(--color-text);
 
@@ -722,9 +729,43 @@
   }
 }
 
+.storyteller-raised-hand {
+  position: absolute;
+  right: clamp(-24px, -1.9vw, -12px);
+  bottom: clamp(-12px, -0.9vw, -5px);
+  z-index: 3;
+  width: clamp(36px, 4.2vw, 60px);
+  height: clamp(42px, 4.9vw, 72px);
+  pointer-events: none;
+  color: rgba(var(--color-accent-rgb), 0.96);
+  filter:
+    drop-shadow(0 2px 8px rgba(0, 0, 0, 0.34))
+    drop-shadow(0 0 10px rgba(var(--color-accent-rgb), 0.2));
+  transform: translate(0, 0) rotate(14deg);
+  transform-origin: 54% 88%;
+}
+
+.storyteller-raised-hand-icon {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.storyteller-raised-hand-enter-active,
+.storyteller-raised-hand-leave-active {
+  transition: transform 0.26s cubic-bezier(0.22, 0.88, 0.26, 1), opacity 0.2s ease;
+}
+
+.storyteller-raised-hand-enter-from,
+.storyteller-raised-hand-leave-to {
+  opacity: 0;
+  transform: translate(14px, 12px) rotate(4deg) scale(0.74);
+}
+
 .storyteller-avatar {
   width: 100%;
   height: 100%;
+  aspect-ratio: 1 / 1;
   min-height: 0;
   border: 0;
   border-radius: 8px;

@@ -195,6 +195,7 @@ export function usePlayRoom({
   const roomPresenceRoomId = ref(null)
   const seatUpdating = ref(false)
   const seatReleaseUpdating = ref(false)
+  const handUpdating = ref(false)
   const chairsUpdating = ref(false)
   const scriptsLoading = ref(false)
   const scriptUpdating = ref(false)
@@ -442,6 +443,7 @@ export function usePlayRoom({
         typeof member.table_seat === 'string' && member.table_seat.trim().length > 0
           ? member.table_seat.trim()
           : null,
+      hand_raised: Boolean(member.hand_raised ?? member.handRaised ?? member.isHandRaised),
       isOnline: isMemberOnline(memberId),
     }
   }
@@ -596,6 +598,34 @@ export function usePlayRoom({
     return updated
   }
 
+  function updateRoomMemberHandRaised(memberId, nextHandRaised) {
+    const normalizedMemberId = Number(memberId)
+    if (!Number.isFinite(normalizedMemberId) || normalizedMemberId <= 0) {
+      return false
+    }
+
+    const normalizedHandRaised = Boolean(nextHandRaised)
+    let updated = false
+
+    roomMembers.value = roomMembers.value.map((member) => {
+      if (member.id !== normalizedMemberId) {
+        return member
+      }
+
+      updated = true
+      return {
+        ...member,
+        hand_raised: normalizedHandRaised,
+      }
+    })
+
+    if (updated) {
+      syncStorytellerFromRoomMembers()
+    }
+
+    return updated
+  }
+
   function extractSeatNumber(tableSeat) {
     const value = String(tableSeat ?? '').trim().toLowerCase()
     if (!value) return null
@@ -669,6 +699,19 @@ export function usePlayRoom({
       return
     }
 
+    if (eventName === '.room.hand.updated') {
+      const playerId = Number(event?.user_id)
+      const handRaised = Boolean(event?.hand_raised)
+      updateRoomMemberHandRaised(playerId, handRaised)
+
+      if (Number(authStore.user?.id) === playerId) {
+        authStore.patchUser({
+          hand_raised: handRaised,
+        })
+      }
+      return
+    }
+
     if (eventName === '.room.table.joined') {
       upsertRoomMember(event?.player)
       return
@@ -687,6 +730,7 @@ export function usePlayRoom({
       if (Number(authStore.user?.id) === playerId) {
         authStore.patchUser({
           table_seat: seat,
+          hand_raised: Boolean(authStore.user?.hand_raised),
         })
       }
 
@@ -696,6 +740,7 @@ export function usePlayRoom({
           name: authStore.user?.name,
           avatar: authStore.user?.avatar,
           table_seat: seat,
+          hand_raised: authStore.user?.hand_raised,
         })
       }
 
@@ -705,10 +750,12 @@ export function usePlayRoom({
     if (eventName === '.room.seat.left') {
       const playerId = Number(event?.player_id)
       updateRoomMemberSeat(playerId, null)
+      updateRoomMemberHandRaised(playerId, false)
 
       if (Number(authStore.user?.id) === playerId) {
         authStore.patchUser({
           table_seat: null,
+          hand_raised: false,
         })
       }
       return
@@ -956,6 +1003,7 @@ export function usePlayRoom({
           name: nextUser.name,
           avatar: nextUser.avatar,
           table_seat: nextUser.table_seat,
+          hand_raised: nextUser.hand_raised,
         })
       }
     } catch {
@@ -1130,6 +1178,53 @@ export function usePlayRoom({
     }
   }
 
+  async function updateHandRaisedOnServer(nextHandRaised) {
+    if (handUpdating.value || !authStore.isAuthenticated) {
+      return false
+    }
+
+    const identifier = roomIdentifier.value
+    if (!identifier) {
+      return false
+    }
+
+    const currentSeat = String(authStore.user?.table_seat ?? '').trim()
+    if (!currentSeat) {
+      return false
+    }
+
+    handUpdating.value = true
+
+    try {
+      const { data } = await apiClient.patch(`/rooms/${encodeURIComponent(identifier)}/hand`, {
+        hand_raised: Boolean(nextHandRaised),
+      })
+
+      const nextUser = data?.data ?? null
+      if (nextUser?.id) {
+        authStore.setUser(nextUser)
+        upsertRoomMember({
+          id: nextUser.id,
+          name: nextUser.name,
+          avatar: nextUser.avatar,
+          table_seat: nextUser.table_seat,
+          hand_raised: nextUser.hand_raised,
+        })
+      } else {
+        const handRaised = Boolean(nextHandRaised)
+        authStore.patchUser({ hand_raised: handRaised })
+        updateRoomMemberHandRaised(authStore.user?.id, handRaised)
+      }
+
+      return true
+    } catch {
+      await loadRoomPresence({ silent: true })
+      return false
+    } finally {
+      handUpdating.value = false
+    }
+  }
+
   async function leaveSeatOnServer() {
     if (leavingSeat.value || seatUpdating.value || !authStore.isAuthenticated) {
       return false
@@ -1158,10 +1253,12 @@ export function usePlayRoom({
           name: nextUser.name,
           avatar: nextUser.avatar,
           table_seat: nextUser.table_seat,
+          hand_raised: nextUser.hand_raised,
         })
       } else {
         authStore.patchUser({
           table_seat: null,
+          hand_raised: false,
         })
       }
 
@@ -1229,12 +1326,14 @@ export function usePlayRoom({
         authStore.patchUser({
           room_id: null,
           table_seat: null,
+          hand_raised: false,
         })
       }
     } catch {
       authStore.patchUser({
         room_id: null,
         table_seat: null,
+        hand_raised: false,
       })
     } finally {
       leavingRoom.value = false
@@ -1250,6 +1349,7 @@ export function usePlayRoom({
     roomSeatIds,
     seatUpdating,
     seatReleaseUpdating,
+    handUpdating,
     chairsUpdating,
     scriptsLoading,
     scriptUpdating,
@@ -1277,6 +1377,7 @@ export function usePlayRoom({
     updateRoomScriptOnServer,
     updateRoomTimerOnServer,
     clearRoomTimerOnServer,
+    updateHandRaisedOnServer,
     updateRoomSeatIdsOnServer,
     takeSeat,
     leaveSeatOnServer,

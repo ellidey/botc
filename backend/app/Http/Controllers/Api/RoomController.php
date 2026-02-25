@@ -9,6 +9,7 @@ use App\Http\Requests\Room\StoreRoomSeatReleaseRequest;
 use App\Http\Requests\Room\StoreRoomStorytellerMessageRequest;
 use App\Http\Requests\Room\StoreRoomRequest;
 use App\Http\Requests\Room\UpdateRoomCloseRequest;
+use App\Http\Requests\Room\UpdateRoomHandRaisedRequest;
 use App\Http\Requests\Room\UpdateRoomSeatRequest;
 use App\Http\Requests\Room\UpdateRoomSeatsConfigRequest;
 use App\Http\Requests\Room\UpdateRoomScriptRequest;
@@ -70,6 +71,7 @@ class RoomController extends Controller
             $user->forceFill([
                 'room_id' => null,
                 'table_seat' => null,
+                'hand_raised' => false,
             ])->save();
 
             return response()->json([
@@ -189,6 +191,7 @@ class RoomController extends Controller
         $user->forceFill([
             'room_id' => $room->id,
             'table_seat' => 'storyteller',
+            'hand_raised' => false,
         ])->save();
 
         $freshUser = $user->fresh() ?? $user;
@@ -395,6 +398,54 @@ class RoomController extends Controller
     }
 
     /**
+     * Update raised hand state for authenticated user in room.
+     */
+    public function updateHandRaised(
+        UpdateRoomHandRaisedRequest $request,
+        string $identifier,
+    ): JsonResponse {
+        $room = Room::query()
+            ->select(['id', 'identifier'])
+            ->where('identifier', $identifier)
+            ->firstOrFail();
+
+        $user = $request->user();
+        if ((int) $user->room_id !== (int) $room->id) {
+            return response()->json([
+                'message' => 'Вы не находитесь в этой комнате.',
+            ], Response::HTTP_FORBIDDEN);
+        }
+
+        if (trim((string) $user->table_seat) === '') {
+            return response()->json([
+                'message' => 'Наблюдатели не могут поднимать руку.',
+            ], Response::HTTP_FORBIDDEN);
+        }
+
+        $nextHandRaised = (bool) $request->validated('hand_raised');
+        $currentHandRaised = (bool) ($user->hand_raised ?? false);
+
+        if ($currentHandRaised !== $nextHandRaised) {
+            $user->forceFill([
+                'hand_raised' => $nextHandRaised,
+            ])->save();
+        }
+
+        $freshUser = $user->fresh() ?? $user;
+        $this->roomPresenceBroadcaster->broadcastHandRaisedUpdated(
+            $room,
+            $freshUser,
+            (bool) ($freshUser->hand_raised ?? false),
+        );
+
+        return (new UserResource($freshUser))
+            ->additional([
+                'message' => $nextHandRaised ? 'Рука поднята.' : 'Рука опущена.',
+            ])
+            ->response();
+    }
+
+    /**
      * Join room by identifier and bind authenticated user to it.
      */
     public function join(Request $request, string $identifier): JsonResponse
@@ -424,6 +475,7 @@ class RoomController extends Controller
         $user->forceFill([
             'room_id' => $room->id,
             'table_seat' => $nextSeat,
+            'hand_raised' => $joinedSameRoom ? (bool) ($user->hand_raised ?? false) : false,
         ])->save();
 
         $freshUser = $user->fresh() ?? $user;
@@ -708,7 +760,7 @@ class RoomController extends Controller
 
         $targetUserId = (int) $request->validated('user_id');
         $targetUser = User::query()
-            ->select(['id', 'name', 'avatar', 'room_id', 'table_seat'])
+            ->select(['id', 'name', 'avatar', 'room_id', 'table_seat', 'hand_raised'])
             ->where('room_id', $room->id)
             ->where('id', $targetUserId)
             ->first();
@@ -732,11 +784,16 @@ class RoomController extends Controller
                 ->response();
         }
 
+        $targetHandRaised = (bool) ($targetUser->hand_raised ?? false);
         $targetUser->forceFill([
             'table_seat' => null,
+            'hand_raised' => false,
         ])->save();
 
         $freshTargetUser = $targetUser->fresh() ?? $targetUser;
+        if ($targetHandRaised) {
+            $this->roomPresenceBroadcaster->broadcastHandRaisedUpdated($room, $freshTargetUser, false);
+        }
         $seatLeaveMessage = $this->roomEventMessageService->createSeatLeaveMessage(
             $room,
             $freshTargetUser,
@@ -902,11 +959,16 @@ class RoomController extends Controller
                 ->response();
         }
 
+        $handRaisedBeforeLeave = (bool) ($user->hand_raised ?? false);
         $user->forceFill([
             'table_seat' => null,
+            'hand_raised' => false,
         ])->save();
 
         $freshUser = $user->fresh() ?? $user;
+        if ($handRaisedBeforeLeave) {
+            $this->roomPresenceBroadcaster->broadcastHandRaisedUpdated($room, $freshUser, false);
+        }
         $seatLeaveMessage = $this->roomEventMessageService->createSeatLeaveMessage(
             $room,
             $freshUser,
@@ -957,6 +1019,7 @@ class RoomController extends Controller
         $user->forceFill([
             'room_id' => null,
             'table_seat' => null,
+            'hand_raised' => false,
         ])->save();
 
         $freshUser = $user->fresh() ?? $user;

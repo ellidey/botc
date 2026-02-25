@@ -21,6 +21,7 @@ class UserResource extends JsonResource
             'avatar' => $this->avatar,
             'room_id' => $this->room_id,
             'table_seat' => $this->table_seat,
+            'hand_raised' => (bool) ($this->hand_raised ?? false),
             'email_verified_at' => $this->email_verified_at,
             'created_at' => $this->created_at,
             'updated_at' => $this->updated_at,

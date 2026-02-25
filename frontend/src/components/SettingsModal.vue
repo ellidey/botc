@@ -42,6 +42,12 @@ const hotkeyActions = [
     storytellerOnly: false,
   },
   {
+    id: HOTKEY_ACTION_IDS.raiseHand,
+    label: 'Поднять / опустить руку',
+    note: 'Если вы сидите за столом',
+    storytellerOnly: false,
+  },
+  {
     id: HOTKEY_ACTION_IDS.chairs,
     label: 'Открыть управление местами',
     note: 'Только ведущий',
@@ -113,6 +119,8 @@ function getDefaultHotkeyByActionId(actionId) {
       return 'KeyQ'
     case HOTKEY_ACTION_IDS.roles:
       return 'KeyC'
+    case HOTKEY_ACTION_IDS.raiseHand:
+      return 'Space'
     case HOTKEY_ACTION_IDS.chairs:
       return 'Digit1'
     case HOTKEY_ACTION_IDS.timer:
@@ -135,6 +143,7 @@ function normalizeHotkeyLabel(code) {
   if (digitMatch) return digitMatch[1]
 
   const specialLabels = {
+    Space: 'Пробел',
     Minus: '-',
     Equal: '=',
     BracketLeft: '[',

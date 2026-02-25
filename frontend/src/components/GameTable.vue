@@ -1,5 +1,6 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import HandRaiseIcon from '@/components/HandRaiseIcon.vue'
 import Token from '@/components/Token.vue'
 import clockSoundUrl from '@/assets/sound/clock.wav'
 import defaultAvatarImage from '@/assets/image/avatar.png'
@@ -55,6 +56,10 @@ const props = defineProps({
   seatTokenRoles: {
     type: Object,
     default: () => ({}),
+  },
+  raisedHandUserIds: {
+    type: Array,
+    default: () => [],
   },
 })
 
@@ -115,6 +120,27 @@ function normalizeSeatIds(values) {
   return [...uniqueSeatIds].sort((left, right) => left - right)
 }
 
+function normalizeUserId(value) {
+  const parsed = Number(value)
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : null
+}
+
+function normalizeUserIds(values) {
+  if (!Array.isArray(values)) {
+    return []
+  }
+
+  const uniqueUserIds = new Set()
+  values.forEach((value) => {
+    const userId = normalizeUserId(value)
+    if (userId !== null) {
+      uniqueUserIds.add(userId)
+    }
+  })
+
+  return [...uniqueUserIds]
+}
+
 const configuredSeatIds = computed(() => normalizeSeatIds(props.seatIds))
 
 const occupiedSeatNumbers = computed(() => {
@@ -153,6 +179,7 @@ const normalizedCurrentUserId = computed(() => {
 })
 const currentUserSeatNumber = computed(() => extractSeatNumber(props.currentUserTableSeat))
 const neighborSeatIdSet = computed(() => new Set(normalizeSeatIds(props.neighborSeatIds)))
+const raisedHandUserIdSet = computed(() => new Set(normalizeUserIds(props.raisedHandUserIds)))
 
 const tableSeats = computed(() => {
   const seatIds = renderedSeatIds.value
@@ -283,6 +310,28 @@ const membersBySeat = computed(() => {
 
 function seatMember(seatId) {
   return membersBySeat.value.get(seatId) ?? null
+}
+
+function memberHasRaisedHand(member) {
+  if (!member || typeof member !== 'object') {
+    return false
+  }
+
+  return Boolean(member.handRaised || member.hand_raised || member.isHandRaised)
+}
+
+function isSeatRaisedHandVisible(seatId) {
+  const member = seatMember(seatId)
+  if (!member) {
+    return false
+  }
+
+  const memberUserId = normalizeUserId(member.id)
+  if (memberUserId !== null && raisedHandUserIdSet.value.has(memberUserId)) {
+    return true
+  }
+
+  return memberHasRaisedHand(member)
 }
 
 function seatTokenRole(seatId) {
@@ -439,6 +488,25 @@ function seatTokenFlipDelayMs(seatId) {
   }
 
   return `${Math.round(delay)}ms`
+}
+
+function seatRaisedHandStyle(seat) {
+  const x = Number(seat?.x ?? 0)
+  const y = Number(seat?.y ?? 0)
+  const vectorLength = Math.hypot(x, y) || 1
+  const inwardDistance = 185
+  const inwardX = (-x / vectorLength) * inwardDistance
+  const inwardY = (-y / vectorLength) * inwardDistance
+  const inwardAngleDegrees = (Math.atan2(-y, -x) * 180) / Math.PI
+
+  return {
+    '--raised-hand-offset-x': `${inwardX.toFixed(2)}px`,
+    '--raised-hand-offset-y': `${inwardY.toFixed(2)}px`,
+    '--raised-hand-offset-x-start': `${(inwardX * 0.34).toFixed(2)}px`,
+    '--raised-hand-offset-y-start': `${(inwardY * 0.34).toFixed(2)}px`,
+    '--raised-hand-rotation': `${(inwardAngleDegrees + 90).toFixed(2)}deg`,
+    '--raised-hand-rotation-start': `${(inwardAngleDegrees + 108).toFixed(2)}deg`,
+  }
 }
 
 function nominationSweepOrderedSeatIds() {
@@ -1280,6 +1348,16 @@ function tableSeatStyle(seat) {
         @click="handleSeatClick($event, seat.id)"
         @contextmenu="handleSeatContextMenu($event, seat.id)"
       >
+        <transition name="table-raised-hand">
+          <div
+            v-if="isSeatRaisedHandVisible(seat.id)"
+            class="table-seat-raised-hand"
+            :style="seatRaisedHandStyle(seat)"
+            aria-hidden="true"
+          >
+            <HandRaiseIcon class="table-seat-raised-hand-icon" />
+          </div>
+        </transition>
         <div class="table-player-avatar">
           <div class="avatar"></div>
           <p>{{ seatLabel(seat.id) }}</p>

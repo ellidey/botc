@@ -9,6 +9,7 @@ const ROOM_PRESENCE_EVENT_NAMES = [
   '.room.table.left',
   '.room.presence.synced',
   '.room.hand.updated',
+  '.room.nomination.updated',
   '.room.script.updated',
   '.room.timer.updated',
 ]

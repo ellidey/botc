@@ -32,6 +32,9 @@ class Room extends Model
         'timer_remaining_seconds',
         'timer_pause_on_nominations',
         'table_seat_ids',
+        'nomination_state',
+        'marked_seat_id',
+        'marked_seat_ids',
         'script_id',
         'creator_id',
         'closed_at',
@@ -46,6 +49,9 @@ class Room extends Model
     {
         return [
             'table_seat_ids' => 'array',
+            'nomination_state' => 'array',
+            'marked_seat_id' => 'integer',
+            'marked_seat_ids' => 'array',
             'timer_started_at' => 'datetime',
             'timer_ends_at' => 'datetime',
             'timer_paused_at' => 'datetime',

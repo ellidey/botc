@@ -148,6 +148,7 @@
       0 0 0 1px rgba(122, 235, 178, 0.34),
       0 0 22px rgba(122, 235, 178, 0.18);
   }
+
 }
 
 .table-player-avatar {
@@ -203,6 +204,19 @@
   pointer-events: none;
 }
 
+.table-seat-raised-hand-layer {
+  --seat-orbit: calc(65vh * 0.6);
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(calc(var(--seat-x) * var(--seat-orbit) - 50%), calc(var(--seat-y) * var(--seat-orbit) - 50%));
+  pointer-events: none;
+
+  &.is-over-token {
+    z-index: 22;
+  }
+}
+
 .table-seat-raised-hand {
   position: absolute;
   left: 50%;
@@ -221,12 +235,54 @@
     rotate(var(--raised-hand-rotation, 0deg))
     scale(1);
   will-change: transform, opacity, filter;
+
+  &.is-over-token {
+    z-index: 19;
+  }
 }
 
 .table-seat-raised-hand-icon {
   display: block;
   width: 100%;
   height: 100%;
+}
+
+.table-seat-raised-hand-value {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 50px;
+  line-height: 1;
+  font-weight: 800;
+  transform: rotate(var(--raised-hand-content-rotation, 0deg));
+  text-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.78),
+    0 0 10px rgba(0, 0, 0, 0.4);
+}
+
+.table-seat-raised-hand-value.is-vote {
+  color: rgba(var(--color-text-rgb), 0.98);
+}
+
+.table-seat-raised-hand-value.is-miss {
+  color: rgba(var(--color-accent-rgb), 0.96);
+  font-size: 52px;
+  text-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.78),
+    0 0 10px rgba(var(--color-accent-rgb), 0.22);
+}
+
+.table-seat-raised-hand-miss-icon {
+  width: 100%;
+  height: 100%;
+  display: block;
+  color: rgba(var(--color-accent-rgb), 0.96);
+  transform: rotate(var(--raised-hand-content-rotation, 0deg));
+  filter:
+    drop-shadow(0 1px 2px rgba(0, 0, 0, 0.78))
+    drop-shadow(0 0 10px rgba(var(--color-accent-rgb), 0.22));
 }
 
 .table-raised-hand-enter-active,
@@ -266,6 +322,44 @@
 
   &.is-nomination-token-marked {
     filter: drop-shadow(0 0 10px rgba(122, 235, 178, 0.22));
+  }
+}
+
+.table-seat-token-mark {
+  width: calc(var(--seat-token-size) * 1.5);
+  height: calc(var(--seat-token-size) * 1.5);
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 4;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  filter:
+    drop-shadow(0 1px 2px rgba(0, 0, 0, 0.72))
+    drop-shadow(0 0 10px rgba(var(--color-accent-rgb), 0.26));
+  animation: table-seat-token-mark-in 0.22s ease-out;
+}
+
+.table-seat-token-mark-icon {
+  width: 88%;
+  height: 88%;
+  color: rgba(var(--color-accent-rgb), 0.96);
+}
+
+@keyframes table-seat-token-mark-in {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.82);
+    filter:
+      drop-shadow(0 0 0 rgba(0, 0, 0, 0))
+      drop-shadow(0 0 0 rgba(var(--color-accent-rgb), 0));
+  }
+  100% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
   }
 }
 
@@ -338,8 +432,31 @@
   bottom: 12px;
   z-index: 24;
   display: grid;
+  grid-template-columns: minmax(0, max-content);
+  gap: 8px;
+
+  &.is-player {
+    z-index: 23;
+  }
+}
+
+.table-nomination-controls-title {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.15;
+  font-weight: 700;
+  color: rgba(var(--color-text-rgb), 0.94);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.32);
+}
+
+.table-nomination-controls-row {
+  display: grid;
   grid-template-columns: repeat(4, minmax(0, max-content));
   gap: 8px;
+
+  .table-nomination-controls.is-player & {
+    grid-template-columns: minmax(0, max-content);
+  }
 }
 
 .table-nomination-control-button {
@@ -378,6 +495,19 @@
     border-color: rgba(220, 110, 110, 0.52);
     background: rgba(220, 110, 110, 0.14);
   }
+
+  &.is-hand {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 34px;
+  }
+}
+
+.table-nomination-control-hand-icon {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
 }
 
 .table-nomination-countdown {
@@ -430,16 +560,16 @@
 }
 
 .table-nomination-clock-1 {
-  width: 40vh;
-  height: 40vh;
+  width: 30vh;
+  height: 30vh;
   animation: fade-in 1s ease-out, rotate-ccw 120s infinite linear;
   background-image: url("../../image/clock-1.png");
   background-size: 100%;
   z-index: 1;
 }
 .table-nomination-clock-2 {
-  width: 31.5vh;
-  height: 31.5vh;
+  width: 21.5vh;
+  height: 21.5vh;
   z-index: 2;
   animation: arrow-cw 1s ease-out, rotate-cw 60s infinite linear;
   background-image: url("../../image/clock-2.png");

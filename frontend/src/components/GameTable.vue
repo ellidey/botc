@@ -1,6 +1,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import HandRaiseIcon from '@/components/HandRaiseIcon.vue'
+import NominationSkullIcon from '@/components/NominationSkullIcon.vue'
 import Token from '@/components/Token.vue'
 import clockSoundUrl from '@/assets/sound/clock.wav'
 import defaultAvatarImage from '@/assets/image/avatar.png'
@@ -61,9 +62,35 @@ const props = defineProps({
     type: Array,
     default: () => [],
   },
+  nominationState: {
+    type: Object,
+    default: null,
+  },
+  persistentMarkedSeatIds: {
+    type: Array,
+    default: () => [],
+  },
+  nominationSyncing: {
+    type: Boolean,
+    default: false,
+  },
+  handUpdating: {
+    type: Boolean,
+    default: false,
+  },
 })
 
-const emit = defineEmits(['take-seat', 'remove-seat', 'occupied-seat-action', 'seat-token-click'])
+const emit = defineEmits([
+  'take-seat',
+  'remove-seat',
+  'occupied-seat-action',
+  'seat-token-click',
+  'nomination-begin',
+  'nomination-process-start',
+  'nomination-mark',
+  'nomination-close',
+  'toggle-raised-hand',
+])
 const settingsStore = useSettingsStore()
 
 const tableCanvasRef = ref(null)
@@ -80,12 +107,20 @@ const nominationTokenFlippingSeatIds = ref([])
 const nominationTokenFlipDelayBySeatId = ref({})
 const nominationTokenMaskedSeatIds = ref([])
 const nominationMarkedSeatIds = ref([])
+const nominationSweepSeatVoteMarkers = ref({})
+const nominationSweepVoteCounter = ref(0)
+const nominationSyncSweepMarkerStepIndex = ref(null)
 let nominationCountdownIntervalId = null
 let nominationSweepIntervalId = null
 let nominationTokenFlipTimeoutId = null
 let nominationDeferredSweepTimeoutId = null
 let nominationTokenMaskTimeoutIds = []
+let nominationSweepMarkerTimeoutIds = []
+let nominationSyncTickIntervalId = null
 const nominationClockAudio = typeof Audio !== 'undefined' ? new Audio(clockSoundUrl) : null
+const nominationSyncServerNowMs = ref(null)
+const nominationSyncClientAtMs = ref(0)
+const nominationSyncSweepStepIndex = ref(null)
 const SEAT_CONTEXT_MENU_BASE_HEIGHT = 12
 const SEAT_CONTEXT_MENU_ITEM_HEIGHT = 34
 const SEAT_CONTEXT_MENU_MARGIN = 8
@@ -120,6 +155,27 @@ function normalizeSeatIds(values) {
   return [...uniqueSeatIds].sort((left, right) => left - right)
 }
 
+function normalizeSeatIdsPreserveOrder(values) {
+  if (!Array.isArray(values)) {
+    return []
+  }
+
+  const uniqueSeatIds = new Set()
+  const orderedSeatIds = []
+
+  values.forEach((value) => {
+    const seatId = normalizeSeatId(value)
+    if (seatId === null || uniqueSeatIds.has(seatId)) {
+      return
+    }
+
+    uniqueSeatIds.add(seatId)
+    orderedSeatIds.push(seatId)
+  })
+
+  return orderedSeatIds
+}
+
 function normalizeUserId(value) {
   const parsed = Number(value)
   return Number.isInteger(parsed) && parsed > 0 ? parsed : null
@@ -139,6 +195,18 @@ function normalizeUserIds(values) {
   })
 
   return [...uniqueUserIds]
+}
+
+function parseIsoTimeMs(value) {
+  const raw = typeof value === 'string' ? value.trim() : ''
+  if (!raw) return null
+
+  const parsedMs = Date.parse(raw)
+  return Number.isFinite(parsedMs) ? parsedMs : null
+}
+
+function clampNumber(value, min, max) {
+  return Math.min(Math.max(value, min), max)
 }
 
 const configuredSeatIds = computed(() => normalizeSeatIds(props.seatIds))
@@ -240,6 +308,39 @@ const nominationParticipantSeatIds = computed(() => {
 })
 
 const nominationCountdownActive = computed(() => nominationCountdownSeconds.value > 0)
+const nominationRequiredVotes = computed(() => Math.max(0, Math.ceil(Number(renderedSeatCount.value ?? 0) / 2)))
+const currentUserCanToggleNominationHand = computed(
+  () => nominationActive.value && currentUserSeatNumber.value !== null,
+)
+const currentUserNominationHandRaised = computed(() => {
+  const currentUserId = normalizedCurrentUserId.value
+  if (currentUserId !== null) {
+    return raisedHandUserIdSet.value.has(currentUserId)
+  }
+
+  const currentSeatId = currentUserSeatNumber.value
+  return Number.isInteger(currentSeatId) && currentSeatId > 0
+    ? isSeatRaisedHandVisible(currentSeatId)
+    : false
+})
+const nominationHandActionLabel = computed(() => (currentUserNominationHandRaised.value ? 'Опустить руку' : 'Поднять руку'))
+
+const nominationMarkActionLabel = computed(() => {
+  const nomineeSeatId = Number(activeNomination.value?.nomineeSeatId ?? 0)
+  if (!Number.isInteger(nomineeSeatId) || nomineeSeatId < 1) {
+    return 'Поставить метку'
+  }
+
+  return isNominationMarkedSeat(nomineeSeatId) ? 'Снять метку' : 'Поставить метку'
+})
+const canToggleNominationMark = computed(() => {
+  if (!nominationActive.value || props.nominationSyncing) {
+    return false
+  }
+
+  const nomineeSeatId = Number(activeNomination.value?.nomineeSeatId ?? 0)
+  return Number.isInteger(nomineeSeatId) && nomineeSeatId > 0
+})
 
 const nominationMainArrowSeatId = computed(() => {
   const sweepingSeatId = Number(nominationSweepSeatId.value)
@@ -334,6 +435,144 @@ function isSeatRaisedHandVisible(seatId) {
   return memberHasRaisedHand(member)
 }
 
+function resetNominationSweepSeatVoteMarkers() {
+  nominationSweepSeatVoteMarkers.value = {}
+  nominationSweepVoteCounter.value = 0
+  nominationSyncSweepMarkerStepIndex.value = null
+}
+
+function nominationSeatVoteMarker(seatId) {
+  const normalizedSeatId = normalizeSeatId(seatId)
+  if (normalizedSeatId === null) {
+    return null
+  }
+
+  const marker = nominationSweepSeatVoteMarkers.value?.[normalizedSeatId]
+  return marker && typeof marker === 'object' ? marker : null
+}
+
+function shouldShowSeatRaisedHandLayer(seatId) {
+  return isSeatRaisedHandVisible(seatId) || nominationSeatVoteMarker(seatId) !== null
+}
+
+function seatRaisedHandDisplay(seatId) {
+  const marker = nominationSeatVoteMarker(seatId)
+  if (marker) {
+    if (marker.type === 'vote') {
+      return {
+        kind: 'vote',
+        text: String(Math.max(1, Number(marker.order ?? 0))),
+      }
+    }
+
+    return {
+      kind: 'miss',
+      text: '✕',
+    }
+  }
+
+  return {
+    kind: 'hand',
+    text: '',
+  }
+}
+
+function recordNominationSweepSeatVoteMarker(seatId) {
+  const normalizedSeatId = normalizeSeatId(seatId)
+  if (normalizedSeatId === null) {
+    return false
+  }
+
+  if (!nominationActive.value) {
+    return false
+  }
+
+  if (nominationSweepSeatVoteMarkers.value?.[normalizedSeatId]) {
+    return false
+  }
+
+  const nextMarkers = { ...(nominationSweepSeatVoteMarkers.value ?? {}) }
+  if (isSeatRaisedHandVisible(normalizedSeatId)) {
+    const nextOrder = Number(nominationSweepVoteCounter.value ?? 0) + 1
+    nominationSweepVoteCounter.value = nextOrder
+    nextMarkers[normalizedSeatId] = { type: 'vote', order: nextOrder }
+  } else {
+    nextMarkers[normalizedSeatId] = { type: 'miss' }
+  }
+
+  nominationSweepSeatVoteMarkers.value = nextMarkers
+  return true
+}
+
+function shouldApplyNominationSweepMarkerAtStep(sweepSequence, stepIndex) {
+  const safeStepIndex = Number(stepIndex)
+  if (!Array.isArray(sweepSequence) || sweepSequence.length === 0 || !Number.isInteger(safeStepIndex)) {
+    return false
+  }
+
+  if (safeStepIndex < 0 || safeStepIndex >= sweepSequence.length) {
+    return false
+  }
+
+  const stepSeatId = normalizeSeatId(sweepSequence[safeStepIndex]?.seatId)
+  if (stepSeatId === null) {
+    return false
+  }
+
+  const nomineeSeatId = normalizeSeatId(activeNomination.value?.nomineeSeatId)
+  const lastStepSeatId = normalizeSeatId(sweepSequence[sweepSequence.length - 1]?.seatId)
+  if (
+    nomineeSeatId !== null &&
+    sweepSequence.length > 1 &&
+    safeStepIndex === 0 &&
+    stepSeatId === nomineeSeatId &&
+    lastStepSeatId === nomineeSeatId
+  ) {
+    return false
+  }
+
+  return true
+}
+
+function rebuildNominationSweepSeatVoteMarkersFromSequence(sweepSequence, processedStepIndex) {
+  const safeProcessedIndex = Number(processedStepIndex)
+  if (!Array.isArray(sweepSequence) || sweepSequence.length === 0 || !Number.isInteger(safeProcessedIndex) || safeProcessedIndex < 0) {
+    resetNominationSweepSeatVoteMarkers()
+    return
+  }
+
+  const nextMarkers = {}
+  let voteOrder = 0
+
+  for (let index = 0; index <= safeProcessedIndex && index < sweepSequence.length; index += 1) {
+    if (!shouldApplyNominationSweepMarkerAtStep(sweepSequence, index)) {
+      continue
+    }
+
+    const stepSeatId = normalizeSeatId(sweepSequence[index]?.seatId)
+    if (stepSeatId === null || nextMarkers[stepSeatId]) {
+      continue
+    }
+
+    if (isSeatRaisedHandVisible(stepSeatId)) {
+      voteOrder += 1
+      nextMarkers[stepSeatId] = { type: 'vote', order: voteOrder }
+    } else {
+      nextMarkers[stepSeatId] = { type: 'miss' }
+    }
+  }
+
+  nominationSweepSeatVoteMarkers.value = nextMarkers
+  nominationSweepVoteCounter.value = voteOrder
+}
+
+function nominationSweepMarkerTriggerOffsetMs(stepMs, transitionMs) {
+  const safeStepMs = Math.max(1, Number(stepMs ?? 0))
+  const safeTransitionMs = clampNumber(Math.max(0, Number(transitionMs ?? 0)), 0, safeStepMs)
+  const holdMs = Math.max(0, safeStepMs - safeTransitionMs)
+  return clampNumber(safeTransitionMs + (holdMs / 2), 0, Math.max(0, safeStepMs - 1))
+}
+
 function seatTokenRole(seatId) {
   const role = props.seatTokenRoles?.[seatId]
   return role && typeof role === 'object' ? role : null
@@ -365,6 +604,7 @@ function canStartNominationFromSeat(seatId) {
   return (
     props.canManageSeats &&
     !props.managingSeats &&
+    !nominationActive.value &&
     normalizedSeatId !== null &&
     tableSeatById.value.has(normalizedSeatId)
   )
@@ -401,7 +641,13 @@ function isNominationMarkedSeat(seatId) {
     return false
   }
 
-  return nominationMarkedSeatIds.value.includes(normalizedSeatId)
+  if (nominationMarkedSeatIds.value.includes(normalizedSeatId)) {
+    return true
+  }
+
+  return Array.isArray(props.persistentMarkedSeatIds)
+    ? props.persistentMarkedSeatIds.some((value) => Number(value) === normalizedSeatId)
+    : false
 }
 
 function isNominationTokenMasked(seatId) {
@@ -428,6 +674,41 @@ function playNominationSweepClockForSeat(seatId) {
   }
 
   playAudioElementWithVolume(nominationClockAudio, nominationClockVolumePercent.value)
+}
+
+function markNominationSweepSeatVoteWithClock(seatId) {
+  if (recordNominationSweepSeatVoteMarker(seatId)) {
+    playNominationSweepClockForSeat(seatId)
+    return true
+  }
+
+  return false
+}
+
+function clearNominationSweepMarkerTimeouts() {
+  if (nominationSweepMarkerTimeoutIds.length === 0) {
+    return
+  }
+
+  nominationSweepMarkerTimeoutIds.forEach((timeoutId) => {
+    window.clearTimeout(timeoutId)
+  })
+  nominationSweepMarkerTimeoutIds = []
+}
+
+function scheduleNominationSweepSeatVoteMarker(seatId, delayMs) {
+  const safeDelayMs = Math.max(0, Math.round(Number(delayMs ?? 0)))
+  if (safeDelayMs <= 0) {
+    markNominationSweepSeatVoteWithClock(seatId)
+    return
+  }
+
+  const timeoutId = window.setTimeout(() => {
+    nominationSweepMarkerTimeoutIds = nominationSweepMarkerTimeoutIds.filter((id) => id !== timeoutId)
+    markNominationSweepSeatVoteWithClock(seatId)
+  }, safeDelayMs)
+
+  nominationSweepMarkerTimeoutIds.push(timeoutId)
 }
 
 function isNominationTokenFlipping(seatId) {
@@ -494,7 +775,7 @@ function seatRaisedHandStyle(seat) {
   const x = Number(seat?.x ?? 0)
   const y = Number(seat?.y ?? 0)
   const vectorLength = Math.hypot(x, y) || 1
-  const inwardDistance = 185
+  const inwardDistance = nominationActive.value ? 95 : 185
   const inwardX = (-x / vectorLength) * inwardDistance
   const inwardY = (-y / vectorLength) * inwardDistance
   const inwardAngleDegrees = (Math.atan2(-y, -x) * 180) / Math.PI
@@ -506,6 +787,7 @@ function seatRaisedHandStyle(seat) {
     '--raised-hand-offset-y-start': `${(inwardY * 0.34).toFixed(2)}px`,
     '--raised-hand-rotation': `${(inwardAngleDegrees + 90).toFixed(2)}deg`,
     '--raised-hand-rotation-start': `${(inwardAngleDegrees + 108).toFixed(2)}deg`,
+    '--raised-hand-content-rotation': `${(-(inwardAngleDegrees + 90)).toFixed(2)}deg`,
   }
 }
 
@@ -615,7 +897,9 @@ function occupiedSeatContextMenuItems(seatId) {
   }
 
   if (props.canManageSeats) {
+    const toggleMarkLabel = isNominationMarkedSeat(seatId) ? 'Снять метку' : 'Поставить метку'
     return [
+      { key: 'toggle-mark', label: toggleMarkLabel, icon: 'ri-skull-line' },
       { key: 'message', label: 'Написать сообщение', icon: 'ri-chat-1-line' },
       { key: 'call', label: 'Позвонить', icon: 'ri-phone-line' },
       { key: 'release-seat', label: 'Освободить место', icon: 'ri-user-unfollow-line', variant: 'danger' },
@@ -644,7 +928,9 @@ function seatContextMenuItems(seatId) {
     return []
   }
 
+  const toggleMarkLabel = isNominationMarkedSeat(seatId) ? 'Снять метку' : 'Поставить метку'
   return [
+    { key: 'toggle-mark', label: toggleMarkLabel, icon: 'ri-skull-line' },
     { key: 'remove-seat', label: 'Удалить место', icon: 'ri-delete-bin-6-line', variant: 'danger' },
   ]
 }
@@ -716,7 +1002,258 @@ function openSeatContextMenu(event, seatId) {
   })
 }
 
+function stopNominationSyncTicker() {
+  if (nominationSyncTickIntervalId !== null) {
+    window.clearInterval(nominationSyncTickIntervalId)
+    nominationSyncTickIntervalId = null
+  }
+}
+
+function currentSyncedNominationNowMs() {
+  const syncedServerMs = Number(nominationSyncServerNowMs.value)
+  if (!Number.isFinite(syncedServerMs) || syncedServerMs <= 0) {
+    return Date.now()
+  }
+
+  const syncedClientMs = Number(nominationSyncClientAtMs.value)
+  if (!Number.isFinite(syncedClientMs) || syncedClientMs <= 0) {
+    return syncedServerMs
+  }
+
+  return syncedServerMs + Math.max(0, Date.now() - syncedClientMs)
+}
+
+function buildNominationSweepSequenceFromSeatIds(seatIds) {
+  const normalizedSeatIds = normalizeSeatIdsPreserveOrder(seatIds)
+  if (normalizedSeatIds.length === 0) {
+    return []
+  }
+
+  const sequenceSeatIds =
+    normalizedSeatIds.length > 1 ? [...normalizedSeatIds, normalizedSeatIds[0]] : [...normalizedSeatIds]
+  const sequence = []
+  let previousRotation = null
+
+  sequenceSeatIds.forEach((seatId) => {
+    const seat = tableSeatById.value.get(Number(seatId))
+    if (!seat) {
+      return
+    }
+
+    let rotation = seatArrowRotationDegrees(seat)
+    if (previousRotation !== null) {
+      while (rotation <= previousRotation) {
+        rotation += 360
+      }
+    }
+
+    sequence.push({
+      seatId: Number(seatId),
+      rotation,
+    })
+    previousRotation = rotation
+  })
+
+  return sequence
+}
+
+function clearNominationRuntimeStateOnly() {
+  nominationCountdownSeconds.value = 0
+  nominationSweepSeatId.value = null
+  nominationSweepRunning.value = false
+  nominationSweepRotationDegrees.value = null
+  nominationTokenFlipActive.value = false
+  nominationTokenFlippingSeatIds.value = []
+  nominationTokenFlipDelayBySeatId.value = {}
+  nominationTokenMaskedSeatIds.value = []
+  nominationSyncSweepStepIndex.value = null
+  resetNominationSweepSeatVoteMarkers()
+}
+
+function applyNominationRuntimeFromSyncedState(options = {}) {
+  const { resyncClock = true } = options
+  const syncedNomination = props.nominationState
+  if (!syncedNomination || typeof syncedNomination !== 'object') {
+    nominationSelectionSourceSeatId.value = null
+    activeNomination.value = null
+    nominationMarkedSeatIds.value = []
+    clearNominationRuntimeTimers()
+    clearNominationRuntimeStateOnly()
+    return
+  }
+
+  const nominatorSeatId = normalizeSeatId(syncedNomination.nominator_seat_id)
+  const nomineeSeatId = normalizeSeatId(syncedNomination.nominee_seat_id)
+  if (nominatorSeatId === null || nomineeSeatId === null || nominatorSeatId === nomineeSeatId) {
+    nominationSelectionSourceSeatId.value = null
+    activeNomination.value = null
+    nominationMarkedSeatIds.value = []
+    clearNominationRuntimeTimers()
+    clearNominationRuntimeStateOnly()
+    return
+  }
+
+  activeNomination.value = {
+    nominatorSeatId,
+    nomineeSeatId,
+  }
+  nominationSelectionSourceSeatId.value = null
+  nominationMarkedSeatIds.value = normalizeSeatIds(syncedNomination.marked_seat_ids)
+
+  if (resyncClock) {
+    nominationSyncServerNowMs.value = parseIsoTimeMs(syncedNomination.server_now) ?? Date.now()
+    nominationSyncClientAtMs.value = Date.now()
+  }
+
+  const process = syncedNomination.process
+  if (!process || typeof process !== 'object') {
+    clearNominationRuntimeTimers()
+    nominationCountdownSeconds.value = 0
+    nominationSweepSeatId.value = null
+    nominationSweepRunning.value = false
+    nominationSweepRotationDegrees.value = null
+    nominationTokenFlipActive.value = false
+    nominationTokenFlippingSeatIds.value = []
+    nominationTokenFlipDelayBySeatId.value = {}
+    nominationTokenMaskedSeatIds.value = []
+    nominationSyncSweepStepIndex.value = null
+    resetNominationSweepSeatVoteMarkers()
+    return
+  }
+
+  const nowMs = currentSyncedNominationNowMs()
+  const tokenFlipStartedAtMs = parseIsoTimeMs(process.started_at)
+  const tokenFlipAnimationMs = Math.max(0, Number(process.token_flip_animation_ms ?? NOMINATION_TOKEN_FLIP_ANIMATION_MS))
+  const tokenFlipStaggerMs = Math.max(0, Number(process.token_flip_stagger_ms ?? NOMINATION_TOKEN_FLIP_STAGGER_MS))
+  const tokenFlipSeatIds = normalizeSeatIdsPreserveOrder(process.token_flip_seat_ids)
+
+  const nextFlipDelayBySeatId = {}
+  const nextFlippingSeatIds = []
+  const nextMaskedSeatIds = []
+  let maxFlipEndMs = 0
+
+  tokenFlipSeatIds.forEach((seatId, index) => {
+    const delayMs = index * tokenFlipStaggerMs
+    nextFlipDelayBySeatId[seatId] = delayMs
+
+    if (!Number.isFinite(tokenFlipStartedAtMs)) {
+      return
+    }
+
+    const seatFlipStartMs = tokenFlipStartedAtMs + delayMs
+    const seatFlipEndMs = seatFlipStartMs + tokenFlipAnimationMs
+    maxFlipEndMs = Math.max(maxFlipEndMs, seatFlipEndMs)
+
+    if (nowMs >= seatFlipEndMs) {
+      nextMaskedSeatIds.push(seatId)
+      return
+    }
+
+    if (nowMs >= seatFlipStartMs && nowMs < seatFlipEndMs) {
+      nextFlippingSeatIds.push(seatId)
+    }
+  })
+
+  nominationTokenFlipDelayBySeatId.value = nextFlipDelayBySeatId
+  nominationTokenFlippingSeatIds.value = nextFlippingSeatIds
+  nominationTokenMaskedSeatIds.value = nextMaskedSeatIds
+  nominationTokenFlipActive.value = Number.isFinite(tokenFlipStartedAtMs) && nowMs < maxFlipEndMs
+
+  const sweepStartsAtMs = parseIsoTimeMs(process.sweep_starts_at)
+  const withCountdown = Boolean(process.with_countdown)
+  const countdownSeconds = Math.max(0, Number(process.countdown_seconds ?? 3))
+  if (withCountdown && Number.isFinite(sweepStartsAtMs) && countdownSeconds > 0) {
+    const remainingCountdownMs = sweepStartsAtMs - nowMs
+    nominationCountdownSeconds.value = remainingCountdownMs > 0 ? Math.max(1, Math.ceil(remainingCountdownMs / 1000)) : 0
+  } else {
+    nominationCountdownSeconds.value = 0
+  }
+
+  const sweepStepMs = Math.max(1, Number(process.sweep_step_ms ?? 600))
+  const sweepTransitionMs = Math.max(0, Number(process.sweep_transition_ms ?? 500))
+  const sweepMarkerTriggerMs = nominationSweepMarkerTriggerOffsetMs(sweepStepMs, sweepTransitionMs)
+  const sweepSequence = buildNominationSweepSequenceFromSeatIds(process.sweep_seat_ids)
+
+  if (!Number.isFinite(sweepStartsAtMs) || sweepSequence.length === 0 || nowMs < sweepStartsAtMs) {
+    nominationSweepRunning.value = false
+    nominationSweepSeatId.value = null
+    nominationSweepRotationDegrees.value = null
+    nominationSyncSweepStepIndex.value = null
+    resetNominationSweepSeatVoteMarkers()
+  } else {
+    const elapsedSweepMs = Math.max(0, nowMs - sweepStartsAtMs)
+    if (resyncClock) {
+      const triggeredStepIndex = Math.floor((elapsedSweepMs - sweepMarkerTriggerMs) / sweepStepMs)
+      rebuildNominationSweepSeatVoteMarkersFromSequence(sweepSequence, triggeredStepIndex)
+      nominationSyncSweepMarkerStepIndex.value =
+        triggeredStepIndex >= 0 ? clampNumber(triggeredStepIndex, 0, sweepSequence.length - 1) : null
+    }
+
+    const stepIndex = Math.floor(elapsedSweepMs / sweepStepMs)
+    const sweepFinished = stepIndex >= sweepSequence.length
+
+    if (sweepFinished) {
+      nominationSweepRunning.value = false
+      nominationSweepSeatId.value = null
+      nominationSweepRotationDegrees.value = null
+      nominationSyncSweepStepIndex.value = null
+      if (resyncClock) {
+        nominationSyncSweepMarkerStepIndex.value = sweepSequence.length - 1
+      }
+    } else {
+      const safeStepIndex = clampNumber(stepIndex, 0, sweepSequence.length - 1)
+      const stepOffsetMs = elapsedSweepMs - (safeStepIndex * sweepStepMs)
+      const currentStep = sweepSequence[safeStepIndex]
+      let rotationDegrees = currentStep.rotation
+
+      if (safeStepIndex > 0) {
+        const previousStep = sweepSequence[safeStepIndex - 1]
+        const transitionProgress =
+          sweepTransitionMs > 0 ? clampNumber(stepOffsetMs / sweepTransitionMs, 0, 1) : 1
+        rotationDegrees =
+          previousStep.rotation + ((currentStep.rotation - previousStep.rotation) * transitionProgress)
+      }
+
+      nominationSweepRunning.value = true
+      nominationSweepSeatId.value = currentStep.seatId
+      nominationSweepRotationDegrees.value = rotationDegrees
+
+      if (nominationSyncSweepStepIndex.value !== safeStepIndex) {
+        nominationSyncSweepStepIndex.value = safeStepIndex
+      }
+
+      const markerReady = stepOffsetMs >= sweepMarkerTriggerMs
+      if (markerReady && nominationSyncSweepMarkerStepIndex.value !== safeStepIndex) {
+        nominationSyncSweepMarkerStepIndex.value = safeStepIndex
+        if (shouldApplyNominationSweepMarkerAtStep(sweepSequence, safeStepIndex)) {
+          markNominationSweepSeatVoteWithClock(currentStep.seatId)
+        }
+      }
+    }
+  }
+
+  const hasPendingTokenFlip = Number.isFinite(tokenFlipStartedAtMs) && nowMs < maxFlipEndMs
+  const sweepTotalDurationMs = sweepSequence.length > 0 ? sweepSequence.length * sweepStepMs : 0
+  const hasPendingSweep =
+    Number.isFinite(sweepStartsAtMs) &&
+    sweepTotalDurationMs > 0 &&
+    nowMs < (sweepStartsAtMs + sweepTotalDurationMs)
+  const shouldTick = hasPendingTokenFlip || nominationCountdownSeconds.value > 0 || hasPendingSweep
+
+  if (shouldTick) {
+    if (nominationSyncTickIntervalId === null) {
+      nominationSyncTickIntervalId = window.setInterval(() => {
+        applyNominationRuntimeFromSyncedState({ resyncClock: false })
+      }, 50)
+    }
+  } else {
+    stopNominationSyncTicker()
+  }
+}
+
 function clearNominationRuntimeTimers() {
+  stopNominationSyncTicker()
+
   if (nominationCountdownIntervalId !== null) {
     window.clearInterval(nominationCountdownIntervalId)
     nominationCountdownIntervalId = null
@@ -743,6 +1280,8 @@ function clearNominationRuntimeTimers() {
     })
     nominationTokenMaskTimeoutIds = []
   }
+
+  clearNominationSweepMarkerTimeouts()
 }
 
 function stopNominationCountdown() {
@@ -759,6 +1298,8 @@ function stopNominationSweep() {
     window.clearInterval(nominationSweepIntervalId)
     nominationSweepIntervalId = null
   }
+
+  clearNominationSweepMarkerTimeouts()
 
   nominationSweepRunning.value = false
   nominationSweepSeatId.value = null
@@ -832,6 +1373,12 @@ function scheduleNominationTokenMasking() {
 
 function startNominationSweep() {
   stopNominationSweep()
+  resetNominationSweepSeatVoteMarkers()
+
+  const process = props.nominationState?.process
+  const sweepStepMs = Math.max(1, Number(process?.sweep_step_ms ?? 600))
+  const sweepTransitionMs = Math.max(0, Number(process?.sweep_transition_ms ?? 500))
+  const sweepMarkerTriggerMs = nominationSweepMarkerTriggerOffsetMs(sweepStepMs, sweepTransitionMs)
 
   const orderedSeatIds = nominationSweepOrderedSeatIds()
   if (orderedSeatIds.length === 0) {
@@ -870,7 +1417,9 @@ function startNominationSweep() {
   nominationSweepRunning.value = true
   nominationSweepSeatId.value = sweepSequence[index].seatId
   nominationSweepRotationDegrees.value = sweepSequence[index].rotation
-  playNominationSweepClockForSeat(sweepSequence[index].seatId)
+  if (shouldApplyNominationSweepMarkerAtStep(sweepSequence, index)) {
+    scheduleNominationSweepSeatVoteMarker(sweepSequence[index].seatId, sweepMarkerTriggerMs)
+  }
 
   if (sweepSequence.length === 1) {
     nominationSweepRunning.value = false
@@ -886,8 +1435,10 @@ function startNominationSweep() {
 
     nominationSweepSeatId.value = sweepSequence[index].seatId
     nominationSweepRotationDegrees.value = sweepSequence[index].rotation
-    playNominationSweepClockForSeat(sweepSequence[index].seatId)
-  }, 600)
+    if (shouldApplyNominationSweepMarkerAtStep(sweepSequence, index)) {
+      scheduleNominationSweepSeatVoteMarker(sweepSequence[index].seatId, sweepMarkerTriggerMs)
+    }
+  }, sweepStepMs)
 }
 
 function startNominationCountdownThenSweep() {
@@ -911,6 +1462,7 @@ function startNominationProcess({ withCountdown }) {
   }
 
   clearNominationRuntimeTimers()
+  resetNominationSweepSeatVoteMarkers()
   nominationMarkedSeatIds.value = []
   nominationTokenMaskedSeatIds.value = []
   const tokenFlipDurationMs = triggerNominationTokenFlip()
@@ -938,35 +1490,51 @@ function startNominationProcess({ withCountdown }) {
 }
 
 function handleNominationCountdownStart() {
-  startNominationProcess({ withCountdown: true })
+  if (!nominationActive.value || props.nominationSyncing) {
+    return
+  }
+
+  emit('nomination-process-start', { withCountdown: true })
 }
 
 function handleNominationStart() {
-  startNominationProcess({ withCountdown: false })
+  if (!nominationActive.value || props.nominationSyncing) {
+    return
+  }
+
+  emit('nomination-process-start', { withCountdown: false })
 }
 
 function handleNominationMark() {
   if (!nominationActive.value) {
     return
   }
-
-  const seatId = Number(nominationMainArrowSeatId.value)
-  if (!Number.isInteger(seatId) || seatId < 1) {
+  if (props.nominationSyncing) {
     return
   }
 
-  const current = new Set(nominationMarkedSeatIds.value)
-  if (current.has(seatId)) {
-    current.delete(seatId)
-  } else {
-    current.add(seatId)
-  }
-
-  nominationMarkedSeatIds.value = [...current].sort((left, right) => left - right)
+  emit('nomination-mark')
 }
 
 function handleNominationClose() {
-  resetNominationState()
+  if (!nominationActive.value) {
+    resetNominationState()
+    return
+  }
+
+  if (props.nominationSyncing) {
+    return
+  }
+
+  emit('nomination-close')
+}
+
+function handleNominationHandToggle() {
+  if (!currentUserCanToggleNominationHand.value || props.handUpdating) {
+    return
+  }
+
+  emit('toggle-raised-hand')
 }
 
 function resetNominationState() {
@@ -982,6 +1550,7 @@ function resetNominationState() {
   nominationTokenFlipDelayBySeatId.value = {}
   nominationTokenMaskedSeatIds.value = []
   nominationMarkedSeatIds.value = []
+  resetNominationSweepSeatVoteMarkers()
 }
 
 function beginNominationSelection(seatId) {
@@ -1014,10 +1583,10 @@ function startNomination(targetSeatId) {
     return
   }
 
-  activeNomination.value = {
+  emit('nomination-begin', {
     nominatorSeatId: sourceSeatId,
     nomineeSeatId: normalizedTargetSeatId,
-  }
+  })
 }
 
 function handleNominationTargetButtonClick(seatId) {
@@ -1097,6 +1666,10 @@ function handleSeatTokenClick(seatId) {
     return
   }
 
+  if (nominationActive.value && isSeatOccupied(normalizedSeatId)) {
+    return
+  }
+
   closeSeatContextMenu()
   emit('seat-token-click', normalizedSeatId)
 }
@@ -1119,6 +1692,15 @@ function handleSeatContextAction(actionKey) {
 
   if (action === 'remove-seat') {
     emit('remove-seat', seatId)
+    return
+  }
+
+  if (action === 'toggle-mark') {
+    emit('occupied-seat-action', {
+      action,
+      seatId,
+      member,
+    })
     return
   }
 
@@ -1154,7 +1736,10 @@ function handleGlobalPointerDown(event) {
 function handleGlobalKeyDown(event) {
   if (event.key === 'Escape') {
     closeSeatContextMenu()
-    resetNominationState()
+
+    if (nominationSelectionActive.value && !nominationActive.value) {
+      resetNominationState()
+    }
   }
 }
 
@@ -1178,7 +1763,7 @@ watch(
       if (nominationActive.value) {
         const nominatorSeatId = Number(activeNomination.value?.nominatorSeatId)
         const nomineeSeatId = Number(activeNomination.value?.nomineeSeatId)
-        if (!canStartNominationFromSeat(nominatorSeatId) || !tableSeatById.value.has(nomineeSeatId)) {
+        if (!tableSeatById.value.has(nominatorSeatId) || !tableSeatById.value.has(nomineeSeatId)) {
           resetNominationState()
         }
       }
@@ -1198,12 +1783,27 @@ watch(
     if (nominationActive.value) {
       const nominatorSeatId = Number(activeNomination.value?.nominatorSeatId)
       const nomineeSeatId = Number(activeNomination.value?.nomineeSeatId)
-      if (!canStartNominationFromSeat(nominatorSeatId) || !tableSeatById.value.has(nomineeSeatId)) {
+      if (!tableSeatById.value.has(nominatorSeatId) || !tableSeatById.value.has(nomineeSeatId)) {
         resetNominationState()
       }
     }
   },
   { deep: true },
+)
+
+watch(
+  () => props.nominationState,
+  () => {
+    applyNominationRuntimeFromSyncedState({ resyncClock: true })
+  },
+  { deep: true, immediate: true },
+)
+
+watch(
+  () => renderedSeatIds.value.join(','),
+  () => {
+    applyNominationRuntimeFromSyncedState({ resyncClock: false })
+  },
 )
 
 onMounted(() => {
@@ -1327,6 +1927,9 @@ function tableSeatStyle(seat) {
           @animationend="handleSeatTokenAnimationEnd(seat.id, $event)"
           @click="handleSeatTokenClick(seat.id)"
         />
+        <div v-if="isNominationMarkedSeat(seat.id)" class="table-seat-token-mark" aria-hidden="true">
+          <NominationSkullIcon class="table-seat-token-mark-icon" />
+        </div>
       </div>
 
       <div
@@ -1348,16 +1951,6 @@ function tableSeatStyle(seat) {
         @click="handleSeatClick($event, seat.id)"
         @contextmenu="handleSeatContextMenu($event, seat.id)"
       >
-        <transition name="table-raised-hand">
-          <div
-            v-if="isSeatRaisedHandVisible(seat.id)"
-            class="table-seat-raised-hand"
-            :style="seatRaisedHandStyle(seat)"
-            aria-hidden="true"
-          >
-            <HandRaiseIcon class="table-seat-raised-hand-icon" />
-          </div>
-        </transition>
         <div class="table-player-avatar">
           <div class="avatar"></div>
           <p>{{ seatLabel(seat.id) }}</p>
@@ -1365,6 +1958,7 @@ function tableSeatStyle(seat) {
             v-if="showNominationTargetButton(seat.id)"
             type="button"
             class="table-nomination-target-button"
+            :disabled="props.nominationSyncing"
             :aria-label="`Номинировать ${seatLabel(seat.id)}`"
             @click.stop="handleNominationTargetButtonClick(seat.id)"
           >
@@ -1376,6 +1970,57 @@ function tableSeatStyle(seat) {
             aria-hidden="true"
           ></i>
         </div>
+      </div>
+
+      <div
+        v-for="seat in tableSeats"
+        :key="`table-hand-${seat.id}`"
+        class="table-seat-raised-hand-layer"
+        :class="{ 'is-over-token': nominationActive && shouldShowSeatRaisedHandLayer(seat.id) }"
+        :style="tableSeatStyle(seat)"
+        aria-hidden="true"
+      >
+        <transition name="table-raised-hand">
+          <div
+            v-if="shouldShowSeatRaisedHandLayer(seat.id)"
+            class="table-seat-raised-hand"
+            :class="[
+              { 'is-over-token': nominationActive },
+              seatRaisedHandDisplay(seat.id).kind !== 'hand' ? `is-display-${seatRaisedHandDisplay(seat.id).kind}` : '',
+            ]"
+            :style="seatRaisedHandStyle(seat)"
+          >
+            <span
+              v-if="seatRaisedHandDisplay(seat.id).kind === 'vote'"
+              class="table-seat-raised-hand-value is-vote"
+            >
+              {{ seatRaisedHandDisplay(seat.id).text }}
+            </span>
+            <svg
+              v-else-if="seatRaisedHandDisplay(seat.id).kind === 'miss'"
+              class="table-seat-raised-hand-miss-icon"
+              viewBox="0 0 64 64"
+              fill="none"
+              aria-hidden="true"
+            >
+              <path
+                d="M19 19 L45 45"
+                stroke="currentColor"
+                stroke-width="8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+              <path
+                d="M45 19 L19 45"
+                stroke="currentColor"
+                stroke-width="8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+            <HandRaiseIcon v-else class="table-seat-raised-hand-icon" />
+          </div>
+        </transition>
       </div>
     </div>
 
@@ -1407,42 +2052,71 @@ function tableSeatStyle(seat) {
       </div>
     </transition>
 
-    <div
+        <div
       v-if="props.canManageSeats && nominationActive"
       class="table-nomination-controls"
       role="group"
       aria-label="Управление номинацией"
     >
-      <button
-        type="button"
-        class="table-nomination-control-button"
-        :disabled="nominationCountdownActive"
-        @click="handleNominationCountdownStart"
-      >
-        Отсчет
-      </button>
-      <button
-        type="button"
-        class="table-nomination-control-button"
-        :disabled="nominationCountdownActive"
-        @click="handleNominationStart"
-      >
-        Начать
-      </button>
-      <button
-        type="button"
-        class="table-nomination-control-button"
-        @click="handleNominationMark"
-      >
-        Отметить
-      </button>
-      <button
-        type="button"
-        class="table-nomination-control-button is-danger"
-        @click="handleNominationClose"
-      >
-        Закрыть
-      </button>
+      <p class="table-nomination-controls-title">
+        Для номинации требуется {{ nominationRequiredVotes }} голосов
+      </p>
+      <div class="table-nomination-controls-row">
+        <button
+          type="button"
+          class="table-nomination-control-button"
+          :disabled="nominationCountdownActive || props.nominationSyncing"
+          @click="handleNominationCountdownStart"
+        >
+          Отсчет
+        </button>
+        <button
+          type="button"
+          class="table-nomination-control-button"
+          :disabled="nominationCountdownActive || props.nominationSyncing"
+          @click="handleNominationStart"
+        >
+          Начать
+        </button>
+        <button
+          type="button"
+          class="table-nomination-control-button"
+          :disabled="!canToggleNominationMark"
+          @click="handleNominationMark"
+        >
+          {{ nominationMarkActionLabel }}
+        </button>
+        <button
+          type="button"
+          class="table-nomination-control-button is-danger"
+          :disabled="props.nominationSyncing"
+          @click="handleNominationClose"
+        >
+          Закрыть
+        </button>
+      </div>
+    </div>
+
+    <div
+      v-else-if="currentUserCanToggleNominationHand"
+      class="table-nomination-controls is-player"
+      role="group"
+      aria-label="Голосование в номинации"
+    >
+      <p class="table-nomination-controls-title">
+        Для номинации требуется {{ nominationRequiredVotes }} голосов
+      </p>
+      <div class="table-nomination-controls-row">
+        <button
+          type="button"
+          class="table-nomination-control-button is-hand"
+          :disabled="props.handUpdating"
+          @click="handleNominationHandToggle"
+        >
+          <HandRaiseIcon class="table-nomination-control-hand-icon" aria-hidden="true" />
+          <span>{{ nominationHandActionLabel }}</span>
+        </button>
+      </div>
     </div>
 
     <transition name="table-nomination-countdown">

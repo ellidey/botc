@@ -39,7 +39,11 @@ const route = useRoute()
 const authStore = useAuthStore()
 const settingsStore = useSettingsStore()
 const { players, rooms, tableSeatIds, characters, phase, dayCounter, selectedPlayer } = storeToRefs(playStore)
-const { hotkeys: settingsHotkeys } = storeToRefs(settingsStore)
+const {
+  hotkeys: settingsHotkeys,
+  nominationSweepTransitionMs,
+  nominationSweepHoldMs,
+} = storeToRefs(settingsStore)
 let appendRoomEventMessage = () => {}
 let appendRoomCommonMessage = () => {}
 let appendRoomPrivateMessage = () => {}
@@ -84,6 +88,7 @@ const {
   scriptsLoading,
   scriptUpdating,
   timerUpdating,
+  nominationUpdating,
   isPresenceLoading,
   storytellerName,
   storytellerAvatar,
@@ -91,6 +96,8 @@ const {
   roomScriptRoles,
   roomScriptImageFailed,
   roomTimer,
+  roomNomination,
+  roomMarkedSeatIds,
   roomTimerDisplaySeconds,
   roomTimerFormatted,
   availableScripts,
@@ -107,6 +114,11 @@ const {
   updateRoomScriptOnServer,
   updateRoomTimerOnServer,
   clearRoomTimerOnServer,
+  updateRoomNominationOnServer,
+  startRoomNominationProcessOnServer,
+  toggleRoomNominationMarkOnServer,
+  toggleRoomSeatMarkOnServer,
+  clearRoomNominationOnServer,
   updateHandRaisedOnServer,
   updateRoomSeatIdsOnServer,
   takeSeat,
@@ -627,6 +639,60 @@ async function handleRemoveSeatFromTable(seatId) {
   await updateRoomSeatIdsOnServer(nextSeatIds)
 }
 
+async function handleNominationBegin(payload) {
+  if (!isStorytellerUser.value) {
+    return
+  }
+
+  const nominatorSeatId = Number(payload?.nominatorSeatId ?? 0)
+  const nomineeSeatId = Number(payload?.nomineeSeatId ?? 0)
+  if (
+    !Number.isInteger(nominatorSeatId) ||
+    nominatorSeatId < 1 ||
+    !Number.isInteger(nomineeSeatId) ||
+    nomineeSeatId < 1
+  ) {
+    return
+  }
+
+  await updateRoomNominationOnServer({
+    nominatorSeatId,
+    nomineeSeatId,
+  })
+}
+
+async function handleNominationProcessStart(payload) {
+  if (!isStorytellerUser.value) {
+    return
+  }
+
+  const sweepTransitionMs = Math.min(Math.max(Math.round(Number(nominationSweepTransitionMs.value ?? 500)), 50), 5000)
+  const sweepHoldMs = Math.min(Math.max(Math.round(Number(nominationSweepHoldMs.value ?? 100)), 0), 5000)
+  const sweepStepMs = Math.max(1, sweepTransitionMs + sweepHoldMs)
+
+  await startRoomNominationProcessOnServer({
+    withCountdown: Boolean(payload?.withCountdown),
+    sweepTransitionMs,
+    sweepStepMs,
+  })
+}
+
+async function handleNominationMark() {
+  if (!isStorytellerUser.value) {
+    return
+  }
+
+  await toggleRoomNominationMarkOnServer()
+}
+
+async function handleNominationClose() {
+  if (!isStorytellerUser.value) {
+    return
+  }
+
+  await clearRoomNominationOnServer()
+}
+
 function openChatPanelAndConversation(member) {
   const targetUserId = Number(member?.id ?? 0)
   if (!Number.isInteger(targetUserId) || targetUserId < 1) {
@@ -668,7 +734,16 @@ async function handleOccupiedSeatAction(payload) {
   const member = payload?.member && typeof payload.member === 'object' ? payload.member : null
   const memberId = Number(member?.id ?? 0)
 
-  if (!action || !Number.isInteger(seatId) || seatId < 1 || !Number.isInteger(memberId) || memberId < 1) {
+  if (!action || !Number.isInteger(seatId) || seatId < 1) {
+    return
+  }
+
+  if (action === 'toggle-mark') {
+    await toggleRoomSeatMarkOnServer(seatId)
+    return
+  }
+
+  if (!Number.isInteger(memberId) || memberId < 1) {
     return
   }
 
@@ -684,7 +759,9 @@ async function handleOccupiedSeatAction(payload) {
 
   if (action === 'release-seat') {
     await releaseSeatForUserOnServer(memberId)
+    return
   }
+
 }
 
 async function confirmLeaveGame() {
@@ -993,10 +1070,19 @@ onBeforeUnmount(() => {
         :current-user-table-seat="authStore.user?.table_seat ?? ''"
         :neighbor-seat-ids="neighborTableSeatIds"
         :raised-hand-user-ids="raisedHandUserIds"
+        :nomination-state="roomNomination"
+        :persistent-marked-seat-ids="roomMarkedSeatIds"
+        :nomination-syncing="nominationUpdating"
+        :hand-updating="handUpdating"
         @take-seat="takeSeat"
         @remove-seat="handleRemoveSeatFromTable"
         @occupied-seat-action="handleOccupiedSeatAction"
         @seat-token-click="handleSeatTokenClick"
+        @nomination-begin="handleNominationBegin"
+        @nomination-process-start="handleNominationProcessStart"
+        @nomination-mark="handleNominationMark"
+        @nomination-close="handleNominationClose"
+        @toggle-raised-hand="toggleRaisedHand"
       />
       <div v-else class="play-table-loader" role="status" aria-live="polite" aria-busy="true">
         <div class="play-table-loader-card">

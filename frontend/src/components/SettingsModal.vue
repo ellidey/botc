@@ -13,6 +13,8 @@ const {
   chatNotificationVolumePercent,
   timerGongVolumePercent,
   nominationSweepVolumePercent,
+  nominationSweepTransitionMs,
+  nominationSweepHoldMs,
   chatTimestamps,
   chatSound,
   chatCompact,
@@ -82,6 +84,16 @@ const nominationSweepVolumePercentModel = computed({
   set: (value) => settingsStore.setNominationSweepVolumePercent(value),
 })
 
+const nominationSweepTransitionMsModel = computed({
+  get: () => Number(nominationSweepTransitionMs.value ?? 500),
+  set: (value) => settingsStore.setNominationSweepTransitionMs(value),
+})
+
+const nominationSweepHoldMsModel = computed({
+  get: () => Number(nominationSweepHoldMs.value ?? 100),
+  set: (value) => settingsStore.setNominationSweepHoldMs(value),
+})
+
 function volumeHintByPercent(value) {
   const percent = Number(value ?? 50)
   const gain = Number(soundVolumePercentToGain(percent) ?? 1)
@@ -100,6 +112,9 @@ function volumeHintByPercent(value) {
 const chatNotificationVolumeHint = computed(() => volumeHintByPercent(chatNotificationVolumePercentModel.value))
 const timerGongVolumeHint = computed(() => volumeHintByPercent(timerGongVolumePercentModel.value))
 const nominationSweepVolumeHint = computed(() => volumeHintByPercent(nominationSweepVolumePercentModel.value))
+const nominationSweepTimingTotalMs = computed(
+  () => Math.max(0, Number(nominationSweepTransitionMsModel.value ?? 0)) + Math.max(0, Number(nominationSweepHoldMsModel.value ?? 0)),
+)
 
 const hasCustomHotkeys = computed(() => {
   const currentHotkeys = hotkeys.value ?? {}
@@ -392,6 +407,59 @@ onBeforeUnmount(() => {
                 />
               </div>
               <small class="settings-range-hint">{{ nominationSweepVolumeHint }}</small>
+            </label>
+          </div>
+
+          <div class="settings-sound-block">
+            <div class="settings-sound-head">
+              <p class="settings-theme-title">Номинация: тайминги стрелки</p>
+              <strong class="settings-sound-percent">{{ nominationSweepTimingTotalMs }} мс шаг</strong>
+            </div>
+
+            <label class="settings-range-field">
+              <span class="settings-range-label">Анимация поворота стрелки (мс)</span>
+              <div class="settings-range-controls">
+                <input
+                  v-model.number="nominationSweepTransitionMsModel"
+                  class="settings-range-input"
+                  type="range"
+                  min="50"
+                  max="5000"
+                  step="10"
+                />
+                <input
+                  v-model.number="nominationSweepTransitionMsModel"
+                  class="settings-range-number"
+                  type="number"
+                  min="50"
+                  max="5000"
+                  step="10"
+                />
+              </div>
+              <small class="settings-range-hint">Это время движения стрелки между местами. Работает при запуске номинации ведущим.</small>
+            </label>
+
+            <label class="settings-range-field">
+              <span class="settings-range-label">Задержка стрелки на месте (мс)</span>
+              <div class="settings-range-controls">
+                <input
+                  v-model.number="nominationSweepHoldMsModel"
+                  class="settings-range-input"
+                  type="range"
+                  min="0"
+                  max="5000"
+                  step="10"
+                />
+                <input
+                  v-model.number="nominationSweepHoldMsModel"
+                  class="settings-range-number"
+                  type="number"
+                  min="0"
+                  max="5000"
+                  step="10"
+                />
+              </div>
+              <small class="settings-range-hint">Отправляется на сервер как часть запуска номинации и синхронизируется всем игрокам.</small>
             </label>
           </div>
         </section>

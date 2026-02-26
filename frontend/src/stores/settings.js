@@ -8,6 +8,12 @@ import {
 } from '@/lib/sound'
 
 const SETTINGS_STORAGE_PREFIX = 'botc.settings'
+const NOMINATION_SWEEP_TRANSITION_DEFAULT_MS = 500
+const NOMINATION_SWEEP_HOLD_DEFAULT_MS = 100
+const NOMINATION_SWEEP_TRANSITION_MIN_MS = 50
+const NOMINATION_SWEEP_TRANSITION_MAX_MS = 5000
+const NOMINATION_SWEEP_HOLD_MIN_MS = 0
+const NOMINATION_SWEEP_HOLD_MAX_MS = 5000
 
 export const HOTKEY_ACTION_IDS = Object.freeze({
   participants: 'participants',
@@ -34,6 +40,8 @@ const DEFAULT_SETTINGS = Object.freeze({
   chatNotificationVolumePercent: SOUND_VOLUME_DEFAULT_PERCENT,
   timerGongVolumePercent: SOUND_VOLUME_DEFAULT_PERCENT,
   nominationSweepVolumePercent: SOUND_VOLUME_DEFAULT_PERCENT,
+  nominationSweepTransitionMs: NOMINATION_SWEEP_TRANSITION_DEFAULT_MS,
+  nominationSweepHoldMs: NOMINATION_SWEEP_HOLD_DEFAULT_MS,
   chatTimestamps: true,
   chatSound: true,
   chatCompact: false,
@@ -102,6 +110,30 @@ function normalizeBoolean(value, fallback) {
   return fallback
 }
 
+function normalizeMsInteger(value, fallback, { min, max }) {
+  const parsed = Number(value)
+  if (!Number.isFinite(parsed)) {
+    return fallback
+  }
+
+  const rounded = Math.round(parsed)
+  return Math.min(Math.max(rounded, min), max)
+}
+
+function normalizeNominationSweepTransitionMs(value, fallback = DEFAULT_SETTINGS.nominationSweepTransitionMs) {
+  return normalizeMsInteger(value, fallback, {
+    min: NOMINATION_SWEEP_TRANSITION_MIN_MS,
+    max: NOMINATION_SWEEP_TRANSITION_MAX_MS,
+  })
+}
+
+function normalizeNominationSweepHoldMs(value, fallback = DEFAULT_SETTINGS.nominationSweepHoldMs) {
+  return normalizeMsInteger(value, fallback, {
+    min: NOMINATION_SWEEP_HOLD_MIN_MS,
+    max: NOMINATION_SWEEP_HOLD_MAX_MS,
+  })
+}
+
 function normalizeStoredSettings(rawSettings) {
   const source = rawSettings && typeof rawSettings === 'object' ? rawSettings : {}
   const legacySoundVolumePercent = normalizeSoundVolumePercent(
@@ -123,6 +155,14 @@ function normalizeStoredSettings(rawSettings) {
       source.nominationSweepVolumePercent,
       legacySoundVolumePercent,
     ),
+    nominationSweepTransitionMs: normalizeNominationSweepTransitionMs(
+      source.nominationSweepTransitionMs,
+      DEFAULT_SETTINGS.nominationSweepTransitionMs,
+    ),
+    nominationSweepHoldMs: normalizeNominationSweepHoldMs(
+      source.nominationSweepHoldMs,
+      DEFAULT_SETTINGS.nominationSweepHoldMs,
+    ),
     chatTimestamps: normalizeBoolean(source.chatTimestamps, DEFAULT_SETTINGS.chatTimestamps),
     chatSound: normalizeBoolean(source.chatSound, DEFAULT_SETTINGS.chatSound),
     chatCompact: normalizeBoolean(source.chatCompact, DEFAULT_SETTINGS.chatCompact),
@@ -139,6 +179,8 @@ export const useSettingsStore = defineStore('settings', () => {
   const chatNotificationVolumePercent = ref(DEFAULT_SETTINGS.chatNotificationVolumePercent)
   const timerGongVolumePercent = ref(DEFAULT_SETTINGS.timerGongVolumePercent)
   const nominationSweepVolumePercent = ref(DEFAULT_SETTINGS.nominationSweepVolumePercent)
+  const nominationSweepTransitionMs = ref(DEFAULT_SETTINGS.nominationSweepTransitionMs)
+  const nominationSweepHoldMs = ref(DEFAULT_SETTINGS.nominationSweepHoldMs)
   const chatTimestamps = ref(DEFAULT_SETTINGS.chatTimestamps)
   const chatSound = ref(DEFAULT_SETTINGS.chatSound)
   const chatCompact = ref(DEFAULT_SETTINGS.chatCompact)
@@ -169,6 +211,14 @@ export const useSettingsStore = defineStore('settings', () => {
       nextState.nominationSweepVolumePercent,
       DEFAULT_SETTINGS.nominationSweepVolumePercent,
     )
+    nominationSweepTransitionMs.value = normalizeNominationSweepTransitionMs(
+      nextState.nominationSweepTransitionMs,
+      DEFAULT_SETTINGS.nominationSweepTransitionMs,
+    )
+    nominationSweepHoldMs.value = normalizeNominationSweepHoldMs(
+      nextState.nominationSweepHoldMs,
+      DEFAULT_SETTINGS.nominationSweepHoldMs,
+    )
     chatTimestamps.value = normalizeBoolean(nextState.chatTimestamps, DEFAULT_SETTINGS.chatTimestamps)
     chatSound.value = normalizeBoolean(nextState.chatSound, DEFAULT_SETTINGS.chatSound)
     chatCompact.value = normalizeBoolean(nextState.chatCompact, DEFAULT_SETTINGS.chatCompact)
@@ -197,6 +247,8 @@ export const useSettingsStore = defineStore('settings', () => {
       chatNotificationVolumePercent: normalizeSoundVolumePercent(chatNotificationVolumePercent.value),
       timerGongVolumePercent: normalizeSoundVolumePercent(timerGongVolumePercent.value),
       nominationSweepVolumePercent: normalizeSoundVolumePercent(nominationSweepVolumePercent.value),
+      nominationSweepTransitionMs: normalizeNominationSweepTransitionMs(nominationSweepTransitionMs.value),
+      nominationSweepHoldMs: normalizeNominationSweepHoldMs(nominationSweepHoldMs.value),
       chatTimestamps: Boolean(chatTimestamps.value),
       chatSound: Boolean(chatSound.value),
       chatCompact: Boolean(chatCompact.value),
@@ -231,6 +283,14 @@ export const useSettingsStore = defineStore('settings', () => {
     nominationSweepVolumePercent.value = normalizeSoundVolumePercent(value)
   }
 
+  function setNominationSweepTransitionMs(value) {
+    nominationSweepTransitionMs.value = normalizeNominationSweepTransitionMs(value)
+  }
+
+  function setNominationSweepHoldMs(value) {
+    nominationSweepHoldMs.value = normalizeNominationSweepHoldMs(value)
+  }
+
   function setHotkey(actionId, code) {
     const normalizedActionId = String(actionId ?? '').trim()
     if (!Object.values(HOTKEY_ACTION_IDS).includes(normalizedActionId)) {
@@ -261,6 +321,8 @@ export const useSettingsStore = defineStore('settings', () => {
       chatNotificationVolumePercent,
       timerGongVolumePercent,
       nominationSweepVolumePercent,
+      nominationSweepTransitionMs,
+      nominationSweepHoldMs,
       chatTimestamps,
       chatSound,
       chatCompact,
@@ -278,17 +340,21 @@ export const useSettingsStore = defineStore('settings', () => {
     soundVolumePercent,
     soundVolumeGain,
     chatNotificationVolumePercent,
-    timerGongVolumePercent,
-    nominationSweepVolumePercent,
-    chatTimestamps,
-    chatSound,
-    chatCompact,
+      timerGongVolumePercent,
+      nominationSweepVolumePercent,
+      nominationSweepTransitionMs,
+      nominationSweepHoldMs,
+      chatTimestamps,
+      chatSound,
+      chatCompact,
     hotkeys,
     initialize,
     setSoundVolumePercent,
     setChatNotificationVolumePercent,
     setTimerGongVolumePercent,
     setNominationSweepVolumePercent,
+    setNominationSweepTransitionMs,
+    setNominationSweepHoldMs,
     setHotkey,
     resetHotkeys,
   }

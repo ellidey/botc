@@ -42,6 +42,11 @@ Route::middleware(['auth:sanctum', 'sanctum.sliding'])->group(function (): void 
     Route::patch('/rooms/{identifier}/script', [RoomController::class, 'updateScript']);
     Route::patch('/rooms/{identifier}/timer', [RoomController::class, 'updateTimer']);
     Route::delete('/rooms/{identifier}/timer', [RoomController::class, 'clearTimer']);
+    Route::patch('/rooms/{identifier}/nomination', [RoomController::class, 'updateNomination']);
+    Route::post('/rooms/{identifier}/nomination/start', [RoomController::class, 'startNominationProcess']);
+    Route::post('/rooms/{identifier}/nomination/mark', [RoomController::class, 'toggleNominationMark']);
+    Route::patch('/rooms/{identifier}/mark-seat', [RoomController::class, 'toggleMarkedSeat']);
+    Route::delete('/rooms/{identifier}/nomination', [RoomController::class, 'clearNomination']);
     Route::patch('/rooms/{identifier}/hand', [RoomController::class, 'updateHandRaised']);
     Route::patch('/rooms/{identifier}/seat', [RoomController::class, 'updateSeat']);
     Route::post('/rooms/{identifier}/seat/release', [RoomController::class, 'releaseSeatForUser']);

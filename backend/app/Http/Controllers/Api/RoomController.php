@@ -29,6 +29,11 @@ use Symfony\Component\HttpFoundation\Response;
 class RoomController extends Controller
 {
     private const DEFAULT_TABLE_SEAT_IDS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+    private const NOMINATION_COUNTDOWN_SECONDS = 3;
+    private const NOMINATION_TOKEN_FLIP_ANIMATION_MS = 500;
+    private const NOMINATION_TOKEN_FLIP_STAGGER_MS = 50;
+    private const NOMINATION_SWEEP_STEP_MS = 600;
+    private const NOMINATION_SWEEP_TRANSITION_MS = 500;
 
     public function __construct(
         private readonly RoomPresenceBroadcaster $roomPresenceBroadcaster,
@@ -124,6 +129,9 @@ class RoomController extends Controller
                 'id',
                 'identifier',
                 'table_seat_ids',
+                'nomination_state',
+                'marked_seat_id',
+                'marked_seat_ids',
                 'timer_duration_seconds',
                 'timer_started_at',
                 'timer_ends_at',
@@ -156,6 +164,9 @@ class RoomController extends Controller
                     'id' => $room->id,
                     'identifier' => $room->identifier,
                     'table_seat_ids' => $this->normalizeRoomSeatIds($room->table_seat_ids),
+                    'nomination' => $this->serializeRoomNominationPayload($room),
+                    'marked_seat_id' => $this->extractSeatNumber($room->marked_seat_id),
+                    'marked_seat_ids' => $this->normalizeStoredMarkedSeatIds($room->marked_seat_ids, $room->marked_seat_id),
                     'timer' => $this->serializeRoomTimerPayload($room),
                 ],
                 'members' => $this->roomPresenceBroadcaster->membersSnapshot($room),
@@ -394,6 +405,291 @@ class RoomController extends Controller
                 'timer' => $timerPayload,
             ],
             'message' => 'Таймер остановлен.',
+        ]);
+    }
+
+    /**
+     * Start or replace current nomination pair (storyteller only).
+     */
+    public function updateNomination(Request $request, string $identifier): JsonResponse
+    {
+        $validated = $request->validate([
+            'nominator_seat_id' => ['required', 'integer', 'min:1', 'max:20'],
+            'nominee_seat_id' => ['required', 'integer', 'min:1', 'max:20'],
+        ]);
+
+        $room = Room::query()
+            ->select(['id', 'identifier', 'creator_id', 'table_seat_ids', 'nomination_state', 'marked_seat_id', 'marked_seat_ids'])
+            ->where('identifier', $identifier)
+            ->firstOrFail();
+
+        $user = $request->user();
+        if ((int) $user->room_id !== (int) $room->id) {
+            return response()->json(['message' => 'Вы не находитесь в этой комнате.'], Response::HTTP_FORBIDDEN);
+        }
+
+        if (trim((string) $user->table_seat) !== 'storyteller') {
+            return response()->json(['message' => 'Только ведущий может управлять номинацией.'], Response::HTTP_FORBIDDEN);
+        }
+
+        $nominatorSeatId = (int) $validated['nominator_seat_id'];
+        $nomineeSeatId = (int) $validated['nominee_seat_id'];
+        if ($nominatorSeatId === $nomineeSeatId) {
+            return response()->json(['message' => 'Номинирующий и номинируемый должны отличаться.'], Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+
+        $visibleSeatIds = $this->visibleRoomSeatIds($room);
+        if (! in_array($nominatorSeatId, $visibleSeatIds, true) || ! in_array($nomineeSeatId, $visibleSeatIds, true)) {
+            return response()->json(['message' => 'Одно из мест отсутствует на столе.'], Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+
+        $room->forceFill([
+            'nomination_state' => [
+                'version' => 1,
+                'nominator_seat_id' => $nominatorSeatId,
+                'nominee_seat_id' => $nomineeSeatId,
+                'marked_seat_ids' => $this->normalizeStoredMarkedSeatIds($room->marked_seat_ids, $room->marked_seat_id),
+                'process' => null,
+            ],
+        ])->save();
+
+        $this->resetRaisedHandsForRoom($room);
+
+        $nominationPayload = $this->serializeRoomNominationPayload($room->fresh() ?? $room);
+        $this->roomPresenceBroadcaster->broadcastNominationUpdated($room, $nominationPayload);
+
+        return response()->json([
+            'data' => [
+                'nomination' => $nominationPayload,
+                'marked_seat_id' => $this->extractSeatNumber($room->marked_seat_id),
+                'marked_seat_ids' => $this->normalizeStoredMarkedSeatIds($room->marked_seat_ids, $room->marked_seat_id),
+            ],
+            'message' => 'Номинация выбрана.',
+        ]);
+    }
+
+    /**
+     * Start nomination process (countdown/sweep) for current nomination (storyteller only).
+     */
+    public function startNominationProcess(Request $request, string $identifier): JsonResponse
+    {
+        $validated = $request->validate([
+            'with_countdown' => ['nullable', 'boolean'],
+            'sweep_step_ms' => ['nullable', 'integer', 'min:1', 'max:10000'],
+            'sweep_transition_ms' => ['nullable', 'integer', 'min:0', 'max:10000'],
+        ]);
+
+        $room = Room::query()
+            ->select(['id', 'identifier', 'creator_id', 'table_seat_ids', 'nomination_state', 'marked_seat_id', 'marked_seat_ids'])
+            ->where('identifier', $identifier)
+            ->firstOrFail();
+
+        $user = $request->user();
+        if ((int) $user->room_id !== (int) $room->id) {
+            return response()->json(['message' => 'Вы не находитесь в этой комнате.'], Response::HTTP_FORBIDDEN);
+        }
+
+        if (trim((string) $user->table_seat) !== 'storyteller') {
+            return response()->json(['message' => 'Только ведущий может управлять номинацией.'], Response::HTTP_FORBIDDEN);
+        }
+
+        $nominationState = $this->normalizeStoredNominationState($room->nomination_state);
+        if ($nominationState === null) {
+            return response()->json(['message' => 'Номинация не выбрана.'], Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+
+        $nominatorSeatId = (int) ($nominationState['nominator_seat_id'] ?? 0);
+        $nomineeSeatId = (int) ($nominationState['nominee_seat_id'] ?? 0);
+        $visibleSeatIds = $this->visibleRoomSeatIds($room);
+        if (! in_array($nominatorSeatId, $visibleSeatIds, true) || ! in_array($nomineeSeatId, $visibleSeatIds, true)) {
+            return response()->json(['message' => 'Номинация больше невалидна для текущего стола.'], Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+
+        $withCountdown = (bool) ($validated['with_countdown'] ?? false);
+        $requestedSweepStepMs = array_key_exists('sweep_step_ms', $validated)
+            ? max(1, (int) $validated['sweep_step_ms'])
+            : self::NOMINATION_SWEEP_STEP_MS;
+        $requestedSweepTransitionMs = array_key_exists('sweep_transition_ms', $validated)
+            ? max(0, (int) $validated['sweep_transition_ms'])
+            : self::NOMINATION_SWEEP_TRANSITION_MS;
+        $sweepStepMs = max(1, $requestedSweepStepMs);
+        $sweepTransitionMs = min($sweepStepMs, $requestedSweepTransitionMs);
+        $now = now();
+        $tokenFlipSeatIds = $visibleSeatIds;
+        $tokenFlipTotalDurationMs = $this->computeNominationTokenFlipTotalDurationMs($tokenFlipSeatIds);
+        $sweepSeatIds = $this->buildNominationSweepSeatIds($visibleSeatIds, $nomineeSeatId);
+        $sweepStartsAt = $withCountdown
+            ? (clone $now)->addSeconds(self::NOMINATION_COUNTDOWN_SECONDS)
+            : (clone $now)->addMilliseconds($tokenFlipTotalDurationMs);
+
+        $nominationState['marked_seat_ids'] = $this->normalizeStoredMarkedSeatIds($room->marked_seat_ids, $room->marked_seat_id);
+        $nominationState['process'] = [
+            'started_at' => $this->formatIso8601Milliseconds($now),
+            'with_countdown' => $withCountdown,
+            'countdown_seconds' => self::NOMINATION_COUNTDOWN_SECONDS,
+            'token_flip_animation_ms' => self::NOMINATION_TOKEN_FLIP_ANIMATION_MS,
+            'token_flip_stagger_ms' => self::NOMINATION_TOKEN_FLIP_STAGGER_MS,
+            'token_flip_seat_ids' => $tokenFlipSeatIds,
+            'sweep_starts_at' => $this->formatIso8601Milliseconds($sweepStartsAt),
+            'sweep_step_ms' => $sweepStepMs,
+            'sweep_transition_ms' => $sweepTransitionMs,
+            'sweep_seat_ids' => $sweepSeatIds,
+        ];
+
+        $room->forceFill([
+            'nomination_state' => $nominationState,
+        ])->save();
+
+        $nominationPayload = $this->serializeRoomNominationPayload($room->fresh() ?? $room);
+        $this->roomPresenceBroadcaster->broadcastNominationUpdated($room, $nominationPayload);
+
+        return response()->json([
+            'data' => [
+                'nomination' => $nominationPayload,
+                'marked_seat_id' => $this->extractSeatNumber($room->marked_seat_id),
+                'marked_seat_ids' => $this->normalizeStoredMarkedSeatIds($room->marked_seat_ids, $room->marked_seat_id),
+            ],
+            'message' => 'Процесс номинации запущен.',
+        ]);
+    }
+
+    /**
+     * Toggle mark on current nomination seat (storyteller only).
+     */
+    public function toggleNominationMark(Request $request, string $identifier): JsonResponse
+    {
+        $room = Room::query()
+            ->select(['id', 'identifier', 'creator_id', 'table_seat_ids', 'nomination_state', 'marked_seat_id', 'marked_seat_ids'])
+            ->where('identifier', $identifier)
+            ->firstOrFail();
+
+        $user = $request->user();
+        if ((int) $user->room_id !== (int) $room->id) {
+            return response()->json(['message' => 'Вы не находитесь в этой комнате.'], Response::HTTP_FORBIDDEN);
+        }
+
+        if (trim((string) $user->table_seat) !== 'storyteller') {
+            return response()->json(['message' => 'Только ведущий может управлять номинацией.'], Response::HTTP_FORBIDDEN);
+        }
+
+        $nominationState = $this->normalizeStoredNominationState($room->nomination_state);
+        if ($nominationState === null) {
+            return response()->json(['message' => 'Номинация не выбрана.'], Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+
+        $currentSeatId = $this->resolveCurrentNominationMarkSeatId($nominationState);
+        if ($currentSeatId === null) {
+            return response()->json(['message' => 'Нет активного места для отметки.'], Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+
+        $markedSeatIds = $this->normalizeStoredMarkedSeatIds($room->marked_seat_ids, $room->marked_seat_id);
+        $markedSeatIds = in_array($currentSeatId, $markedSeatIds, true) ? [] : [$currentSeatId];
+
+        $nominationState['marked_seat_ids'] = $markedSeatIds;
+        $room->forceFill([
+            'nomination_state' => $nominationState,
+            'marked_seat_id' => $this->extractSeatNumber($markedSeatIds[0] ?? null),
+            'marked_seat_ids' => $markedSeatIds,
+        ])->save();
+
+        $nominationPayload = $this->serializeRoomNominationPayload($room->fresh() ?? $room);
+        $this->roomPresenceBroadcaster->broadcastNominationUpdated($room, $nominationPayload);
+
+        return response()->json([
+            'data' => [
+                'nomination' => $nominationPayload,
+                'marked_seat_id' => $this->extractSeatNumber($room->marked_seat_id),
+                'marked_seat_ids' => $this->normalizeStoredMarkedSeatIds($room->marked_seat_ids, $room->marked_seat_id),
+            ],
+            'message' => 'Отметка обновлена.',
+        ]);
+    }
+
+    /**
+     * Toggle persistent marked seat (storyteller only).
+     */
+    public function toggleMarkedSeat(Request $request, string $identifier): JsonResponse
+    {
+        $room = Room::query()
+            ->select(['id', 'identifier', 'creator_id', 'nomination_state', 'marked_seat_id', 'marked_seat_ids'])
+            ->where('identifier', $identifier)
+            ->firstOrFail();
+
+        $user = $request->user();
+        if ((int) $user->room_id !== (int) $room->id) {
+            return response()->json(['message' => 'Вы не находитесь в этой комнате.'], Response::HTTP_FORBIDDEN);
+        }
+
+        if (trim((string) $user->table_seat) !== 'storyteller') {
+            return response()->json(['message' => 'Только ведущий может управлять меткой.'], Response::HTTP_FORBIDDEN);
+        }
+
+        $seatId = $this->extractSeatNumber($request->input('seat_id', $request->input('seatId')));
+        if ($seatId === null) {
+            return response()->json(['message' => 'Некорректное место для метки.'], Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+        $markedSeatIds = $this->normalizeStoredMarkedSeatIds($room->marked_seat_ids, $room->marked_seat_id);
+        $markedSeatIds = in_array($seatId, $markedSeatIds, true) ? [] : [$seatId];
+
+        $nominationState = $this->normalizeStoredNominationState($room->nomination_state);
+        if ($nominationState !== null) {
+            $nominationState['marked_seat_ids'] = $markedSeatIds;
+        }
+
+        $room->forceFill([
+            'nomination_state' => $nominationState,
+            'marked_seat_id' => $this->extractSeatNumber($markedSeatIds[0] ?? null),
+            'marked_seat_ids' => $markedSeatIds,
+        ])->save();
+
+        $freshRoom = $room->fresh() ?? $room;
+        $nominationPayload = $this->serializeRoomNominationPayload($freshRoom);
+        $this->roomPresenceBroadcaster->broadcastNominationUpdated($freshRoom, $nominationPayload);
+
+        return response()->json([
+            'data' => [
+                'nomination' => $nominationPayload,
+                'marked_seat_id' => $this->extractSeatNumber($freshRoom->marked_seat_id),
+                'marked_seat_ids' => $this->normalizeStoredMarkedSeatIds($freshRoom->marked_seat_ids, $freshRoom->marked_seat_id),
+            ],
+            'message' => 'Метка обновлена.',
+        ]);
+    }
+
+    /**
+     * Clear current nomination (storyteller only).
+     */
+    public function clearNomination(Request $request, string $identifier): JsonResponse
+    {
+        $room = Room::query()
+            ->select(['id', 'identifier', 'creator_id', 'nomination_state', 'marked_seat_id', 'marked_seat_ids'])
+            ->where('identifier', $identifier)
+            ->firstOrFail();
+
+        $user = $request->user();
+        if ((int) $user->room_id !== (int) $room->id) {
+            return response()->json(['message' => 'Вы не находитесь в этой комнате.'], Response::HTTP_FORBIDDEN);
+        }
+
+        if (trim((string) $user->table_seat) !== 'storyteller') {
+            return response()->json(['message' => 'Только ведущий может управлять номинацией.'], Response::HTTP_FORBIDDEN);
+        }
+
+        if ($room->nomination_state !== null) {
+            $room->forceFill([
+                'nomination_state' => null,
+            ])->save();
+        }
+
+        $this->roomPresenceBroadcaster->broadcastNominationUpdated($room, null);
+
+        return response()->json([
+            'data' => [
+                'nomination' => null,
+                'marked_seat_id' => $this->extractSeatNumber($room->marked_seat_id),
+                'marked_seat_ids' => $this->normalizeStoredMarkedSeatIds($room->marked_seat_ids, $room->marked_seat_id),
+            ],
+            'message' => 'Номинация закрыта.',
         ]);
     }
 
@@ -1096,6 +1392,57 @@ class RoomController extends Controller
     }
 
     /**
+     * Normalize room chairs list from payload/storage preserving original order.
+     *
+     * @param  mixed  $value
+     * @return array<int, int>
+     */
+    private function normalizeRoomSeatIdsPreserveOrder(mixed $value): array
+    {
+        if (is_string($value)) {
+            $decoded = json_decode($value, true);
+            if (json_last_error() === JSON_ERROR_NONE) {
+                $value = $decoded;
+            }
+        }
+
+        if (! is_array($value)) {
+            return [];
+        }
+
+        $seenSeatIds = [];
+        $orderedSeatIds = [];
+
+        foreach ($value as $seatId) {
+            $parsedSeatId = $this->extractSeatNumber($seatId);
+            if ($parsedSeatId === null || isset($seenSeatIds[$parsedSeatId])) {
+                continue;
+            }
+
+            $seenSeatIds[$parsedSeatId] = true;
+            $orderedSeatIds[] = $parsedSeatId;
+        }
+
+        return $orderedSeatIds;
+    }
+
+    /**
+     * Normalize persistent marked seats from storage (supports legacy single mark).
+     *
+     * @return array<int, int>
+     */
+    private function normalizeStoredMarkedSeatIds(mixed $markedSeatIdsValue, mixed $legacyMarkedSeatId = null): array
+    {
+        $normalizedSeatIds = $this->normalizeRoomSeatIds($markedSeatIdsValue);
+        if ($normalizedSeatIds !== []) {
+            return [$normalizedSeatIds[0]];
+        }
+
+        $legacySeatId = $this->extractSeatNumber($legacyMarkedSeatId);
+        return $legacySeatId === null ? [] : [$legacySeatId];
+    }
+
+    /**
      * Parse numeric seat from room user seat value.
      */
     private function extractSeatNumber(mixed $tableSeat): ?int
@@ -1174,6 +1521,158 @@ class RoomController extends Controller
         ksort($merged);
 
         return array_values($merged);
+    }
+
+    /**
+     * Build current visible seat ids for room (configured + occupied).
+     *
+     * @return array<int, int>
+     */
+    private function visibleRoomSeatIds(Room $room): array
+    {
+        return $this->mergeSeatIds(
+            $this->normalizeRoomSeatIds($room->table_seat_ids),
+            $this->occupiedRoomSeatIds($room),
+        );
+    }
+
+    /**
+     * @param  mixed  $value
+     * @return array<string, mixed>|null
+     */
+    private function normalizeStoredNominationState(mixed $value): ?array
+    {
+        if (is_string($value)) {
+            $decoded = json_decode($value, true);
+            if (json_last_error() === JSON_ERROR_NONE) {
+                $value = $decoded;
+            }
+        }
+
+        if (! is_array($value)) {
+            return null;
+        }
+
+        $nominatorSeatId = $this->extractSeatNumber($value['nominator_seat_id'] ?? null);
+        $nomineeSeatId = $this->extractSeatNumber($value['nominee_seat_id'] ?? null);
+        if ($nominatorSeatId === null || $nomineeSeatId === null || $nominatorSeatId === $nomineeSeatId) {
+            return null;
+        }
+
+        $normalized = [
+            'version' => 1,
+            'nominator_seat_id' => $nominatorSeatId,
+            'nominee_seat_id' => $nomineeSeatId,
+            'marked_seat_ids' => $this->normalizeRoomSeatIds($value['marked_seat_ids'] ?? []),
+            'process' => null,
+        ];
+
+        $process = $value['process'] ?? null;
+        if (! is_array($process)) {
+            return $normalized;
+        }
+
+        $tokenFlipSeatIds = $this->normalizeRoomSeatIdsPreserveOrder($process['token_flip_seat_ids'] ?? []);
+        $sweepSeatIds = $this->normalizeRoomSeatIdsPreserveOrder($process['sweep_seat_ids'] ?? []);
+        $tokenFlipAnimationMs = is_numeric($process['token_flip_animation_ms'] ?? null)
+            ? max(0, (int) $process['token_flip_animation_ms'])
+            : self::NOMINATION_TOKEN_FLIP_ANIMATION_MS;
+        $tokenFlipStaggerMs = is_numeric($process['token_flip_stagger_ms'] ?? null)
+            ? max(0, (int) $process['token_flip_stagger_ms'])
+            : self::NOMINATION_TOKEN_FLIP_STAGGER_MS;
+        $sweepStepMs = is_numeric($process['sweep_step_ms'] ?? null)
+            ? max(1, (int) $process['sweep_step_ms'])
+            : self::NOMINATION_SWEEP_STEP_MS;
+        $sweepTransitionMs = is_numeric($process['sweep_transition_ms'] ?? null)
+            ? max(0, (int) $process['sweep_transition_ms'])
+            : self::NOMINATION_SWEEP_TRANSITION_MS;
+        $countdownSeconds = is_numeric($process['countdown_seconds'] ?? null)
+            ? max(0, (int) $process['countdown_seconds'])
+            : self::NOMINATION_COUNTDOWN_SECONDS;
+
+        $startedAt = is_string($process['started_at'] ?? null) ? trim((string) $process['started_at']) : '';
+        $sweepStartsAt = is_string($process['sweep_starts_at'] ?? null) ? trim((string) $process['sweep_starts_at']) : '';
+        if ($startedAt === '' || $sweepStartsAt === '') {
+            return $normalized;
+        }
+
+        $normalized['process'] = [
+            'started_at' => $startedAt,
+            'with_countdown' => (bool) ($process['with_countdown'] ?? false),
+            'countdown_seconds' => $countdownSeconds,
+            'token_flip_animation_ms' => $tokenFlipAnimationMs,
+            'token_flip_stagger_ms' => $tokenFlipStaggerMs,
+            'token_flip_seat_ids' => $tokenFlipSeatIds,
+            'sweep_starts_at' => $sweepStartsAt,
+            'sweep_step_ms' => $sweepStepMs,
+            'sweep_transition_ms' => $sweepTransitionMs,
+            'sweep_seat_ids' => $sweepSeatIds,
+        ];
+
+        return $normalized;
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    private function serializeRoomNominationPayload(Room $room): ?array
+    {
+        $nominationState = $this->normalizeStoredNominationState($room->nomination_state);
+        if ($nominationState === null) {
+            return null;
+        }
+
+        $nominationState['server_now'] = $this->formatIso8601Milliseconds(now());
+
+        return $nominationState;
+    }
+
+    /**
+     * @param  array<int, int>  $visibleSeatIds
+     * @return array<int, int>
+     */
+    private function buildNominationSweepSeatIds(array $visibleSeatIds, int $nomineeSeatId): array
+    {
+        $normalizedVisibleSeatIds = $this->normalizeRoomSeatIds($visibleSeatIds);
+        if ($normalizedVisibleSeatIds === []) {
+            return [];
+        }
+
+        $startIndex = array_search($nomineeSeatId, $normalizedVisibleSeatIds, true);
+        if (! is_int($startIndex)) {
+            return $normalizedVisibleSeatIds;
+        }
+
+        $ordered = [];
+        $seatCount = count($normalizedVisibleSeatIds);
+        for ($offset = 0; $offset < $seatCount; $offset++) {
+            $ordered[] = $normalizedVisibleSeatIds[($startIndex + $offset) % $seatCount];
+        }
+
+        return $ordered;
+    }
+
+    /**
+     * @param  array<int, int>  $seatIds
+     */
+    private function computeNominationTokenFlipTotalDurationMs(array $seatIds): int
+    {
+        $count = count($this->normalizeRoomSeatIds($seatIds));
+        if ($count <= 0) {
+            return 0;
+        }
+
+        return self::NOMINATION_TOKEN_FLIP_ANIMATION_MS
+            + (($count - 1) * self::NOMINATION_TOKEN_FLIP_STAGGER_MS)
+            + 20;
+    }
+
+    /**
+     * @param  array<string, mixed>  $nominationState
+     */
+    private function resolveCurrentNominationMarkSeatId(array $nominationState): ?int
+    {
+        return $this->extractSeatNumber($nominationState['nominee_seat_id'] ?? null);
     }
 
     /**
@@ -1272,6 +1771,27 @@ class RoomController extends Controller
         ];
     }
 
+    private function formatIso8601Milliseconds(\DateTimeInterface $value): string
+    {
+        return $value->format('Y-m-d\TH:i:s.vP');
+    }
+
+    private function parseIso8601Milliseconds(mixed $value): ?int
+    {
+        $raw = is_string($value) ? trim($value) : '';
+        if ($raw === '') {
+            return null;
+        }
+
+        try {
+            $date = new \DateTimeImmutable($raw);
+        } catch (\Throwable) {
+            return null;
+        }
+
+        return ((int) $date->format('U') * 1000) + (int) $date->format('v');
+    }
+
     private function resolveStorytellerForRoom(Room $room): ?User
     {
         return User::query()
@@ -1279,5 +1799,30 @@ class RoomController extends Controller
             ->where('room_id', $room->id)
             ->where('table_seat', 'storyteller')
             ->first();
+    }
+
+    private function resetRaisedHandsForRoom(Room $room): void
+    {
+        if ($room->id === null) {
+            return;
+        }
+
+        $raisedUsers = User::query()
+            ->select(['id', 'room_id', 'hand_raised'])
+            ->where('room_id', $room->id)
+            ->where('hand_raised', true)
+            ->get();
+
+        if ($raisedUsers->isEmpty()) {
+            return;
+        }
+
+        User::query()
+            ->whereKey($raisedUsers->pluck('id')->all())
+            ->update(['hand_raised' => false]);
+
+        foreach ($raisedUsers as $raisedUser) {
+            $this->roomPresenceBroadcaster->broadcastHandRaisedUpdated($room, $raisedUser, false);
+        }
     }
 }

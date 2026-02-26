@@ -189,6 +189,8 @@ export function usePlayRoom({
   const roomScriptImageFailed = ref(false)
   const availableScripts = ref([])
   const roomTimer = ref(createEmptyRoomTimerState())
+  const roomNomination = ref(null)
+  const roomMarkedSeatIds = ref([])
 
   const roomMembers = ref([])
   const roomSeatIds = ref([...DEFAULT_TABLE_SEAT_IDS])
@@ -196,6 +198,7 @@ export function usePlayRoom({
   const seatUpdating = ref(false)
   const seatReleaseUpdating = ref(false)
   const handUpdating = ref(false)
+  const nominationUpdating = ref(false)
   const chairsUpdating = ref(false)
   const scriptsLoading = ref(false)
   const scriptUpdating = ref(false)
@@ -336,6 +339,56 @@ export function usePlayRoom({
     }
 
     stopRoomTimerTicker()
+  }
+
+  function applyRoomNomination(nominationPayload) {
+    if (!nominationPayload || typeof nominationPayload !== 'object') {
+      roomNomination.value = null
+      return
+    }
+
+    const nomination = { ...nominationPayload }
+    if (Array.isArray(nomination.marked_seat_ids)) {
+      nomination.marked_seat_ids = normalizeRoomMarkedSeatIds(nomination.marked_seat_ids)
+    }
+
+    if (nomination.process && typeof nomination.process === 'object') {
+      nomination.process = { ...nomination.process }
+      if (Array.isArray(nomination.process.token_flip_seat_ids)) {
+        nomination.process.token_flip_seat_ids = [...nomination.process.token_flip_seat_ids]
+      }
+      if (Array.isArray(nomination.process.sweep_seat_ids)) {
+        nomination.process.sweep_seat_ids = [...nomination.process.sweep_seat_ids]
+      }
+    }
+
+    roomNomination.value = nomination
+  }
+
+  function normalizeRoomMarkedSeatIds(values, legacyValue = null) {
+    const uniqueSeatIds = new Set()
+    if (Array.isArray(values)) {
+      values.forEach((value) => {
+        const seatId = Number(value)
+        if (Number.isInteger(seatId) && seatId >= 1 && seatId <= MAX_TABLE_SEAT_ID) {
+          uniqueSeatIds.add(seatId)
+        }
+      })
+    }
+
+    if (uniqueSeatIds.size === 0) {
+      const legacySeatId = Number(legacyValue)
+      if (Number.isInteger(legacySeatId) && legacySeatId >= 1 && legacySeatId <= MAX_TABLE_SEAT_ID) {
+        uniqueSeatIds.add(legacySeatId)
+      }
+    }
+
+    const normalized = [...uniqueSeatIds].sort((left, right) => left - right)
+    return normalized.length > 1 ? [normalized[0]] : normalized
+  }
+
+  function applyRoomMarkedSeatIds(values, legacyValue = null) {
+    roomMarkedSeatIds.value = normalizeRoomMarkedSeatIds(values, legacyValue)
   }
 
   function applyRoomScript(script) {
@@ -672,6 +725,12 @@ export function usePlayRoom({
       return
     }
 
+    if (eventName === '.room.nomination.updated') {
+      applyRoomNomination(event?.nomination ?? null)
+      applyRoomMarkedSeatIds(event?.marked_seat_ids, event?.marked_seat_id)
+      return
+    }
+
     if (eventName === '.room.script.updated') {
       const nextScript = event?.script ?? null
       if (nextScript && typeof nextScript === 'object') {
@@ -896,6 +955,7 @@ export function usePlayRoom({
     if (!authStore.isAuthenticated || !identifier) {
       applyRoomMembers([])
       applyRoomSeatIds(DEFAULT_TABLE_SEAT_IDS)
+      applyRoomNomination(null)
       applyRoomTimer(null)
       roomPresenceRoomId.value = null
       clearRoomPresenceChannel()
@@ -931,6 +991,8 @@ export function usePlayRoom({
       const members = Array.isArray(data?.data?.members) ? data.data.members : []
       applyRoomMembers(members)
       applyRoomSeatIds(data?.data?.room?.table_seat_ids)
+      applyRoomNomination(data?.data?.room?.nomination ?? null)
+      applyRoomMarkedSeatIds(data?.data?.room?.marked_seat_ids, data?.data?.room?.marked_seat_id)
       applyRoomTimer(data?.data?.room?.timer ?? null)
 
       const nextRoomId = Number(data?.data?.room?.id)
@@ -945,6 +1007,9 @@ export function usePlayRoom({
     } catch {
       if (!silent) {
         applyRoomMembers([])
+      }
+      if (!silent) {
+        applyRoomNomination(null)
       }
 
       startRoomPresencePolling()
@@ -1225,6 +1290,174 @@ export function usePlayRoom({
     }
   }
 
+  async function updateRoomNominationOnServer({ nominatorSeatId, nomineeSeatId }) {
+    if (nominationUpdating.value || !authStore.isAuthenticated || !isStorytellerUser.value) {
+      return null
+    }
+
+    const identifier = roomIdentifier.value
+    if (!identifier) {
+      return null
+    }
+
+    const sourceSeatId = Number(nominatorSeatId)
+    const targetSeatId = Number(nomineeSeatId)
+    if (
+      !Number.isInteger(sourceSeatId) ||
+      sourceSeatId < 1 ||
+      !Number.isInteger(targetSeatId) ||
+      targetSeatId < 1 ||
+      sourceSeatId === targetSeatId
+    ) {
+      return null
+    }
+
+    nominationUpdating.value = true
+
+    try {
+      const { data } = await apiClient.patch(`/rooms/${encodeURIComponent(identifier)}/nomination`, {
+        nominator_seat_id: sourceSeatId,
+        nominee_seat_id: targetSeatId,
+      })
+
+      const nextNomination = data?.data?.nomination ?? null
+      applyRoomNomination(nextNomination)
+      applyRoomMarkedSeatIds(data?.data?.marked_seat_ids, data?.data?.marked_seat_id)
+      return nextNomination
+    } catch {
+      await loadRoomPresence({ silent: true })
+      return null
+    } finally {
+      nominationUpdating.value = false
+    }
+  }
+
+  async function startRoomNominationProcessOnServer({ withCountdown, sweepStepMs, sweepTransitionMs } = {}) {
+    if (nominationUpdating.value || !authStore.isAuthenticated || !isStorytellerUser.value) {
+      return null
+    }
+
+    const identifier = roomIdentifier.value
+    if (!identifier) {
+      return null
+    }
+
+    nominationUpdating.value = true
+
+    try {
+      const requestPayload = {
+        with_countdown: Boolean(withCountdown),
+      }
+      const normalizedSweepStepMs = Math.round(Number(sweepStepMs))
+      const normalizedSweepTransitionMs = Math.round(Number(sweepTransitionMs))
+
+      if (Number.isInteger(normalizedSweepStepMs) && normalizedSweepStepMs > 0) {
+        requestPayload.sweep_step_ms = normalizedSweepStepMs
+      }
+
+      if (Number.isInteger(normalizedSweepTransitionMs) && normalizedSweepTransitionMs >= 0) {
+        requestPayload.sweep_transition_ms = normalizedSweepTransitionMs
+      }
+
+      const { data } = await apiClient.post(`/rooms/${encodeURIComponent(identifier)}/nomination/start`, {
+        ...requestPayload,
+      })
+      const nextNomination = data?.data?.nomination ?? null
+      applyRoomNomination(nextNomination)
+      applyRoomMarkedSeatIds(data?.data?.marked_seat_ids, data?.data?.marked_seat_id)
+      return nextNomination
+    } catch {
+      await loadRoomPresence({ silent: true })
+      return null
+    } finally {
+      nominationUpdating.value = false
+    }
+  }
+
+  async function toggleRoomNominationMarkOnServer() {
+    if (nominationUpdating.value || !authStore.isAuthenticated || !isStorytellerUser.value) {
+      return null
+    }
+
+    const identifier = roomIdentifier.value
+    if (!identifier) {
+      return null
+    }
+
+    nominationUpdating.value = true
+
+    try {
+      const { data } = await apiClient.post(`/rooms/${encodeURIComponent(identifier)}/nomination/mark`)
+      const nextNomination = data?.data?.nomination ?? null
+      applyRoomNomination(nextNomination)
+      applyRoomMarkedSeatIds(data?.data?.marked_seat_ids, data?.data?.marked_seat_id)
+      return nextNomination
+    } catch {
+      await loadRoomPresence({ silent: true })
+      return null
+    } finally {
+      nominationUpdating.value = false
+    }
+  }
+
+  async function toggleRoomSeatMarkOnServer(seatId) {
+    if (nominationUpdating.value || !authStore.isAuthenticated || !isStorytellerUser.value) {
+      return null
+    }
+
+    const identifier = roomIdentifier.value
+    if (!identifier) {
+      return null
+    }
+
+    const targetSeatId = Number(seatId)
+    if (!Number.isInteger(targetSeatId) || targetSeatId < 1 || targetSeatId > MAX_TABLE_SEAT_ID) {
+      return null
+    }
+
+    nominationUpdating.value = true
+
+    try {
+      const { data } = await apiClient.patch(`/rooms/${encodeURIComponent(identifier)}/mark-seat`, {
+        seat_id: targetSeatId,
+      })
+      const nextNomination = data?.data?.nomination ?? null
+      applyRoomNomination(nextNomination)
+      applyRoomMarkedSeatIds(data?.data?.marked_seat_ids, data?.data?.marked_seat_id)
+      return data?.data ?? null
+    } catch {
+      await loadRoomPresence({ silent: true })
+      return null
+    } finally {
+      nominationUpdating.value = false
+    }
+  }
+
+  async function clearRoomNominationOnServer() {
+    if (nominationUpdating.value || !authStore.isAuthenticated || !isStorytellerUser.value) {
+      return false
+    }
+
+    const identifier = roomIdentifier.value
+    if (!identifier) {
+      return false
+    }
+
+    nominationUpdating.value = true
+
+    try {
+      const { data } = await apiClient.delete(`/rooms/${encodeURIComponent(identifier)}/nomination`)
+      applyRoomNomination(null)
+      applyRoomMarkedSeatIds(data?.data?.marked_seat_ids, data?.data?.marked_seat_id)
+      return true
+    } catch {
+      await loadRoomPresence({ silent: true })
+      return false
+    } finally {
+      nominationUpdating.value = false
+    }
+  }
+
   async function leaveSeatOnServer() {
     if (leavingSeat.value || seatUpdating.value || !authStore.isAuthenticated) {
       return false
@@ -1339,6 +1572,7 @@ export function usePlayRoom({
       leavingRoom.value = false
       leftRoomSynced.value = true
       applyRoomTimer(null)
+      applyRoomNomination(null)
       applyRoomMembers([])
       roomPresenceRoomId.value = null
     }
@@ -1350,6 +1584,7 @@ export function usePlayRoom({
     seatUpdating,
     seatReleaseUpdating,
     handUpdating,
+    nominationUpdating,
     chairsUpdating,
     scriptsLoading,
     scriptUpdating,
@@ -1361,6 +1596,8 @@ export function usePlayRoom({
     roomScriptRoles,
     roomScriptImageFailed,
     roomTimer,
+    roomNomination,
+    roomMarkedSeatIds,
     roomTimerDisplaySeconds,
     roomTimerFormatted,
     availableScripts,
@@ -1377,6 +1614,11 @@ export function usePlayRoom({
     updateRoomScriptOnServer,
     updateRoomTimerOnServer,
     clearRoomTimerOnServer,
+    updateRoomNominationOnServer,
+    startRoomNominationProcessOnServer,
+    toggleRoomNominationMarkOnServer,
+    toggleRoomSeatMarkOnServer,
+    clearRoomNominationOnServer,
     updateHandRaisedOnServer,
     updateRoomSeatIdsOnServer,
     takeSeat,

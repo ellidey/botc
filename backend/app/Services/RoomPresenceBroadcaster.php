@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Events\RoomPresence\RoomEventMessage;
 use App\Events\RoomPresence\RoomCommonMessageSent;
 use App\Events\RoomPresence\RoomMessageSynced;
+use App\Events\RoomPresence\RoomNominationUpdated;
 use App\Events\RoomPresence\RoomPrivateMessageSent;
 use App\Events\RoomPresence\RoomPrivateMessageSynced;
 use App\Events\RoomPresence\RoomPresenceSynced;
@@ -159,6 +160,30 @@ class RoomPresenceBroadcaster
             roomId: $freshRoom->id,
             identifier: (string) $freshRoom->identifier,
             timer: $timer,
+        ));
+    }
+
+    /**
+     * Broadcast room nomination state change.
+     *
+     * @param  array<string, mixed>|null  $nomination
+     */
+    public function broadcastNominationUpdated(Room $room, ?array $nomination): void
+    {
+        $freshRoom = Room::query()
+            ->select(['id', 'identifier', 'marked_seat_id', 'marked_seat_ids'])
+            ->find($room->id);
+
+        if ($freshRoom === null) {
+            return;
+        }
+
+        event(new RoomNominationUpdated(
+            roomId: $freshRoom->id,
+            identifier: (string) $freshRoom->identifier,
+            nomination: $nomination,
+            markedSeatId: is_numeric($freshRoom->marked_seat_id) ? (int) $freshRoom->marked_seat_id : null,
+            markedSeatIds: is_array($freshRoom->marked_seat_ids) ? array_values($freshRoom->marked_seat_ids) : [],
         ));
     }
 

@@ -47,10 +47,13 @@ const {
 let appendRoomEventMessage = () => {}
 let appendRoomCommonMessage = () => {}
 let appendRoomPrivateMessage = () => {}
+let clearAllSeatTokenRolesHandler = () => {}
 
 const roomIdentifier = computed(() => String(route.params.identifier ?? '').trim())
 const leaveConfirmOpen = ref(false)
 const leaveConfirmSubmitting = ref(false)
+const clearGrimoireConfirmOpen = ref(false)
+const clearGrimoireConfirmSubmitting = ref(false)
 
 const {
   voiceOpen,
@@ -98,6 +101,7 @@ const {
   roomTimer,
   roomNomination,
   roomMarkedSeatIds,
+  roomStatus,
   roomTimerDisplaySeconds,
   roomTimerFormatted,
   availableScripts,
@@ -119,6 +123,7 @@ const {
   toggleRoomNominationMarkOnServer,
   toggleRoomSeatMarkOnServer,
   clearRoomNominationOnServer,
+  clearRoomGrimoireOnServer,
   updateHandRaisedOnServer,
   updateRoomSeatIdsOnServer,
   takeSeat,
@@ -138,6 +143,7 @@ const {
   onEventMessage: (message) => appendRoomEventMessage(message),
   onCommonMessage: (message, meta) => appendRoomCommonMessage(message, meta),
   onPrivateMessage: (message, meta) => appendRoomPrivateMessage(message, meta),
+  onGrimoireCleared: () => clearAllSeatTokenRolesHandler(),
 })
 
 const storytellerUserId = computed(() => {
@@ -224,10 +230,12 @@ const {
   closeSeatTokenRoleModal,
   setSeatTokenRoleForActiveSeat,
   clearSeatTokenRoleForActiveSeat,
+  clearAllSeatTokenRoles,
 } = useSeatTokenRoles({
   roomIdentifier,
   roles: roomScriptRoles,
 })
+clearAllSeatTokenRolesHandler = clearAllSeatTokenRoles
 
 const seatedPlayers = computed(() => [...players.value].sort((left, right) => left.seat - right.seat))
 const phaseLabel = computed(() => (phase.value === 'day' ? 'День' : 'Ночь'))
@@ -281,6 +289,10 @@ const raisedHandUserIds = computed(() => {
 const showStorytellerRaisedHand = computed(() => {
   const storyteller = roomMembers.value.find((member) => String(member?.table_seat ?? '') === 'storyteller')
   return Boolean(storyteller?.hand_raised ?? storyteller?.handRaised ?? storyteller?.isHandRaised)
+})
+const storytellerIsOffline = computed(() => {
+  const storyteller = roomMembers.value.find((member) => String(member?.table_seat ?? '') === 'storyteller')
+  return storyteller?.isOnline === false
 })
 const occupiedTableSeatIds = computed(() => {
   const seatIds = new Set()
@@ -485,6 +497,14 @@ const roomTimerModalState = computed(() => ({
   ...(roomTimer.value ?? {}),
   formatted: roomTimerFormatted.value,
 }))
+const roomStatusLabel = computed(() => {
+  const status = String(roomStatus.value ?? '').trim().toLowerCase()
+  if (!status) return 'Неизвестно'
+
+  if (status === 'wait:start') return 'Ожидание начала'
+
+  return status
+})
 
 function leaveGame() {
   playNavOpen.value = false
@@ -539,6 +559,40 @@ function closeTimerModalDialog() {
 
 function openTimerSetupModal() {
   openTimerModal()
+}
+
+async function handleClearGrimoire() {
+  if (!isStorytellerUser.value || nominationUpdating.value) {
+    return
+  }
+
+  playNavOpen.value = false
+  clearGrimoireConfirmOpen.value = true
+}
+
+function closeClearGrimoireConfirmModal() {
+  if (clearGrimoireConfirmSubmitting.value) {
+    return
+  }
+
+  clearGrimoireConfirmOpen.value = false
+}
+
+async function confirmClearGrimoire() {
+  if (clearGrimoireConfirmSubmitting.value) {
+    return
+  }
+
+  clearGrimoireConfirmSubmitting.value = true
+
+  try {
+    const cleared = await clearRoomGrimoireOnServer()
+    if (cleared) {
+      clearGrimoireConfirmOpen.value = false
+    }
+  } finally {
+    clearGrimoireConfirmSubmitting.value = false
+  }
 }
 
 async function handleStartRoomTimer(payload) {
@@ -896,13 +950,14 @@ onBeforeUnmount(() => {
 <template>
   <section class="play-page" :class="{ 'voice-open': voiceOpen, 'chat-open': chatOpen, 'bluffs-open': bluffsOpen }">
     <aside class="left-rail">
-      <div class="storyteller-seat" aria-label="Место ведущего">
+      <div class="storyteller-seat" :class="{ 'is-offline': storytellerIsOffline }" aria-label="Место ведущего">
         <img
           class="storyteller-avatar"
           :src="storytellerAvatar"
           :alt="`Аватар ведущего ${storytellerName}`"
           @error="handleStorytellerAvatarError"
         />
+        <i v-if="storytellerIsOffline" class="storyteller-status-icon ri-wifi-off-line" aria-hidden="true"></i>
         <transition name="storyteller-raised-hand">
           <div v-if="showStorytellerRaisedHand" class="storyteller-raised-hand" aria-hidden="true">
             <HandRaiseIcon class="storyteller-raised-hand-icon" />
@@ -1035,6 +1090,16 @@ onBeforeUnmount(() => {
                 <span>Набор</span>
               </button>
               <button
+                v-if="isStorytellerUser"
+                class="play-nav-link play-nav-action"
+                type="button"
+                :disabled="nominationUpdating"
+                @click="handleClearGrimoire"
+              >
+                <i class="ri-eraser-line" aria-hidden="true"></i>
+                <span>Очистить Гримуар</span>
+              </button>
+              <button
                 v-if="hasUserTableSeat"
                 class="play-nav-link play-nav-action"
                 type="button"
@@ -1095,7 +1160,7 @@ onBeforeUnmount(() => {
     <section class="play-status-cards" aria-label="Статус игры">
       <p class="status-pill">
         <i class="ri-timer-line" aria-hidden="true"></i>
-        {{ phaseLabel }} {{ dayCounter }}
+        {{ roomStatusLabel }}
       </p>
       <p class="status-pill status-pill--townsfolk">
         <i class="ri-group-line" aria-hidden="true"></i>
@@ -1176,6 +1241,16 @@ onBeforeUnmount(() => {
       :submitting-label="leaveConfirmSubmittingLabel"
       @close="closeLeaveConfirmModal"
       @confirm="confirmLeaveGame"
+    />
+    <LeaveGameConfirmModal
+      v-if="clearGrimoireConfirmOpen || clearGrimoireConfirmSubmitting"
+      :submitting="clearGrimoireConfirmSubmitting"
+      title="Очистить Гримуар?"
+      description="Это действие удалит все роли токенов на столе, снимет все метки и переведет комнату в статус ожидания начала."
+      confirm-label="Очистить Гримуар"
+      submitting-label="Очищаем..."
+      @close="closeClearGrimoireConfirmModal"
+      @confirm="confirmClearGrimoire"
     />
   </section>
 </template>

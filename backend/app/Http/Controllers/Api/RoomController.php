@@ -128,6 +128,7 @@ class RoomController extends Controller
             ->select([
                 'id',
                 'identifier',
+                'status',
                 'table_seat_ids',
                 'nomination_state',
                 'marked_seat_id',
@@ -163,6 +164,7 @@ class RoomController extends Controller
                 'room' => [
                     'id' => $room->id,
                     'identifier' => $room->identifier,
+                    'status' => $room->status,
                     'table_seat_ids' => $this->normalizeRoomSeatIds($room->table_seat_ids),
                     'nomination' => $this->serializeRoomNominationPayload($room),
                     'marked_seat_id' => $this->extractSeatNumber($room->marked_seat_id),
@@ -690,6 +692,52 @@ class RoomController extends Controller
                 'marked_seat_ids' => $this->normalizeStoredMarkedSeatIds($room->marked_seat_ids, $room->marked_seat_id),
             ],
             'message' => 'Номинация закрыта.',
+        ]);
+    }
+
+    /**
+     * Clear grimoire state for room (storyteller only).
+     */
+    public function clearGrimoire(Request $request, string $identifier): JsonResponse
+    {
+        $room = Room::query()
+            ->select(['id', 'identifier', 'status', 'nomination_state', 'marked_seat_id', 'marked_seat_ids'])
+            ->where('identifier', $identifier)
+            ->firstOrFail();
+
+        $user = $request->user();
+        if ((int) $user->room_id !== (int) $room->id) {
+            return response()->json([
+                'message' => 'Вы не находитесь в этой комнате.',
+            ], Response::HTTP_FORBIDDEN);
+        }
+
+        if (trim((string) $user->table_seat) !== 'storyteller') {
+            return response()->json([
+                'message' => 'Только ведущий может очищать гримуар.',
+            ], Response::HTTP_FORBIDDEN);
+        }
+
+        $room->forceFill([
+            'status' => Room::STATUS_WAIT_START,
+            'nomination_state' => null,
+            'marked_seat_id' => null,
+            'marked_seat_ids' => [],
+        ])->save();
+
+        $freshRoom = $room->fresh() ?? $room;
+        $this->roomPresenceBroadcaster->broadcastGrimoireCleared($freshRoom, Room::STATUS_WAIT_START);
+
+        return response()->json([
+            'data' => [
+                'room' => [
+                    'status' => (string) $freshRoom->status,
+                    'nomination' => null,
+                    'marked_seat_id' => $this->extractSeatNumber($freshRoom->marked_seat_id),
+                    'marked_seat_ids' => $this->normalizeStoredMarkedSeatIds($freshRoom->marked_seat_ids, $freshRoom->marked_seat_id),
+                ],
+            ],
+            'message' => 'Гримуар очищен.',
         ]);
     }
 
@@ -1826,3 +1874,5 @@ class RoomController extends Controller
         }
     }
 }
+
+

@@ -230,6 +230,16 @@ export function useSeatTokenRoles({ roomIdentifier, roles }) {
     closeSeatTokenRoleModal()
   }
 
+  function clearAllSeatTokenRoles() {
+    if (Object.keys(seatTokenRoleIds.value).length === 0) {
+      closeSeatTokenRoleModal()
+      return
+    }
+
+    seatTokenRoleIds.value = {}
+    closeSeatTokenRoleModal()
+  }
+
   watch(storageKey, () => {
     closeSeatTokenRoleModal()
     loadSeatTokenRolesFromSession()
@@ -253,5 +263,6 @@ export function useSeatTokenRoles({ roomIdentifier, roles }) {
     closeSeatTokenRoleModal,
     setSeatTokenRoleForActiveSeat,
     clearSeatTokenRoleForActiveSeat,
+    clearAllSeatTokenRoles,
   }
 }

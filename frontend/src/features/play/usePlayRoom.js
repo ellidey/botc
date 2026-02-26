@@ -169,11 +169,13 @@ export function usePlayRoom({
   onEventMessage,
   onCommonMessage,
   onPrivateMessage,
+  onGrimoireCleared,
 }) {
   const settingsStore = useSettingsStore()
   const emitEventMessage = typeof onEventMessage === 'function' ? onEventMessage : () => {}
   const emitCommonMessage = typeof onCommonMessage === 'function' ? onCommonMessage : () => {}
   const emitPrivateMessage = typeof onPrivateMessage === 'function' ? onPrivateMessage : () => {}
+  const emitGrimoireCleared = typeof onGrimoireCleared === 'function' ? onGrimoireCleared : () => {}
 
   const storytellerName = ref('Ведущий')
   const storytellerAvatar = ref(defaultAvatarImage)
@@ -191,6 +193,7 @@ export function usePlayRoom({
   const roomTimer = ref(createEmptyRoomTimerState())
   const roomNomination = ref(null)
   const roomMarkedSeatIds = ref([])
+  const roomStatus = ref('')
 
   const roomMembers = ref([])
   const roomSeatIds = ref([...DEFAULT_TABLE_SEAT_IDS])
@@ -397,6 +400,10 @@ export function usePlayRoom({
     roomScriptImageFailed.value = false
   }
 
+  function applyRoomStatus(status) {
+    roomStatus.value = typeof status === 'string' ? status.trim() : ''
+  }
+
   function applyStorytellerFromUser(user) {
     if (!user) return
 
@@ -414,6 +421,7 @@ export function usePlayRoom({
         params: { _t: Date.now() },
       })
       const roomData = data?.data ?? null
+      applyRoomStatus(roomData?.status)
       applyRoomScript(roomData?.script ?? null)
       applyRoomTimer(roomData?.timer ?? null)
       const creator = roomData?.creator ?? null
@@ -731,6 +739,14 @@ export function usePlayRoom({
       return
     }
 
+    if (eventName === '.room.grimoire.cleared') {
+      applyRoomStatus(event?.status)
+      applyRoomNomination(event?.nomination ?? null)
+      applyRoomMarkedSeatIds(event?.marked_seat_ids, event?.marked_seat_id)
+      emitGrimoireCleared()
+      return
+    }
+
     if (eventName === '.room.script.updated') {
       const nextScript = event?.script ?? null
       if (nextScript && typeof nextScript === 'object') {
@@ -990,6 +1006,7 @@ export function usePlayRoom({
 
       const members = Array.isArray(data?.data?.members) ? data.data.members : []
       applyRoomMembers(members)
+      applyRoomStatus(data?.data?.room?.status)
       applyRoomSeatIds(data?.data?.room?.table_seat_ids)
       applyRoomNomination(data?.data?.room?.nomination ?? null)
       applyRoomMarkedSeatIds(data?.data?.room?.marked_seat_ids, data?.data?.room?.marked_seat_id)
@@ -1458,6 +1475,34 @@ export function usePlayRoom({
     }
   }
 
+  async function clearRoomGrimoireOnServer() {
+    if (nominationUpdating.value || !authStore.isAuthenticated || !isStorytellerUser.value) {
+      return false
+    }
+
+    const identifier = roomIdentifier.value
+    if (!identifier) {
+      return false
+    }
+
+    nominationUpdating.value = true
+
+    try {
+      const { data } = await apiClient.post(`/rooms/${encodeURIComponent(identifier)}/grimoire/clear`)
+      const roomPayload = data?.data?.room ?? null
+      applyRoomStatus(roomPayload?.status ?? 'wait:start')
+      applyRoomNomination(roomPayload?.nomination ?? null)
+      applyRoomMarkedSeatIds(roomPayload?.marked_seat_ids, roomPayload?.marked_seat_id)
+      emitGrimoireCleared()
+      return true
+    } catch {
+      await loadRoomPresence({ silent: true })
+      return false
+    } finally {
+      nominationUpdating.value = false
+    }
+  }
+
   async function leaveSeatOnServer() {
     if (leavingSeat.value || seatUpdating.value || !authStore.isAuthenticated) {
       return false
@@ -1598,6 +1643,7 @@ export function usePlayRoom({
     roomTimer,
     roomNomination,
     roomMarkedSeatIds,
+    roomStatus,
     roomTimerDisplaySeconds,
     roomTimerFormatted,
     availableScripts,
@@ -1619,6 +1665,7 @@ export function usePlayRoom({
     toggleRoomNominationMarkOnServer,
     toggleRoomSeatMarkOnServer,
     clearRoomNominationOnServer,
+    clearRoomGrimoireOnServer,
     updateHandRaisedOnServer,
     updateRoomSeatIdsOnServer,
     takeSeat,

@@ -10,6 +10,7 @@ const ROOM_PRESENCE_EVENT_NAMES = [
   '.room.presence.synced',
   '.room.hand.updated',
   '.room.nomination.updated',
+  '.room.grimoire.cleared',
   '.room.script.updated',
   '.room.timer.updated',
 ]

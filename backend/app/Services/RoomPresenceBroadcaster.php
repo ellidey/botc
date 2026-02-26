@@ -9,6 +9,7 @@ use App\Events\RoomPresence\RoomNominationUpdated;
 use App\Events\RoomPresence\RoomPrivateMessageSent;
 use App\Events\RoomPresence\RoomPrivateMessageSynced;
 use App\Events\RoomPresence\RoomPresenceSynced;
+use App\Events\RoomPresence\RoomGrimoireCleared;
 use App\Events\RoomPresence\RoomHandRaisedUpdated;
 use App\Events\RoomPresence\RoomScriptUpdated;
 use App\Events\RoomPresence\RoomSeatJoined;
@@ -182,6 +183,29 @@ class RoomPresenceBroadcaster
             roomId: $freshRoom->id,
             identifier: (string) $freshRoom->identifier,
             nomination: $nomination,
+            markedSeatId: is_numeric($freshRoom->marked_seat_id) ? (int) $freshRoom->marked_seat_id : null,
+            markedSeatIds: is_array($freshRoom->marked_seat_ids) ? array_values($freshRoom->marked_seat_ids) : [],
+        ));
+    }
+
+    /**
+     * Broadcast grimoire reset event.
+     */
+    public function broadcastGrimoireCleared(Room $room, string $status): void
+    {
+        $freshRoom = Room::query()
+            ->select(['id', 'identifier', 'status', 'marked_seat_id', 'marked_seat_ids'])
+            ->find($room->id);
+
+        if ($freshRoom === null) {
+            return;
+        }
+
+        event(new RoomGrimoireCleared(
+            roomId: $freshRoom->id,
+            identifier: (string) $freshRoom->identifier,
+            status: (string) ($freshRoom->status ?? $status),
+            nomination: null,
             markedSeatId: is_numeric($freshRoom->marked_seat_id) ? (int) $freshRoom->marked_seat_id : null,
             markedSeatIds: is_array($freshRoom->marked_seat_ids) ? array_values($freshRoom->marked_seat_ids) : [],
         ));

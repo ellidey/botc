@@ -26,6 +26,7 @@ import ChairsModal from '@/components/ChairsModal.vue'
 import ScriptSelectModal from '@/components/ScriptSelectModal.vue'
 import ScriptRolesModal from '@/components/ScriptRolesModal.vue'
 import TimerModal from '@/components/TimerModal.vue'
+import RoleDealModal from '@/components/RoleDealModal.vue'
 import LeaveGameConfirmModal from '@/components/LeaveGameConfirmModal.vue'
 import { usePlayUiState } from '@/features/play/usePlayUiState'
 import { usePlayChat } from '@/features/play/usePlayChat'
@@ -69,6 +70,7 @@ const {
   scriptSelectModalOpen,
   timerModalOpen,
   scriptRolesModalOpen,
+  roleDealModalOpen,
   toggleLeftSpoiler,
   openSettingsModal,
   openParticipantsModal,
@@ -76,6 +78,7 @@ const {
   openScriptSelectModal,
   openTimerModal,
   openScriptRolesModal,
+  openRoleDealModal,
   toggleSpeaker,
   toggleMicrophone,
   toggleCamera,
@@ -84,6 +87,7 @@ const {
 const {
   roomMembers,
   roomSeatIds,
+  roomSeatTokenRoleIds,
   seatUpdating,
   seatReleaseUpdating,
   handUpdating,
@@ -126,6 +130,7 @@ const {
   clearRoomGrimoireOnServer,
   updateHandRaisedOnServer,
   updateRoomSeatIdsOnServer,
+  updateRoomSeatTokenRolesOnServer,
   takeSeat,
   leaveSeatOnServer,
   releaseSeatForUserOnServer,
@@ -234,6 +239,7 @@ const {
 } = useSeatTokenRoles({
   roomIdentifier,
   roles: roomScriptRoles,
+  fallbackSeatRoleIds: roomSeatTokenRoleIds,
 })
 clearAllSeatTokenRolesHandler = clearAllSeatTokenRoles
 
@@ -348,6 +354,33 @@ const townsfolkCount = computed(() => staticTableComposition.value.townsfolk)
 const outsiderCount = computed(() => staticTableComposition.value.outsider)
 const minionCount = computed(() => staticTableComposition.value.minion)
 const demonCount = computed(() => staticTableComposition.value.demon)
+const roleDealRequirements = computed(() => {
+  const seatsCount = Math.max(0, Number(tableSeatIds.value.length) || 0)
+  const townsfolk = Math.max(0, Number(townsfolkCount.value) || 0)
+  const outsider = Math.max(0, Number(outsiderCount.value) || 0)
+  const minion = Math.max(0, Number(minionCount.value) || 0)
+  const demon = Math.max(0, Number(demonCount.value) || 0)
+
+  return {
+    seatsCount,
+    townsfolk,
+    outsider,
+    minion,
+    demon,
+  }
+})
+
+function shuffled(values) {
+  const next = [...values]
+  for (let index = next.length - 1; index > 0; index -= 1) {
+    const swapIndex = Math.floor(Math.random() * (index + 1))
+    const tmp = next[index]
+    next[index] = next[swapIndex]
+    next[swapIndex] = tmp
+  }
+
+  return next
+}
 
 function extractTableSeatNumber(tableSeat) {
   const value = String(tableSeat ?? '').trim().toLowerCase()
@@ -502,9 +535,11 @@ const roomStatusLabel = computed(() => {
   if (!status) return 'Неизвестно'
 
   if (status === 'wait:start') return 'Ожидание начала'
+  if (status === 'wait:first_night') return 'Ожидание первой ночи'
 
   return status
 })
+const canDealRolesNow = computed(() => String(roomStatus.value ?? '').trim().toLowerCase() === 'wait:start')
 
 function leaveGame() {
   playNavOpen.value = false
@@ -547,6 +582,18 @@ function closeScriptSelectModal() {
   }
 
   scriptSelectModalOpen.value = false
+}
+
+function closeRoleDealModal() {
+  roleDealModalOpen.value = false
+}
+
+function handleOpenRoleDealModal() {
+  if (!isStorytellerUser.value) {
+    return
+  }
+
+  openRoleDealModal()
 }
 
 function closeTimerModalDialog() {
@@ -632,6 +679,50 @@ async function handleSelectRoomScript(scriptId) {
   const nextScript = await updateRoomScriptOnServer(normalizedScriptId)
   if (nextScript) {
     scriptSelectModalOpen.value = false
+  }
+}
+
+async function handleDistributeRoles(payload) {
+  if (!isStorytellerUser.value) {
+    return
+  }
+
+  const townsfolkRoleIds = Array.isArray(payload?.townsfolkRoleIds) ? payload.townsfolkRoleIds : []
+  const outsiderRoleIds = Array.isArray(payload?.outsiderRoleIds) ? payload.outsiderRoleIds : []
+  const minionRoleIds = Array.isArray(payload?.minionRoleIds) ? payload.minionRoleIds : []
+  const demonRoleIds = Array.isArray(payload?.demonRoleIds) ? payload.demonRoleIds : []
+
+  const selectedRoleIds = [
+    ...townsfolkRoleIds,
+    ...outsiderRoleIds,
+    ...minionRoleIds,
+    ...demonRoleIds,
+  ]
+    .map((value) => String(value ?? '').trim())
+    .filter((value) => value.length > 0)
+
+  const seatIds = [...tableSeatIds.value]
+    .map((value) => Number(value))
+    .filter((value) => Number.isInteger(value) && value > 0)
+    .sort((left, right) => left - right)
+
+  if (selectedRoleIds.length !== seatIds.length) {
+    return
+  }
+
+  const shuffledRoleIds = shuffled(selectedRoleIds)
+  const nextSeatRoleMap = {}
+
+  seatIds.forEach((seatId, index) => {
+    const roleId = shuffledRoleIds[index]
+    if (typeof roleId === 'string' && roleId.length > 0) {
+      nextSeatRoleMap[seatId] = roleId
+    }
+  })
+
+  const updatedSeatRoleMap = await updateRoomSeatTokenRolesOnServer(nextSeatRoleMap)
+  if (updatedSeatRoleMap && typeof updatedSeatRoleMap === 'object') {
+    roleDealModalOpen.value = false
   }
 }
 
@@ -930,6 +1021,11 @@ function handlePlayHotkeys(event) {
 
   if (actionId === HOTKEY_ACTION_IDS.script) {
     void handleOpenScriptSelectModal()
+    return
+  }
+
+  if (actionId === HOTKEY_ACTION_IDS.dealRoles) {
+    handleOpenRoleDealModal()
   }
 }
 
@@ -1089,6 +1185,10 @@ onBeforeUnmount(() => {
                 <i class="ri-book-open-line" aria-hidden="true"></i>
                 <span>Набор</span>
               </button>
+              <button v-if="isStorytellerUser" class="play-nav-link play-nav-action" type="button" @click="handleOpenRoleDealModal">
+                <i class="ri-shuffle-line" aria-hidden="true"></i>
+                <span>Раздать роли</span>
+              </button>
               <button
                 v-if="isStorytellerUser"
                 class="play-nav-link play-nav-action"
@@ -1216,6 +1316,18 @@ onBeforeUnmount(() => {
       :submitting="scriptUpdating"
       @close="closeScriptSelectModal"
       @select-script="handleSelectRoomScript"
+    />
+    <RoleDealModal
+      v-if="roleDealModalOpen && isStorytellerUser"
+      :roles="roomScriptRoles"
+      :is-available="canDealRolesNow"
+      :required-townsfolk="roleDealRequirements.townsfolk"
+      :required-outsider="roleDealRequirements.outsider"
+      :required-minion="roleDealRequirements.minion"
+      :required-demon="roleDealRequirements.demon"
+      :seats-count="roleDealRequirements.seatsCount"
+      @close="closeRoleDealModal"
+      @distribute="handleDistributeRoles"
     />
     <TimerModal
       v-if="timerModalOpen && isStorytellerUser"

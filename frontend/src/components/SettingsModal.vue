@@ -67,6 +67,12 @@ const hotkeyActions = [
     note: 'Только ведущий',
     storytellerOnly: true,
   },
+  {
+    id: HOTKEY_ACTION_IDS.dealRoles,
+    label: 'Открыть раздачу ролей',
+    note: 'Только ведущий',
+    storytellerOnly: true,
+  },
 ]
 
 const chatNotificationVolumePercentModel = computed({
@@ -142,6 +148,8 @@ function getDefaultHotkeyByActionId(actionId) {
       return 'KeyZ'
     case HOTKEY_ACTION_IDS.script:
       return 'Digit0'
+    case HOTKEY_ACTION_IDS.dealRoles:
+      return 'Digit3'
     default:
       return ''
   }

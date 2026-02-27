@@ -49,7 +49,11 @@ function normalizeSeatRoleMap(rawValue) {
   return nextMap
 }
 
-export function useSeatTokenRoles({ roomIdentifier, roles }) {
+export function useSeatTokenRoles({
+  roomIdentifier,
+  roles,
+  fallbackSeatRoleIds,
+}) {
   const seatTokenRoleIds = ref({})
   const seatTokenRoleModalOpen = ref(false)
   const activeSeatTokenSeatId = ref(null)
@@ -75,8 +79,28 @@ export function useSeatTokenRoles({ roomIdentifier, roles }) {
     return mappedRoles
   })
 
+  const fallbackSeatTokenRoleIds = computed(() => {
+    const source = fallbackSeatRoleIds?.value ?? fallbackSeatRoleIds ?? {}
+    return normalizeSeatRoleMap(source)
+  })
+
   const seatTokenRolesBySeatId = computed(() => {
     const mappedRoles = {}
+
+    Object.entries(fallbackSeatTokenRoleIds.value).forEach(([seatKey, roleId]) => {
+      const normalizedSeatId = normalizeSeatId(seatKey)
+      const normalizedRoleId = normalizeRoleId(roleId)
+      if (normalizedSeatId === null || !normalizedRoleId) {
+        return
+      }
+
+      const role = roleById.value.get(normalizedRoleId)
+      if (!role) {
+        return
+      }
+
+      mappedRoles[normalizedSeatId] = role
+    })
 
     Object.entries(seatTokenRoleIds.value).forEach(([seatKey, roleId]) => {
       const normalizedSeatId = normalizeSeatId(seatKey)
@@ -102,7 +126,7 @@ export function useSeatTokenRoles({ roomIdentifier, roles }) {
       return null
     }
 
-    return seatTokenRoleIds.value[seatId] ?? null
+    return seatTokenRoleIds.value[seatId] ?? fallbackSeatTokenRoleIds.value[seatId] ?? null
   })
 
   const seatTokenRoleModalTitle = computed(() => {
@@ -240,6 +264,12 @@ export function useSeatTokenRoles({ roomIdentifier, roles }) {
     closeSeatTokenRoleModal()
   }
 
+  function replaceSeatTokenRoles(nextSeatRoleMap) {
+    const normalizedMap = normalizeSeatRoleMap(nextSeatRoleMap)
+    seatTokenRoleIds.value = normalizedMap
+    closeSeatTokenRoleModal()
+  }
+
   watch(storageKey, () => {
     closeSeatTokenRoleModal()
     loadSeatTokenRolesFromSession()
@@ -264,5 +294,6 @@ export function useSeatTokenRoles({ roomIdentifier, roles }) {
     setSeatTokenRoleForActiveSeat,
     clearSeatTokenRoleForActiveSeat,
     clearAllSeatTokenRoles,
+    replaceSeatTokenRoles,
   }
 }

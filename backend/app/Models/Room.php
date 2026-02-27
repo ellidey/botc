@@ -15,6 +15,9 @@ class Room extends Model
     public const TYPE_PUBLIC = 'public';
     public const TYPE_PRIVATE = 'private';
     public const STATUS_WAIT_START = 'wait:start';
+    public const STATUS_WAIT_FIRST_NIGHT = 'wait:first_night';
+    private const DEFAULT_TABLE_SEAT_IDS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+    private const MAX_TABLE_SEAT_ID = 20;
 
     /**
      * The attributes that are mass assignable.
@@ -31,7 +34,9 @@ class Room extends Model
         'timer_paused_at',
         'timer_remaining_seconds',
         'timer_pause_on_nominations',
+        'table_state',
         'table_seat_ids',
+        'seat_token_roles',
         'nomination_state',
         'marked_seat_id',
         'marked_seat_ids',
@@ -48,10 +53,8 @@ class Room extends Model
     protected function casts(): array
     {
         return [
-            'table_seat_ids' => 'array',
+            'table_state' => 'array',
             'nomination_state' => 'array',
-            'marked_seat_id' => 'integer',
-            'marked_seat_ids' => 'array',
             'timer_started_at' => 'datetime',
             'timer_ends_at' => 'datetime',
             'timer_paused_at' => 'datetime',
@@ -59,6 +62,422 @@ class Room extends Model
             'closed_at' => 'datetime',
             'deleted_at' => 'datetime',
         ];
+    }
+
+    /**
+     * Unified table state with seat metadata.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function getTableStateAttribute(mixed $value): array
+    {
+        return $this->normalizeTableState($value, self::DEFAULT_TABLE_SEAT_IDS);
+    }
+
+    /**
+     * @param  mixed  $value
+     */
+    public function setTableStateAttribute(mixed $value): void
+    {
+        $this->writeNormalizedTableState($this->normalizeTableState($value));
+    }
+
+    /**
+     * Legacy accessor for seat ids list.
+     *
+     * @return array<int, int>
+     */
+    public function getTableSeatIdsAttribute(): array
+    {
+        return array_values(array_map(
+            static fn (array $seat): int => (int) $seat['id'],
+            $this->table_state,
+        ));
+    }
+
+    /**
+     * Legacy mutator for seat ids list.
+     *
+     * @param  mixed  $value
+     */
+    public function setTableSeatIdsAttribute(mixed $value): void
+    {
+        $seatIds = $this->normalizeSeatIds($value);
+        $currentState = $this->normalizeTableState($this->attributes['table_state'] ?? null, self::DEFAULT_TABLE_SEAT_IDS);
+        $seatsById = [];
+
+        foreach ($currentState as $seat) {
+            $seatId = (int) ($seat['id'] ?? 0);
+            if ($seatId < 1) {
+                continue;
+            }
+
+            $seatsById[$seatId] = $seat;
+        }
+
+        $nextState = [];
+        foreach ($seatIds as $seatId) {
+            if (isset($seatsById[$seatId])) {
+                $nextState[] = $seatsById[$seatId];
+                continue;
+            }
+
+            $nextState[] = [
+                'id' => $seatId,
+                'role_id' => null,
+                'is_marked' => false,
+                'is_dead' => false,
+            ];
+        }
+
+        $this->writeNormalizedTableState($nextState);
+    }
+
+    /**
+     * Legacy accessor for distributed seat roles map.
+     *
+     * @return array<int, string>
+     */
+    public function getSeatTokenRolesAttribute(): array
+    {
+        $roles = [];
+
+        foreach ($this->table_state as $seat) {
+            $seatId = (int) ($seat['id'] ?? 0);
+            $roleId = $this->normalizeRoleId($seat['role_id'] ?? null);
+            if ($seatId < 1 || $roleId === null) {
+                continue;
+            }
+
+            $roles[$seatId] = $roleId;
+        }
+
+        ksort($roles);
+
+        return $roles;
+    }
+
+    /**
+     * Legacy mutator for distributed seat roles map.
+     *
+     * @param  mixed  $value
+     */
+    public function setSeatTokenRolesAttribute(mixed $value): void
+    {
+        $roleMap = $this->normalizeSeatRoles($value);
+        $state = $this->normalizeTableState($this->attributes['table_state'] ?? null, self::DEFAULT_TABLE_SEAT_IDS);
+
+        foreach ($state as &$seat) {
+            $seatId = (int) ($seat['id'] ?? 0);
+            if ($seatId < 1) {
+                continue;
+            }
+
+            $seat['role_id'] = $roleMap[$seatId] ?? null;
+        }
+        unset($seat);
+
+        $this->writeNormalizedTableState($state);
+    }
+
+    /**
+     * Legacy accessor for marked seats.
+     *
+     * @return array<int, int>
+     */
+    public function getMarkedSeatIdsAttribute(): array
+    {
+        $markedSeatIds = [];
+
+        foreach ($this->table_state as $seat) {
+            $seatId = (int) ($seat['id'] ?? 0);
+            $isMarked = (bool) ($seat['is_marked'] ?? false);
+            if ($seatId < 1 || ! $isMarked) {
+                continue;
+            }
+
+            $markedSeatIds[$seatId] = $seatId;
+        }
+
+        if ($markedSeatIds === []) {
+            return [];
+        }
+
+        ksort($markedSeatIds);
+
+        return [array_values($markedSeatIds)[0]];
+    }
+
+    /**
+     * Legacy mutator for marked seats.
+     *
+     * @param  mixed  $value
+     */
+    public function setMarkedSeatIdsAttribute(mixed $value): void
+    {
+        $markSeatIds = $this->normalizeSeatIds($value);
+        $markSeatId = $markSeatIds[0] ?? null;
+        $state = $this->normalizeTableState($this->attributes['table_state'] ?? null, self::DEFAULT_TABLE_SEAT_IDS);
+        $markedApplied = false;
+
+        foreach ($state as &$seat) {
+            $seatId = (int) ($seat['id'] ?? 0);
+            if ($seatId < 1) {
+                continue;
+            }
+
+            $isMarked = $markSeatId !== null && $seatId === $markSeatId && ! $markedApplied;
+            $seat['is_marked'] = $isMarked;
+            if ($isMarked) {
+                $markedApplied = true;
+            }
+        }
+        unset($seat);
+
+        if ($markSeatId !== null && ! $markedApplied) {
+            $state[] = [
+                'id' => $markSeatId,
+                'role_id' => null,
+                'is_marked' => true,
+                'is_dead' => false,
+            ];
+        }
+
+        $this->writeNormalizedTableState($state);
+    }
+
+    /**
+     * Legacy accessor for single marked seat.
+     */
+    public function getMarkedSeatIdAttribute(): ?int
+    {
+        $markedSeatIds = $this->marked_seat_ids;
+        return $markedSeatIds[0] ?? null;
+    }
+
+    /**
+     * Legacy mutator for single marked seat.
+     *
+     * @param  mixed  $value
+     */
+    public function setMarkedSeatIdAttribute(mixed $value): void
+    {
+        $seatId = $this->normalizeSeatId($value);
+        $this->setMarkedSeatIdsAttribute($seatId === null ? [] : [$seatId]);
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $state
+     */
+    private function writeNormalizedTableState(array $state): void
+    {
+        $normalizedState = $this->normalizeTableState($state);
+        $encodedState = json_encode($normalizedState, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        $this->attributes['table_state'] = $encodedState === false ? '[]' : $encodedState;
+    }
+
+    /**
+     * @param  mixed  $value
+     * @param  array<int, int>|null  $fallbackSeatIds
+     * @return array<int, array<string, mixed>>
+     */
+    private function normalizeTableState(mixed $value, ?array $fallbackSeatIds = null): array
+    {
+        $decodedValue = $this->decodeJsonValue($value);
+        $isMissingValue = $decodedValue === null;
+        $seatsPayload = $decodedValue;
+
+        if (is_array($seatsPayload) && array_key_exists('seats', $seatsPayload) && is_array($seatsPayload['seats'])) {
+            $seatsPayload = $seatsPayload['seats'];
+        }
+
+        $normalizedSeatsById = [];
+        if (is_array($seatsPayload)) {
+            foreach ($seatsPayload as $key => $seatPayload) {
+                $payload = is_array($seatPayload) ? $seatPayload : [];
+                $seatId = $this->normalizeSeatId($payload['id'] ?? $payload['seat_id'] ?? $seatPayload ?? $key);
+                if ($seatId === null) {
+                    continue;
+                }
+
+                $normalizedSeatsById[$seatId] = [
+                    'id' => $seatId,
+                    'role_id' => $this->normalizeRoleId($payload['role_id'] ?? $payload['role'] ?? null),
+                    'is_marked' => (bool) ($payload['is_marked'] ?? $payload['marked'] ?? $payload['isMarked'] ?? false),
+                    'is_dead' => (bool) ($payload['is_dead'] ?? $payload['dead'] ?? $payload['isDead'] ?? false),
+                ];
+            }
+        }
+
+        if ($normalizedSeatsById === [] && $fallbackSeatIds !== null && $isMissingValue) {
+            foreach ($this->normalizeSeatIds($fallbackSeatIds) as $seatId) {
+                $normalizedSeatsById[$seatId] = [
+                    'id' => $seatId,
+                    'role_id' => null,
+                    'is_marked' => false,
+                    'is_dead' => false,
+                ];
+            }
+        }
+
+        if ($normalizedSeatsById === []) {
+            return [];
+        }
+
+        ksort($normalizedSeatsById);
+
+        $normalizedSeats = array_values($normalizedSeatsById);
+        $markedSeatApplied = false;
+
+        foreach ($normalizedSeats as &$seat) {
+            if (! $seat['is_marked']) {
+                continue;
+            }
+
+            if ($markedSeatApplied) {
+                $seat['is_marked'] = false;
+                continue;
+            }
+
+            $markedSeatApplied = true;
+        }
+        unset($seat);
+
+        return $normalizedSeats;
+    }
+
+    /**
+     * @param  mixed  $value
+     * @return array<int, int>
+     */
+    private function normalizeSeatIds(mixed $value): array
+    {
+        $decodedValue = $this->decodeJsonValue($value);
+        if (! is_array($decodedValue)) {
+            return [];
+        }
+
+        $seatItems = $decodedValue;
+        if (array_key_exists('seats', $seatItems) && is_array($seatItems['seats'])) {
+            $seatItems = $seatItems['seats'];
+        }
+
+        $normalizedSeatIds = [];
+        foreach ($seatItems as $key => $seatValue) {
+            $seatId = null;
+
+            if (is_array($seatValue)) {
+                $seatId = $this->normalizeSeatId($seatValue['id'] ?? $seatValue['seat_id'] ?? $key);
+            } else {
+                $seatId = $this->normalizeSeatId($seatValue);
+            }
+
+            if ($seatId === null) {
+                continue;
+            }
+
+            $normalizedSeatIds[$seatId] = $seatId;
+        }
+
+        if ($normalizedSeatIds === []) {
+            return [];
+        }
+
+        ksort($normalizedSeatIds);
+
+        return array_values($normalizedSeatIds);
+    }
+
+    /**
+     * @param  mixed  $value
+     * @return array<int, string>
+     */
+    private function normalizeSeatRoles(mixed $value): array
+    {
+        $decodedValue = $this->decodeJsonValue($value);
+        if (! is_array($decodedValue)) {
+            return [];
+        }
+
+        $normalizedRoles = [];
+        if (array_key_exists('seats', $decodedValue) && is_array($decodedValue['seats'])) {
+            foreach ($decodedValue['seats'] as $seatPayload) {
+                if (! is_array($seatPayload)) {
+                    continue;
+                }
+
+                $seatId = $this->normalizeSeatId($seatPayload['id'] ?? $seatPayload['seat_id'] ?? null);
+                $roleId = $this->normalizeRoleId($seatPayload['role_id'] ?? $seatPayload['role'] ?? null);
+                if ($seatId === null || $roleId === null) {
+                    continue;
+                }
+
+                $normalizedRoles[$seatId] = $roleId;
+            }
+        } else {
+            foreach ($decodedValue as $seatKey => $roleValue) {
+                $seatId = $this->normalizeSeatId($seatKey);
+                $roleId = $this->normalizeRoleId($roleValue);
+                if ($seatId === null || $roleId === null) {
+                    continue;
+                }
+
+                $normalizedRoles[$seatId] = $roleId;
+            }
+        }
+
+        if ($normalizedRoles === []) {
+            return [];
+        }
+
+        ksort($normalizedRoles);
+
+        return $normalizedRoles;
+    }
+
+    /**
+     * @param  mixed  $value
+     */
+    private function normalizeSeatId(mixed $value): ?int
+    {
+        $rawValue = strtolower(trim((string) $value));
+        if ($rawValue === '') {
+            return null;
+        }
+
+        if (preg_match('/^seat[-_\s]?(\d+)$/', $rawValue, $matches) === 1) {
+            $seatId = (int) $matches[1];
+            return $seatId >= 1 && $seatId <= self::MAX_TABLE_SEAT_ID ? $seatId : null;
+        }
+
+        if (! is_numeric($rawValue)) {
+            return null;
+        }
+
+        $seatId = (int) $rawValue;
+        return $seatId >= 1 && $seatId <= self::MAX_TABLE_SEAT_ID ? $seatId : null;
+    }
+
+    /**
+     * @param  mixed  $value
+     */
+    private function normalizeRoleId(mixed $value): ?string
+    {
+        $normalized = trim((string) $value);
+        return $normalized === '' ? null : $normalized;
+    }
+
+    /**
+     * @param  mixed  $value
+     */
+    private function decodeJsonValue(mixed $value): mixed
+    {
+        if (! is_string($value)) {
+            return $value;
+        }
+
+        $decoded = json_decode($value, true);
+        return json_last_error() === JSON_ERROR_NONE ? $decoded : $value;
     }
 
     /**

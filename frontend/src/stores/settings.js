@@ -23,6 +23,7 @@ export const HOTKEY_ACTION_IDS = Object.freeze({
   chairs: 'chairs',
   timer: 'timer',
   script: 'script',
+  dealRoles: 'dealRoles',
 })
 
 export const DEFAULT_HOTKEYS = Object.freeze({
@@ -33,6 +34,7 @@ export const DEFAULT_HOTKEYS = Object.freeze({
   [HOTKEY_ACTION_IDS.chairs]: 'Digit1',
   [HOTKEY_ACTION_IDS.timer]: 'KeyZ',
   [HOTKEY_ACTION_IDS.script]: 'Digit0',
+  [HOTKEY_ACTION_IDS.dealRoles]: 'Digit3',
 })
 
 const DEFAULT_SETTINGS = Object.freeze({
@@ -90,6 +92,10 @@ function normalizeHotkeys(rawHotkeys) {
     [HOTKEY_ACTION_IDS.script]: normalizeHotkeyCode(
       source[HOTKEY_ACTION_IDS.script],
       DEFAULT_HOTKEYS[HOTKEY_ACTION_IDS.script],
+    ),
+    [HOTKEY_ACTION_IDS.dealRoles]: normalizeHotkeyCode(
+      source[HOTKEY_ACTION_IDS.dealRoles],
+      DEFAULT_HOTKEYS[HOTKEY_ACTION_IDS.dealRoles],
     ),
   }
 }

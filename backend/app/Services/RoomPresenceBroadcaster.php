@@ -84,7 +84,7 @@ class RoomPresenceBroadcaster
     public function broadcastTableMessage(Room $room, array $message): void
     {
         $freshRoom = Room::query()
-            ->select(['id', 'identifier', 'table_seat_ids'])
+            ->select(['id', 'identifier'])
             ->find($room->id);
 
         if ($freshRoom === null) {
@@ -172,7 +172,7 @@ class RoomPresenceBroadcaster
     public function broadcastNominationUpdated(Room $room, ?array $nomination): void
     {
         $freshRoom = Room::query()
-            ->select(['id', 'identifier', 'marked_seat_id', 'marked_seat_ids'])
+            ->select(['id', 'identifier', 'table_state'])
             ->find($room->id);
 
         if ($freshRoom === null) {
@@ -185,6 +185,7 @@ class RoomPresenceBroadcaster
             nomination: $nomination,
             markedSeatId: is_numeric($freshRoom->marked_seat_id) ? (int) $freshRoom->marked_seat_id : null,
             markedSeatIds: is_array($freshRoom->marked_seat_ids) ? array_values($freshRoom->marked_seat_ids) : [],
+            tableState: $this->normalizeRoomTableState($freshRoom->table_state),
         ));
     }
 
@@ -194,7 +195,7 @@ class RoomPresenceBroadcaster
     public function broadcastGrimoireCleared(Room $room, string $status): void
     {
         $freshRoom = Room::query()
-            ->select(['id', 'identifier', 'status', 'marked_seat_id', 'marked_seat_ids'])
+            ->select(['id', 'identifier', 'status', 'table_state'])
             ->find($room->id);
 
         if ($freshRoom === null) {
@@ -206,8 +207,10 @@ class RoomPresenceBroadcaster
             identifier: (string) $freshRoom->identifier,
             status: (string) ($freshRoom->status ?? $status),
             nomination: null,
+            tableState: $this->normalizeRoomTableState($freshRoom->table_state),
             markedSeatId: is_numeric($freshRoom->marked_seat_id) ? (int) $freshRoom->marked_seat_id : null,
             markedSeatIds: is_array($freshRoom->marked_seat_ids) ? array_values($freshRoom->marked_seat_ids) : [],
+            seatTokenRoles: $this->normalizeRoomSeatTokenRoles($freshRoom->seat_token_roles),
         ));
     }
 
@@ -331,7 +334,7 @@ class RoomPresenceBroadcaster
     private function dispatch(Room $room, string $eventType, ?array $member): void
     {
         $freshRoom = Room::query()
-            ->select(['id', 'identifier', 'table_seat_ids'])
+            ->select(['id', 'identifier', 'status', 'table_state'])
             ->find($room->id);
 
         if ($freshRoom === null) {
@@ -365,8 +368,11 @@ class RoomPresenceBroadcaster
             default => new RoomPresenceSynced(
                 roomId: $freshRoom->id,
                 identifier: (string) $freshRoom->identifier,
+                status: (string) ($freshRoom->status ?? Room::STATUS_WAIT_START),
                 members: $members,
+                tableState: $this->normalizeRoomTableState($freshRoom->table_state),
                 tableSeatIds: $this->normalizeRoomSeatIds($freshRoom->table_seat_ids),
+                seatTokenRoles: $this->normalizeRoomSeatTokenRoles($freshRoom->seat_token_roles),
                 updatedMember: $member,
             ),
         };
@@ -440,6 +446,122 @@ class RoomPresenceBroadcaster
         ksort($uniqueSeatIds);
 
         return array_values($uniqueSeatIds);
+    }
+
+    /**
+     * Normalize room seat token roles map for frontend payload.
+     *
+     * @param  mixed  $value
+     * @return array<int, string>
+     */
+    private function normalizeRoomSeatTokenRoles(mixed $value): array
+    {
+        if (is_string($value)) {
+            $decoded = json_decode($value, true);
+            if (json_last_error() === JSON_ERROR_NONE) {
+                $value = $decoded;
+            }
+        }
+
+        if (! is_array($value)) {
+            return [];
+        }
+
+        $normalizedMap = [];
+        foreach ($value as $seatKey => $roleId) {
+            $parsedSeatId = is_numeric($seatKey) ? (int) $seatKey : 0;
+            if ($parsedSeatId < 1 || $parsedSeatId > 20) {
+                continue;
+            }
+
+            $normalizedRoleId = trim((string) $roleId);
+            if ($normalizedRoleId === '') {
+                continue;
+            }
+
+            $normalizedMap[$parsedSeatId] = $normalizedRoleId;
+        }
+
+        if ($normalizedMap === []) {
+            return [];
+        }
+
+        ksort($normalizedMap);
+        return $normalizedMap;
+    }
+
+    /**
+     * Normalize unified room table state payload.
+     *
+     * @param  mixed  $value
+     * @return array<int, array<string, mixed>>
+     */
+    private function normalizeRoomTableState(mixed $value): array
+    {
+        if (is_string($value)) {
+            $decoded = json_decode($value, true);
+            if (json_last_error() === JSON_ERROR_NONE) {
+                $value = $decoded;
+            }
+        }
+
+        if (is_array($value) && array_key_exists('seats', $value) && is_array($value['seats'])) {
+            $value = $value['seats'];
+        }
+
+        if (! is_array($value)) {
+            return [];
+        }
+
+        $normalizedBySeatId = [];
+        foreach ($value as $seatPayload) {
+            if (is_array($seatPayload)) {
+                $seatId = is_numeric($seatPayload['id'] ?? null) ? (int) $seatPayload['id'] : 0;
+                $roleId = trim((string) ($seatPayload['role_id'] ?? $seatPayload['role'] ?? ''));
+                $isMarked = (bool) ($seatPayload['is_marked'] ?? $seatPayload['marked'] ?? false);
+                $isDead = (bool) ($seatPayload['is_dead'] ?? $seatPayload['dead'] ?? false);
+            } else {
+                $seatId = is_numeric($seatPayload) ? (int) $seatPayload : 0;
+                $roleId = '';
+                $isMarked = false;
+                $isDead = false;
+            }
+
+            if ($seatId < 1 || $seatId > 20) {
+                continue;
+            }
+
+            $normalizedBySeatId[$seatId] = [
+                'id' => $seatId,
+                'role_id' => $roleId !== '' ? $roleId : null,
+                'is_marked' => $isMarked,
+                'is_dead' => $isDead,
+            ];
+        }
+
+        if ($normalizedBySeatId === []) {
+            return [];
+        }
+
+        ksort($normalizedBySeatId);
+        $normalized = array_values($normalizedBySeatId);
+        $markedApplied = false;
+
+        foreach ($normalized as &$seat) {
+            if (! $seat['is_marked']) {
+                continue;
+            }
+
+            if ($markedApplied) {
+                $seat['is_marked'] = false;
+                continue;
+            }
+
+            $markedApplied = true;
+        }
+        unset($seat);
+
+        return $normalized;
     }
 
     /**

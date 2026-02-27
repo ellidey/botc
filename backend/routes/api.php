@@ -39,6 +39,7 @@ Route::middleware(['auth:sanctum', 'sanctum.sliding'])->group(function (): void 
     Route::post('/rooms/{identifier}/messages/storyteller', [RoomController::class, 'sendStorytellerMessage']);
     Route::post('/rooms/{identifier}/messages/private', [RoomController::class, 'sendPrivateMessage']);
     Route::patch('/rooms/{identifier}/chairs', [RoomController::class, 'updateSeatsConfig']);
+    Route::patch('/rooms/{identifier}/seat-token-roles', [RoomController::class, 'updateSeatTokenRoles']);
     Route::patch('/rooms/{identifier}/script', [RoomController::class, 'updateScript']);
     Route::patch('/rooms/{identifier}/timer', [RoomController::class, 'updateTimer']);
     Route::delete('/rooms/{identifier}/timer', [RoomController::class, 'clearTimer']);

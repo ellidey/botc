@@ -129,10 +129,8 @@ class RoomController extends Controller
                 'id',
                 'identifier',
                 'status',
-                'table_seat_ids',
+                'table_state',
                 'nomination_state',
-                'marked_seat_id',
-                'marked_seat_ids',
                 'timer_duration_seconds',
                 'timer_started_at',
                 'timer_ends_at',
@@ -159,13 +157,19 @@ class RoomController extends Controller
             $this->roomPresenceBroadcaster->broadcastPrivateMessageSync($room, $user, $privateMessages);
         }
 
+        $tableState = is_array($room->table_state) ? $room->table_state : [];
+        $viewerTableState = $this->filterTableStateForViewer($tableState, $user);
+        $viewerSeatTokenRoles = $this->seatTokenRolesFromTableState($viewerTableState);
+
         return response()->json([
             'data' => [
                 'room' => [
                     'id' => $room->id,
                     'identifier' => $room->identifier,
                     'status' => $room->status,
+                    'table_state' => $viewerTableState,
                     'table_seat_ids' => $this->normalizeRoomSeatIds($room->table_seat_ids),
+                    'seat_token_roles' => $viewerSeatTokenRoles,
                     'nomination' => $this->serializeRoomNominationPayload($room),
                     'marked_seat_id' => $this->extractSeatNumber($room->marked_seat_id),
                     'marked_seat_ids' => $this->normalizeStoredMarkedSeatIds($room->marked_seat_ids, $room->marked_seat_id),
@@ -198,7 +202,15 @@ class RoomController extends Controller
             'type' => $data['type'],
             'script_id' => $firstScriptId,
             'creator_id' => $user->id,
-            'table_seat_ids' => self::DEFAULT_TABLE_SEAT_IDS,
+            'table_state' => array_map(
+                static fn (int $seatId): array => [
+                    'id' => $seatId,
+                    'role_id' => null,
+                    'is_marked' => false,
+                    'is_dead' => false,
+                ],
+                self::DEFAULT_TABLE_SEAT_IDS,
+            ),
         ]);
 
         $user->forceFill([
@@ -421,7 +433,7 @@ class RoomController extends Controller
         ]);
 
         $room = Room::query()
-            ->select(['id', 'identifier', 'creator_id', 'table_seat_ids', 'nomination_state', 'marked_seat_id', 'marked_seat_ids'])
+            ->select(['id', 'identifier', 'creator_id', 'table_state', 'nomination_state'])
             ->where('identifier', $identifier)
             ->firstOrFail();
 
@@ -482,7 +494,7 @@ class RoomController extends Controller
         ]);
 
         $room = Room::query()
-            ->select(['id', 'identifier', 'creator_id', 'table_seat_ids', 'nomination_state', 'marked_seat_id', 'marked_seat_ids'])
+            ->select(['id', 'identifier', 'creator_id', 'table_state', 'nomination_state'])
             ->where('identifier', $identifier)
             ->firstOrFail();
 
@@ -561,7 +573,7 @@ class RoomController extends Controller
     public function toggleNominationMark(Request $request, string $identifier): JsonResponse
     {
         $room = Room::query()
-            ->select(['id', 'identifier', 'creator_id', 'table_seat_ids', 'nomination_state', 'marked_seat_id', 'marked_seat_ids'])
+            ->select(['id', 'identifier', 'creator_id', 'table_state', 'nomination_state'])
             ->where('identifier', $identifier)
             ->firstOrFail();
 
@@ -613,7 +625,7 @@ class RoomController extends Controller
     public function toggleMarkedSeat(Request $request, string $identifier): JsonResponse
     {
         $room = Room::query()
-            ->select(['id', 'identifier', 'creator_id', 'nomination_state', 'marked_seat_id', 'marked_seat_ids'])
+            ->select(['id', 'identifier', 'creator_id', 'table_state', 'nomination_state'])
             ->where('identifier', $identifier)
             ->firstOrFail();
 
@@ -664,7 +676,7 @@ class RoomController extends Controller
     public function clearNomination(Request $request, string $identifier): JsonResponse
     {
         $room = Room::query()
-            ->select(['id', 'identifier', 'creator_id', 'nomination_state', 'marked_seat_id', 'marked_seat_ids'])
+            ->select(['id', 'identifier', 'creator_id', 'table_state', 'nomination_state'])
             ->where('identifier', $identifier)
             ->firstOrFail();
 
@@ -701,7 +713,7 @@ class RoomController extends Controller
     public function clearGrimoire(Request $request, string $identifier): JsonResponse
     {
         $room = Room::query()
-            ->select(['id', 'identifier', 'status', 'nomination_state', 'marked_seat_id', 'marked_seat_ids'])
+            ->select(['id', 'identifier', 'status', 'table_state', 'nomination_state'])
             ->where('identifier', $identifier)
             ->firstOrFail();
 
@@ -720,6 +732,7 @@ class RoomController extends Controller
 
         $room->forceFill([
             'status' => Room::STATUS_WAIT_START,
+            'seat_token_roles' => [],
             'nomination_state' => null,
             'marked_seat_id' => null,
             'marked_seat_ids' => [],
@@ -732,6 +745,8 @@ class RoomController extends Controller
             'data' => [
                 'room' => [
                     'status' => (string) $freshRoom->status,
+                    'table_state' => is_array($freshRoom->table_state) ? $freshRoom->table_state : [],
+                    'seat_token_roles' => $this->normalizeRoomSeatTokenRoles($freshRoom->seat_token_roles),
                     'nomination' => null,
                     'marked_seat_id' => $this->extractSeatNumber($freshRoom->marked_seat_id),
                     'marked_seat_ids' => $this->normalizeStoredMarkedSeatIds($freshRoom->marked_seat_ids, $freshRoom->marked_seat_id),
@@ -977,7 +992,7 @@ class RoomController extends Controller
         string $identifier,
     ): JsonResponse {
         $room = Room::query()
-            ->select(['id', 'identifier', 'table_seat_ids'])
+            ->select(['id', 'identifier', 'table_state'])
             ->where('identifier', $identifier)
             ->firstOrFail();
 
@@ -1165,7 +1180,7 @@ class RoomController extends Controller
         string $identifier,
     ): JsonResponse {
         $room = Room::query()
-            ->select(['id', 'identifier', 'creator_id', 'table_seat_ids'])
+            ->select(['id', 'identifier', 'creator_id', 'status', 'table_state'])
             ->where('identifier', $identifier)
             ->firstOrFail();
 
@@ -1188,9 +1203,16 @@ class RoomController extends Controller
         $requestedSeatIds = $this->normalizeRoomSeatIds($request->validated('table_seat_ids'));
         $occupiedSeatIds = $this->occupiedRoomSeatIds($room);
         $nextSeatIds = $this->mergeSeatIds($requestedSeatIds, $occupiedSeatIds);
+        $nextSeatLookup = array_flip($nextSeatIds);
+        $nextSeatTokenRoles = array_filter(
+            $this->normalizeRoomSeatTokenRoles($room->seat_token_roles),
+            static fn (int $seatId): bool => isset($nextSeatLookup[$seatId]),
+            ARRAY_FILTER_USE_KEY
+        );
 
         $room->forceFill([
             'table_seat_ids' => $nextSeatIds,
+            'seat_token_roles' => $nextSeatTokenRoles,
         ])->save();
 
         $this->roomPresenceBroadcaster->broadcastSync($room, $user->fresh() ?? $user);
@@ -1199,9 +1221,75 @@ class RoomController extends Controller
             'data' => [
                 'room_id' => $room->id,
                 'identifier' => $room->identifier,
+                'table_state' => is_array($room->table_state) ? $room->table_state : [],
                 'table_seat_ids' => $nextSeatIds,
+                'seat_token_roles' => $nextSeatTokenRoles,
             ],
             'message' => 'Список стульев обновлен.',
+        ]);
+    }
+
+    /**
+     * Update distributed seat token roles for room table (storyteller only).
+     */
+    public function updateSeatTokenRoles(Request $request, string $identifier): JsonResponse
+    {
+        $validated = $request->validate([
+            'seat_token_roles' => ['nullable', 'array'],
+        ]);
+
+        $room = Room::query()
+            ->select(['id', 'identifier', 'creator_id', 'status', 'table_state'])
+            ->where('identifier', $identifier)
+            ->firstOrFail();
+
+        $user = $request->user();
+        if ((int) $user->room_id !== (int) $room->id) {
+            return response()->json([
+                'message' => 'Вы не находитесь в этой комнате.',
+            ], Response::HTTP_FORBIDDEN);
+        }
+
+        $isStoryteller = (int) $room->creator_id === (int) $user->id
+            || $user->table_seat === 'storyteller';
+        if (! $isStoryteller) {
+            return response()->json([
+                'message' => 'Только ведущий может раздавать роли.',
+            ], Response::HTTP_FORBIDDEN);
+        }
+
+        $seatTokenRoles = $this->normalizeRoomSeatTokenRoles($validated['seat_token_roles'] ?? []);
+        $visibleSeatIds = $this->visibleRoomSeatIds($room);
+        if ($visibleSeatIds !== []) {
+            $visibleSeatLookup = array_flip($visibleSeatIds);
+            $seatTokenRoles = array_filter(
+                $seatTokenRoles,
+                static fn (int $seatId): bool => isset($visibleSeatLookup[$seatId]),
+                ARRAY_FILTER_USE_KEY
+            );
+        }
+
+        $nextStatus = $room->status;
+        if ($seatTokenRoles !== []) {
+            $nextStatus = Room::STATUS_WAIT_FIRST_NIGHT;
+        }
+
+        $room->forceFill([
+            'seat_token_roles' => $seatTokenRoles,
+            'status' => $nextStatus,
+        ])->save();
+
+        $this->roomPresenceBroadcaster->broadcastSync($room, $user->fresh() ?? $user);
+
+        return response()->json([
+            'data' => [
+                'room_id' => $room->id,
+                'identifier' => $room->identifier,
+                'status' => (string) ($room->status ?? ''),
+                'table_state' => is_array($room->table_state) ? $room->table_state : [],
+                'seat_token_roles' => $this->normalizeRoomSeatTokenRoles($room->seat_token_roles),
+            ],
+            'message' => 'Роли мест на столе обновлены.',
         ]);
     }
 
@@ -1437,6 +1525,127 @@ class RoomController extends Controller
         ksort($uniqueSeatIds);
 
         return array_values($uniqueSeatIds);
+    }
+
+    /**
+     * Normalize seat token roles map from payload/storage.
+     *
+     * @param  mixed  $value
+     * @return array<int, string>
+     */
+    private function normalizeRoomSeatTokenRoles(mixed $value): array
+    {
+        if (is_string($value)) {
+            $decoded = json_decode($value, true);
+            if (json_last_error() === JSON_ERROR_NONE) {
+                $value = $decoded;
+            }
+        }
+
+        if (! is_array($value)) {
+            return [];
+        }
+
+        $normalizedMap = [];
+
+        foreach ($value as $seatKey => $roleId) {
+            $seatId = $this->extractSeatNumber($seatKey);
+            if ($seatId === null) {
+                continue;
+            }
+
+            $normalizedRoleId = trim((string) $roleId);
+            if ($normalizedRoleId === '') {
+                continue;
+            }
+
+            $normalizedMap[$seatId] = $normalizedRoleId;
+        }
+
+        if ($normalizedMap === []) {
+            return [];
+        }
+
+        ksort($normalizedMap);
+        return $normalizedMap;
+    }
+
+    /**
+     * Filter table state visibility for current viewer.
+     *
+     * Storyteller sees full roles map.
+     * Regular players see role only on their own seat.
+     * Spectators see table without roles.
+     *
+     * @param  array<int, array<string, mixed>>  $tableState
+     * @return array<int, array<string, mixed>>
+     */
+    private function filterTableStateForViewer(array $tableState, User $viewer): array
+    {
+        if (strtolower(trim((string) $viewer->table_seat)) === 'storyteller') {
+            return $tableState;
+        }
+
+        $viewerSeatId = $this->extractSeatNumber($viewer->table_seat);
+        if ($viewerSeatId === null) {
+            return array_values(array_map(
+                static function (array $seat): array {
+                    $nextSeat = $seat;
+                    $nextSeat['role_id'] = null;
+                    return $nextSeat;
+                },
+                $tableState,
+            ));
+        }
+
+        return array_values(array_map(
+            static function (array $seat) use ($viewerSeatId): array {
+                $nextSeat = $seat;
+                $seatId = is_numeric($nextSeat['id'] ?? null) ? (int) $nextSeat['id'] : 0;
+                if ($seatId !== $viewerSeatId) {
+                    $nextSeat['role_id'] = null;
+                }
+
+                return $nextSeat;
+            },
+            $tableState,
+        ));
+    }
+
+    /**
+     * Build seat token role map from table state.
+     *
+     * @param  array<int, array<string, mixed>>  $tableState
+     * @return array<int, string>
+     */
+    private function seatTokenRolesFromTableState(array $tableState): array
+    {
+        $seatTokenRoles = [];
+
+        foreach ($tableState as $seatPayload) {
+            if (! is_array($seatPayload)) {
+                continue;
+            }
+
+            $seatId = $this->extractSeatNumber($seatPayload['id'] ?? null);
+            if ($seatId === null) {
+                continue;
+            }
+
+            $roleId = trim((string) ($seatPayload['role_id'] ?? ''));
+            if ($roleId === '') {
+                continue;
+            }
+
+            $seatTokenRoles[$seatId] = $roleId;
+        }
+
+        if ($seatTokenRoles === []) {
+            return [];
+        }
+
+        ksort($seatTokenRoles);
+        return $seatTokenRoles;
     }
 
     /**

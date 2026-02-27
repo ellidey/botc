@@ -23,6 +23,7 @@ class RoomNominationUpdated implements ShouldBroadcastNow
         public ?array $nomination,
         public ?int $markedSeatId = null,
         public array $markedSeatIds = [],
+        public array $tableState = [],
     ) {
     }
 
@@ -53,6 +54,7 @@ class RoomNominationUpdated implements ShouldBroadcastNow
             'room_id' => $this->roomId,
             'identifier' => $this->identifier,
             'nomination' => $this->nomination,
+            'table_state' => $this->tableState,
             'marked_seat_id' => $this->markedSeatId,
             'marked_seat_ids' => $this->markedSeatIds,
             'timestamp' => now()->toIso8601String(),

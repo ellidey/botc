@@ -1,0 +1,259 @@
+.role-deal-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 339;
+  display: grid;
+  place-items: center;
+  padding: 14px;
+  background: rgba(7, 12, 18, 0.62);
+}
+
+.role-deal-modal {
+  width: min(1120px, calc(100vw - 28px));
+  max-height: min(86vh, 860px);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-m);
+  background: rgba(var(--color-surface-rgb), 0.98);
+  box-shadow: var(--shadow-soft);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.role-deal-modal-header {
+  min-height: 58px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--color-border);
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+
+  h3 {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--color-text);
+  }
+
+  p {
+    margin: 3px 0 0;
+    font-size: 12px;
+    color: var(--color-text-muted);
+  }
+}
+
+.role-deal-modal-close {
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--color-border);
+  border-radius: 7px;
+  background: rgba(var(--color-accent-rgb), 0.1);
+  color: var(--color-text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: border-color 0.2s ease, color 0.2s ease, background-color 0.2s ease;
+
+  &:hover {
+    color: var(--color-text);
+    border-color: rgba(var(--color-accent-rgb), 0.56);
+    background: rgba(var(--color-accent-rgb), 0.16);
+  }
+}
+
+.role-deal-grid {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 12px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(var(--color-accent-rgb), 0.52) rgba(var(--color-accent-rgb), 0.06);
+}
+
+.role-deal-grid::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+.role-deal-grid::-webkit-scrollbar-track {
+  background: rgba(var(--color-accent-rgb), 0.06);
+  border-radius: 999px;
+}
+
+.role-deal-grid::-webkit-scrollbar-thumb {
+  background: rgba(var(--color-accent-rgb), 0.52);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+.role-deal-unavailable {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px 20px;
+
+  p {
+    margin: 0;
+    max-width: 560px;
+    text-align: center;
+    font-size: 15px;
+    line-height: 1.45;
+    font-weight: 600;
+    color: var(--color-text);
+  }
+}
+
+.role-deal-card {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: rgba(var(--color-accent-rgb), 0.08);
+  display: flex;
+  flex-direction: column;
+  overflow: visible;
+}
+
+.role-deal-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 10px;
+  border-bottom: 1px solid rgba(var(--color-accent-rgb), 0.24);
+
+  h4 {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--color-text);
+  }
+
+  span {
+    font-size: 12px;
+    font-weight: 700;
+    color: rgba(var(--color-accent-rgb), 0.96);
+  }
+}
+
+.role-deal-token-grid {
+  --token-size: 100px;
+  margin: 0;
+  padding: 8px;
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 8px;
+}
+
+.role-deal-token-grid > li {
+  flex: 0 0 var(--token-size);
+  min-height: var(--token-size);
+  display: flex;
+  justify-content: center;
+}
+
+.role-deal-token-item {
+  --token-size: 100px;
+  width: 100%;
+  min-height: var(--token-size);
+  padding-bottom: 0;
+  box-sizing: border-box;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+}
+
+.role-deal-token {
+  --token-size: 100px;
+  flex: 0 0 auto;
+}
+
+.role-deal-actions {
+  border-top: 1px solid var(--color-border);
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.role-deal-warning {
+  margin: 0;
+  min-width: 0;
+  flex: 1 1 auto;
+  padding: 8px 10px;
+  border: 1px solid rgba(var(--color-danger-rgb), 0.45);
+  border-radius: 7px;
+  background: rgba(var(--color-danger-rgb), 0.12);
+  color: rgba(var(--color-text-rgb), 0.97);
+  font-size: 12px;
+  line-height: 1.35;
+  font-weight: 600;
+}
+
+.role-deal-actions-buttons {
+  margin-left: auto;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.role-deal-action {
+  min-width: 132px;
+  height: 36px;
+  border: 1px solid var(--color-border);
+  border-radius: 7px;
+  background: rgba(var(--color-accent-rgb), 0.08);
+  color: var(--color-text);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.2s ease, background-color 0.2s ease, color 0.2s ease;
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+}
+
+.role-deal-action--ghost:hover {
+  border-color: rgba(var(--color-accent-rgb), 0.45);
+  background: rgba(var(--color-accent-rgb), 0.14);
+}
+
+.role-deal-action--primary {
+  border-color: rgba(var(--color-accent-rgb), 0.56);
+  background: rgba(var(--color-accent-rgb), 0.18);
+  color: rgba(var(--color-text-rgb), 0.98);
+
+  &:hover:not(:disabled) {
+    border-color: rgba(var(--color-accent-rgb), 0.76);
+    background: rgba(var(--color-accent-rgb), 0.28);
+  }
+}
+
+@media (max-width: 1140px) {
+  .role-deal-actions {
+    flex-wrap: wrap;
+  }
+
+  .role-deal-warning {
+    flex: 1 1 100%;
+  }
+
+  .role-deal-actions-buttons {
+    margin-left: 0;
+    width: 100%;
+    justify-content: flex-end;
+  }
+}

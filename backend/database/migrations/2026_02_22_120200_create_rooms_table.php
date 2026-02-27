@@ -17,6 +17,14 @@ return new class extends Migration
             $table->string('identifier');
             $table->string('type')->default(Room::TYPE_PRIVATE);
             $table->string('status')->default(Room::STATUS_WAIT_START);
+            $table->json('table_state')->nullable();
+            $table->json('nomination_state')->nullable();
+            $table->unsignedInteger('timer_duration_seconds')->nullable();
+            $table->timestamp('timer_started_at')->nullable();
+            $table->timestamp('timer_ends_at')->nullable();
+            $table->timestamp('timer_paused_at')->nullable();
+            $table->unsignedInteger('timer_remaining_seconds')->nullable();
+            $table->boolean('timer_pause_on_nominations')->default(false);
             $table->foreignId('script_id')->nullable()->constrained('scripts')->nullOnDelete();
             $table->foreignId('creator_id')->constrained('users')->cascadeOnDelete();
             $table->timestamp('closed_at')->nullable();

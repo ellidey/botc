@@ -1,4 +1,4 @@
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import gongSoundUrl from '@/assets/sound/the-sound-of-a-gong.wav'
 import { playAudioElementWithVolume } from '@/lib/sound'
 import { useSettingsStore } from '@/stores/settings'
@@ -76,6 +76,7 @@ function mapScriptRoles(script) {
       team: String(role.team ?? '').trim(),
       image: typeof role.image === 'string' && role.image.trim().length > 0 ? role.image.trim() : null,
       ability: String(role.ability ?? '').trim(),
+      setup: role?.setup,
     }))
 }
 
@@ -197,6 +198,8 @@ export function usePlayRoom({
 
   const roomMembers = ref([])
   const roomSeatIds = ref([...DEFAULT_TABLE_SEAT_IDS])
+  const roomSeatTokenRoleIdsRaw = ref({})
+  const roomSeatTokenRoleIds = ref({})
   const roomPresenceRoomId = ref(null)
   const seatUpdating = ref(false)
   const seatReleaseUpdating = ref(false)
@@ -205,6 +208,7 @@ export function usePlayRoom({
   const chairsUpdating = ref(false)
   const scriptsLoading = ref(false)
   const scriptUpdating = ref(false)
+  const seatTokenRolesUpdating = ref(false)
   const timerUpdating = ref(false)
   const isPresenceLoading = ref(true)
   const presenceInitialized = ref(false)
@@ -390,6 +394,114 @@ export function usePlayRoom({
     return normalized.length > 1 ? [normalized[0]] : normalized
   }
 
+  function normalizeRoomTableState(values) {
+    let source = values
+
+    if (typeof source === 'string') {
+      try {
+        source = JSON.parse(source)
+      } catch {
+        return null
+      }
+    }
+
+    if (source && typeof source === 'object' && !Array.isArray(source) && Array.isArray(source.seats)) {
+      source = source.seats
+    }
+
+    if (!Array.isArray(source)) {
+      return null
+    }
+
+    const stateBySeatId = new Map()
+    source.forEach((item) => {
+      if (item && typeof item === 'object') {
+        const seatId = Number(item.id ?? item.seat_id ?? 0)
+        if (!Number.isInteger(seatId) || seatId < 1 || seatId > MAX_TABLE_SEAT_ID) {
+          return
+        }
+
+        const roleId = String(item.role_id ?? item.role ?? '').trim()
+        stateBySeatId.set(seatId, {
+          id: seatId,
+          role_id: roleId || null,
+          is_marked: Boolean(item.is_marked ?? item.marked ?? false),
+          is_dead: Boolean(item.is_dead ?? item.dead ?? false),
+        })
+        return
+      }
+
+      const seatId = Number(item)
+      if (!Number.isInteger(seatId) || seatId < 1 || seatId > MAX_TABLE_SEAT_ID) {
+        return
+      }
+
+      stateBySeatId.set(seatId, {
+        id: seatId,
+        role_id: null,
+        is_marked: false,
+        is_dead: false,
+      })
+    })
+
+    const normalizedState = [...stateBySeatId.values()].sort((left, right) => left.id - right.id)
+    if (normalizedState.length === 0) {
+      return []
+    }
+
+    let markedApplied = false
+    normalizedState.forEach((seat) => {
+      if (!seat.is_marked) {
+        return
+      }
+
+      if (markedApplied) {
+        seat.is_marked = false
+        return
+      }
+
+      markedApplied = true
+    })
+
+    return normalizedState
+  }
+
+  function applyRoomTableState(values, options = {}) {
+    const normalizedState = normalizeRoomTableState(values)
+    if (!Array.isArray(normalizedState)) {
+      return false
+    }
+
+    const seatIds = normalizedState.map((seat) => seat.id)
+    const seatRoleIds = {}
+    const markedSeatIds = []
+
+    normalizedState.forEach((seat) => {
+      const seatId = Number(seat.id)
+      if (!Number.isInteger(seatId) || seatId < 1 || seatId > MAX_TABLE_SEAT_ID) {
+        return
+      }
+
+      const roleId = String(seat.role_id ?? '').trim()
+      if (roleId) {
+        seatRoleIds[seatId] = roleId
+      }
+
+      if (seat.is_marked) {
+        markedSeatIds.push(seatId)
+      }
+    })
+
+    applyRoomSeatIds(seatIds)
+    applyRoomSeatTokenRoleIds(seatRoleIds)
+
+    if (options.applyMarked !== false) {
+      applyRoomMarkedSeatIds(markedSeatIds)
+    }
+
+    return true
+  }
+
   function applyRoomMarkedSeatIds(values, legacyValue = null) {
     roomMarkedSeatIds.value = normalizeRoomMarkedSeatIds(values, legacyValue)
   }
@@ -477,6 +589,68 @@ export function usePlayRoom({
 
   function applyRoomSeatIds(values) {
     roomSeatIds.value = normalizeRoomSeatIds(values)
+  }
+
+  function normalizeRoomSeatTokenRoleIds(values) {
+    if (!values || typeof values !== 'object') {
+      return {}
+    }
+
+    const normalizedMap = {}
+    Object.entries(values).forEach(([seatKey, roleId]) => {
+      const seatId = Number(seatKey)
+      if (!Number.isInteger(seatId) || seatId < 1 || seatId > MAX_TABLE_SEAT_ID) {
+        return
+      }
+
+      const normalizedRoleId = String(roleId ?? '').trim()
+      if (!normalizedRoleId) {
+        return
+      }
+
+      normalizedMap[seatId] = normalizedRoleId
+    })
+
+    return normalizedMap
+  }
+
+  function currentUserSeatId() {
+    if (isStorytellerUser.value) {
+      return null
+    }
+
+    const seatId = extractSeatNumber(authStore.user?.table_seat)
+    return Number.isInteger(seatId) && seatId >= 1 && seatId <= MAX_TABLE_SEAT_ID ? seatId : null
+  }
+
+  function filterRoomSeatTokenRoleIdsForViewer(roleMap) {
+    const normalizedMap = normalizeRoomSeatTokenRoleIds(roleMap)
+    if (isStorytellerUser.value) {
+      return normalizedMap
+    }
+
+    const seatId = currentUserSeatId()
+    if (!Number.isInteger(seatId)) {
+      return {}
+    }
+
+    const roleId = normalizedMap[seatId]
+    if (typeof roleId !== 'string' || roleId.trim().length === 0) {
+      return {}
+    }
+
+    return {
+      [seatId]: roleId,
+    }
+  }
+
+  function refreshVisibleRoomSeatTokenRoleIds() {
+    roomSeatTokenRoleIds.value = filterRoomSeatTokenRoleIdsForViewer(roomSeatTokenRoleIdsRaw.value)
+  }
+
+  function applyRoomSeatTokenRoleIds(values) {
+    roomSeatTokenRoleIdsRaw.value = normalizeRoomSeatTokenRoleIds(values)
+    refreshVisibleRoomSeatTokenRoleIds()
   }
 
   function isMemberOnline(memberId) {
@@ -697,7 +871,7 @@ export function usePlayRoom({
     if (!seatString) return null
 
     const parsedSeat = Number(seatString)
-    if (!Number.isInteger(parsedSeat) || parsedSeat < 1 || parsedSeat > 12) {
+    if (!Number.isInteger(parsedSeat) || parsedSeat < 1 || parsedSeat > MAX_TABLE_SEAT_ID) {
       return null
     }
 
@@ -735,14 +909,21 @@ export function usePlayRoom({
 
     if (eventName === '.room.nomination.updated') {
       applyRoomNomination(event?.nomination ?? null)
-      applyRoomMarkedSeatIds(event?.marked_seat_ids, event?.marked_seat_id)
+      const tableStateApplied = applyRoomTableState(event?.table_state)
+      if (!tableStateApplied) {
+        applyRoomMarkedSeatIds(event?.marked_seat_ids, event?.marked_seat_id)
+      }
       return
     }
 
     if (eventName === '.room.grimoire.cleared') {
       applyRoomStatus(event?.status)
       applyRoomNomination(event?.nomination ?? null)
-      applyRoomMarkedSeatIds(event?.marked_seat_ids, event?.marked_seat_id)
+      const tableStateApplied = applyRoomTableState(event?.table_state)
+      if (!tableStateApplied) {
+        applyRoomMarkedSeatIds(event?.marked_seat_ids, event?.marked_seat_id)
+        applyRoomSeatTokenRoleIds(event?.seat_token_roles ?? {})
+      }
       emitGrimoireCleared()
       return
     }
@@ -760,8 +941,14 @@ export function usePlayRoom({
     }
 
     if (eventName === '.room.presence.synced') {
-      if (Array.isArray(event?.table_seat_ids)) {
-        applyRoomSeatIds(event.table_seat_ids)
+      applyRoomStatus(event?.status)
+
+      const tableStateApplied = applyRoomTableState(event?.table_state, { applyMarked: false })
+      if (!tableStateApplied) {
+        if (Array.isArray(event?.table_seat_ids)) {
+          applyRoomSeatIds(event.table_seat_ids)
+        }
+        applyRoomSeatTokenRoleIds(event?.seat_token_roles)
       }
 
       const syncedMembers = event?.members
@@ -971,6 +1158,7 @@ export function usePlayRoom({
     if (!authStore.isAuthenticated || !identifier) {
       applyRoomMembers([])
       applyRoomSeatIds(DEFAULT_TABLE_SEAT_IDS)
+      applyRoomSeatTokenRoleIds({})
       applyRoomNomination(null)
       applyRoomTimer(null)
       roomPresenceRoomId.value = null
@@ -1007,9 +1195,15 @@ export function usePlayRoom({
       const members = Array.isArray(data?.data?.members) ? data.data.members : []
       applyRoomMembers(members)
       applyRoomStatus(data?.data?.room?.status)
-      applyRoomSeatIds(data?.data?.room?.table_seat_ids)
+      const tableStateApplied = applyRoomTableState(data?.data?.room?.table_state)
+      if (!tableStateApplied) {
+        applyRoomSeatIds(data?.data?.room?.table_seat_ids)
+        applyRoomSeatTokenRoleIds(data?.data?.room?.seat_token_roles)
+      }
       applyRoomNomination(data?.data?.room?.nomination ?? null)
-      applyRoomMarkedSeatIds(data?.data?.room?.marked_seat_ids, data?.data?.room?.marked_seat_id)
+      if (!tableStateApplied) {
+        applyRoomMarkedSeatIds(data?.data?.room?.marked_seat_ids, data?.data?.room?.marked_seat_id)
+      }
       applyRoomTimer(data?.data?.room?.timer ?? null)
 
       const nextRoomId = Number(data?.data?.room?.id)
@@ -1062,7 +1256,7 @@ export function usePlayRoom({
     if (!identifier) return
 
     const normalizedSeat = Number(seatNumber)
-    if (!Number.isInteger(normalizedSeat) || normalizedSeat < 1 || normalizedSeat > 12) {
+    if (!Number.isInteger(normalizedSeat) || normalizedSeat < 1 || normalizedSeat > MAX_TABLE_SEAT_ID) {
       return
     }
 
@@ -1112,9 +1306,18 @@ export function usePlayRoom({
         table_seat_ids: normalizeRoomSeatIds(nextSeatIds),
       })
 
+      const tableStateApplied = applyRoomTableState(data?.data?.table_state, { applyMarked: false })
       const payloadSeatIds = data?.data?.table_seat_ids
+      const payloadSeatTokenRoles = data?.data?.seat_token_roles
+      if (tableStateApplied) {
+        return roomSeatIds.value
+      }
+
       if (Array.isArray(payloadSeatIds)) {
         applyRoomSeatIds(payloadSeatIds)
+        if (payloadSeatTokenRoles && typeof payloadSeatTokenRoles === 'object') {
+          applyRoomSeatTokenRoleIds(payloadSeatTokenRoles)
+        }
         return roomSeatIds.value
       }
 
@@ -1125,6 +1328,43 @@ export function usePlayRoom({
       return null
     } finally {
       chairsUpdating.value = false
+    }
+  }
+
+  async function updateRoomSeatTokenRolesOnServer(nextSeatRoleMap) {
+    if (seatTokenRolesUpdating.value || !authStore.isAuthenticated || !isStorytellerUser.value) {
+      return null
+    }
+
+    const identifier = roomIdentifier.value
+    if (!identifier) {
+      return null
+    }
+
+    seatTokenRolesUpdating.value = true
+
+    try {
+      const { data } = await apiClient.patch(`/rooms/${encodeURIComponent(identifier)}/seat-token-roles`, {
+        seat_token_roles: normalizeRoomSeatTokenRoleIds(nextSeatRoleMap),
+      })
+
+      applyRoomStatus(data?.data?.status)
+
+      const tableStateApplied = applyRoomTableState(data?.data?.table_state, { applyMarked: false })
+      if (tableStateApplied) {
+        return roomSeatTokenRoleIds.value
+      }
+
+      const payloadSeatTokenRoles = data?.data?.seat_token_roles
+      if (payloadSeatTokenRoles && typeof payloadSeatTokenRoles === 'object') {
+        applyRoomSeatTokenRoleIds(payloadSeatTokenRoles)
+      }
+      return roomSeatTokenRoleIds.value
+    } catch {
+      await loadRoomPresence({ silent: true })
+      return null
+    } finally {
+      seatTokenRolesUpdating.value = false
     }
   }
 
@@ -1491,8 +1731,14 @@ export function usePlayRoom({
       const { data } = await apiClient.post(`/rooms/${encodeURIComponent(identifier)}/grimoire/clear`)
       const roomPayload = data?.data?.room ?? null
       applyRoomStatus(roomPayload?.status ?? 'wait:start')
+      const tableStateApplied = applyRoomTableState(roomPayload?.table_state)
+      if (!tableStateApplied) {
+        applyRoomSeatTokenRoleIds(roomPayload?.seat_token_roles ?? {})
+      }
       applyRoomNomination(roomPayload?.nomination ?? null)
-      applyRoomMarkedSeatIds(roomPayload?.marked_seat_ids, roomPayload?.marked_seat_id)
+      if (!tableStateApplied) {
+        applyRoomMarkedSeatIds(roomPayload?.marked_seat_ids, roomPayload?.marked_seat_id)
+      }
       emitGrimoireCleared()
       return true
     } catch {
@@ -1617,15 +1863,26 @@ export function usePlayRoom({
       leavingRoom.value = false
       leftRoomSynced.value = true
       applyRoomTimer(null)
+      roomSeatTokenRoleIdsRaw.value = {}
+      applyRoomSeatTokenRoleIds({})
       applyRoomNomination(null)
       applyRoomMembers([])
       roomPresenceRoomId.value = null
     }
   }
 
+  watch(
+    () => [isStorytellerUser.value, String(authStore.user?.table_seat ?? '').trim()],
+    () => {
+      refreshVisibleRoomSeatTokenRoleIds()
+    },
+    { immediate: true },
+  )
+
   return {
     roomMembers,
     roomSeatIds,
+    roomSeatTokenRoleIds,
     seatUpdating,
     seatReleaseUpdating,
     handUpdating,
@@ -1633,6 +1890,7 @@ export function usePlayRoom({
     chairsUpdating,
     scriptsLoading,
     scriptUpdating,
+    seatTokenRolesUpdating,
     timerUpdating,
     isPresenceLoading,
     storytellerName,
@@ -1668,6 +1926,7 @@ export function usePlayRoom({
     clearRoomGrimoireOnServer,
     updateHandRaisedOnServer,
     updateRoomSeatIdsOnServer,
+    updateRoomSeatTokenRolesOnServer,
     takeSeat,
     leaveSeatOnServer,
     releaseSeatForUserOnServer,

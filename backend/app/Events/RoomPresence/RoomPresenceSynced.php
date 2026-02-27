@@ -16,14 +16,19 @@ class RoomPresenceSynced implements ShouldBroadcastNow
      * Create a new event instance.
      *
      * @param  array<int, array<string, mixed>>  $members
+     * @param  array<int, array<string, mixed>>  $tableState
      * @param  array<string, mixed>|null  $updatedMember
      * @param  array<int, int>  $tableSeatIds
+     * @param  array<int|string, string>  $seatTokenRoles
      */
     public function __construct(
         public int $roomId,
         public string $identifier,
+        public string $status,
         public array $members,
+        public array $tableState,
         public array $tableSeatIds,
+        public array $seatTokenRoles = [],
         public ?array $updatedMember = null,
     ) {
     }
@@ -56,8 +61,11 @@ class RoomPresenceSynced implements ShouldBroadcastNow
         return [
             'room_id' => $this->roomId,
             'identifier' => $this->identifier,
+            'status' => $this->status,
             'members' => $this->members,
+            'table_state' => $this->tableState,
             'table_seat_ids' => $this->tableSeatIds,
+            'seat_token_roles' => $this->seatTokenRoles,
             'updated_member' => $this->updatedMember,
             'timestamp' => now()->toIso8601String(),
         ];

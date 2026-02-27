@@ -18,6 +18,7 @@ return new class extends Migration
             $table->string('avatar')->nullable();
             $table->foreignId('room_id')->nullable()->index();
             $table->string('table_seat')->nullable();
+            $table->boolean('hand_raised')->default(false);
             $table->timestamp('email_verified_at')->nullable();
             $table->string('password');
             $table->rememberToken();

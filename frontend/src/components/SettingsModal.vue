@@ -73,6 +73,12 @@ const hotkeyActions = [
     note: 'Только ведущий',
     storytellerOnly: true,
   },
+  {
+    id: HOTKEY_ACTION_IDS.timeOfDay,
+    label: 'Открыть время суток',
+    note: 'Только ведущий',
+    storytellerOnly: true,
+  },
 ]
 
 const chatNotificationVolumePercentModel = computed({
@@ -150,6 +156,8 @@ function getDefaultHotkeyByActionId(actionId) {
       return 'Digit0'
     case HOTKEY_ACTION_IDS.dealRoles:
       return 'Digit3'
+    case HOTKEY_ACTION_IDS.timeOfDay:
+      return 'KeyN'
     default:
       return ''
   }

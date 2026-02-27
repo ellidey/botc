@@ -17,6 +17,7 @@ export function usePlayUiState() {
   const timerModalOpen = ref(false)
   const scriptRolesModalOpen = ref(false)
   const roleDealModalOpen = ref(false)
+  const timeOfDayModalOpen = ref(false)
 
   function toggleLeftSpoiler(target) {
     const nextVoiceState = target === 'voice' ? !voiceOpen.value : false
@@ -62,6 +63,11 @@ export function usePlayUiState() {
     roleDealModalOpen.value = true
   }
 
+  function openTimeOfDayModal() {
+    playNavOpen.value = false
+    timeOfDayModalOpen.value = true
+  }
+
   function toggleSpeaker() {
     speakerEnabled.value = !speakerEnabled.value
   }
@@ -89,6 +95,7 @@ export function usePlayUiState() {
     timerModalOpen,
     scriptRolesModalOpen,
     roleDealModalOpen,
+    timeOfDayModalOpen,
     toggleLeftSpoiler,
     openSettingsModal,
     openParticipantsModal,
@@ -97,6 +104,7 @@ export function usePlayUiState() {
     openTimerModal,
     openScriptRolesModal,
     openRoleDealModal,
+    openTimeOfDayModal,
     toggleSpeaker,
     toggleMicrophone,
     toggleCamera,

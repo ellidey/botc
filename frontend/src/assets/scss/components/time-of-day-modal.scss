@@ -1,0 +1,117 @@
+.time-of-day-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 362;
+  display: grid;
+  place-items: center;
+  padding: 14px;
+  background: rgba(4, 8, 13, 0.68);
+}
+
+.time-of-day-modal {
+  width: min(520px, calc(100vw - 28px));
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-m);
+  background: rgba(var(--color-surface-2-rgb), 0.97);
+  box-shadow: var(--shadow-soft);
+  overflow: hidden;
+}
+
+.time-of-day-modal-header {
+  min-height: 48px;
+  padding: 8px 10px 8px 12px;
+  border-bottom: 1px solid var(--color-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+
+  h3 {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--color-text);
+  }
+}
+
+.time-of-day-modal-close {
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: rgba(var(--color-accent-rgb), 0.1);
+  color: var(--color-text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: color 0.2s ease, border-color 0.2s ease, background-color 0.2s ease;
+
+  &:hover {
+    color: var(--color-text);
+    border-color: rgba(var(--color-accent-rgb), 0.55);
+    background: rgba(var(--color-accent-rgb), 0.08);
+  }
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+}
+
+.time-of-day-modal-body {
+  padding: 14px 12px 10px;
+
+  p {
+    margin: 0;
+    color: var(--color-text);
+    font-size: 14px;
+    line-height: 1.45;
+  }
+}
+
+.time-of-day-modal-actions {
+  padding: 0 12px 12px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.time-of-day-modal-action {
+  min-height: 34px;
+  padding: 0 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(var(--color-accent-rgb), 0.38);
+  border-radius: var(--radius-s);
+  background: rgba(var(--color-accent-rgb), 0.14);
+  color: var(--color-text);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.2s ease, color 0.2s ease, background-color 0.2s ease, opacity 0.2s ease;
+
+  &:hover {
+    border-color: rgba(var(--color-accent-rgb), 0.58);
+    background: rgba(var(--color-accent-rgb), 0.2);
+  }
+
+  &:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+    color: var(--color-text-muted);
+  }
+}
+
+.time-of-day-modal-action.is-secondary {
+  border-color: var(--color-border);
+  background: var(--color-surface-2);
+
+  &:hover {
+    border-color: rgba(var(--color-accent-rgb), 0.56);
+    background: rgba(var(--color-accent-rgb), 0.12);
+  }
+}
+

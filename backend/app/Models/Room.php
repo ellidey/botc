@@ -16,6 +16,7 @@ class Room extends Model
     public const TYPE_PRIVATE = 'private';
     public const STATUS_WAIT_START = 'wait:start';
     public const STATUS_WAIT_FIRST_NIGHT = 'wait:first_night';
+    public const STATUS_FIRST_NIGHT = 'night:1';
     private const DEFAULT_TABLE_SEAT_IDS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
     private const MAX_TABLE_SEAT_ID = 20;
 

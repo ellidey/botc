@@ -1,5 +1,8 @@
 ﻿import { defineStore } from 'pinia'
 import Background from '@/assets/image/background.png'
+import NightCloud from '@/assets/image/clouds.webp'
+import NightCloudSand from '@/assets/image/sand/clouds.png'
+import NightCloudMist from '@/assets/image/mist/clouds.png'
 
 import DarkSlateSeat1 from '@/assets/image/seat-1.png'
 import DarkSlateSeat2 from '@/assets/image/seat-2.png'
@@ -63,6 +66,7 @@ const THEME_PRESETS = [
       '--seat-image-3': `url("${DarkSlateSeat3}")`,
       '--seat-image-4': `url("${DarkSlateSeat4}")`,
       '--seat-image-5': `url("${DarkSlateSeat5}")`,
+      '--night-cloud': `url("${NightCloud}")`,
     },
   },
   {
@@ -99,6 +103,7 @@ const THEME_PRESETS = [
       '--seat-image-3': `url("${DarkForestSeat3}")`,
       '--seat-image-4': `url("${DarkForestSeat4}")`,
       '--seat-image-5': `url("${DarkForestSeat5}")`,
+      '--night-cloud': `url("${NightCloud}")`,
     },
   },
   {
@@ -135,6 +140,7 @@ const THEME_PRESETS = [
       '--seat-image-3': `url("${LightSandSeat3}")`,
       '--seat-image-4': `url("${LightSandSeat4}")`,
       '--seat-image-5': `url("${LightSandSeat5}")`,
+      '--night-cloud': `url("${NightCloudSand}")`,
     },
   },
   {
@@ -171,6 +177,7 @@ const THEME_PRESETS = [
       '--seat-image-3': `url("${LightMistSeat3}")`,
       '--seat-image-4': `url("${LightMistSeat4}")`,
       '--seat-image-5': `url("${LightMistSeat5}")`,
+      '--night-cloud': `url("${NightCloudMist}")`,
     },
   },
 ]

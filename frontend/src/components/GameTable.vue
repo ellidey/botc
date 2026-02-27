@@ -899,6 +899,7 @@ function occupiedSeatContextMenuItems(seatId) {
   if (props.canManageSeats) {
     const toggleMarkLabel = isNominationMarkedSeat(seatId) ? 'Снять метку' : 'Поставить метку'
     return [
+      { key: 'set-seat-role', label: 'Установить роль', icon: 'ri-shield-user-line' },
       { key: 'toggle-mark', label: toggleMarkLabel, icon: 'ri-skull-line' },
       { key: 'message', label: 'Написать сообщение', icon: 'ri-chat-1-line' },
       { key: 'call', label: 'Позвонить', icon: 'ri-phone-line' },
@@ -930,6 +931,7 @@ function seatContextMenuItems(seatId) {
 
   const toggleMarkLabel = isNominationMarkedSeat(seatId) ? 'Снять метку' : 'Поставить метку'
   return [
+    { key: 'set-seat-role', label: 'Установить роль', icon: 'ri-shield-user-line' },
     { key: 'toggle-mark', label: toggleMarkLabel, icon: 'ri-skull-line' },
     { key: 'remove-seat', label: 'Удалить место', icon: 'ri-delete-bin-6-line', variant: 'danger' },
   ]
@@ -1696,6 +1698,15 @@ function handleSeatContextAction(actionKey) {
   }
 
   if (action === 'toggle-mark') {
+    emit('occupied-seat-action', {
+      action,
+      seatId,
+      member,
+    })
+    return
+  }
+
+  if (action === 'set-seat-role') {
     emit('occupied-seat-action', {
       action,
       seatId,

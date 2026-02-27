@@ -1,7 +1,7 @@
-import { computed, ref, watch } from 'vue'
+﻿import {computed, ref, watch} from 'vue'
 import gongSoundUrl from '@/assets/sound/the-sound-of-a-gong.wav'
-import { playAudioElementWithVolume } from '@/lib/sound'
-import { useSettingsStore } from '@/stores/settings'
+import {playAudioElementWithVolume} from '@/lib/sound'
+import {useSettingsStore} from '@/stores/settings'
 
 const ROOM_PRESENCE_REFRESH_MS = 5000
 const ROOM_TIMER_TICK_MS = 250
@@ -14,7 +14,7 @@ function mapRoomScript(script) {
     const scriptId = Number(script.id ?? 0)
     return {
       id: Number.isInteger(scriptId) && scriptId > 0 ? scriptId : null,
-      name: String(script.name || '—'),
+      name: String(script.name || 'вЂ”'),
       image: typeof script.image === 'string' && script.image.trim().length > 0 ? script.image.trim() : null,
       description: typeof script.description === 'string' ? script.description.trim() : '',
       color: typeof script.color === 'string' && script.color.trim().length > 0 ? script.color.trim() : null,
@@ -33,7 +33,7 @@ function mapRoomScript(script) {
 
   return {
     id: null,
-    name: '—',
+    name: 'вЂ”',
     image: null,
     description: '',
     color: null,
@@ -52,15 +52,67 @@ function mapAvailableScript(script) {
 
   return {
     id,
-    name: String(script.name ?? '').trim() || `Сценарий #${id}`,
+    name: String(script.name ?? '').trim() || `РЎС†РµРЅР°СЂРёР№ #${id}`,
     image: typeof script.image === 'string' && script.image.trim().length > 0 ? script.image.trim() : null,
     description: typeof script.description === 'string' ? script.description.trim() : '',
     color: typeof script.color === 'string' && script.color.trim().length > 0 ? script.color.trim() : null,
   }
 }
 
+function mapAvailableTraveler(traveler) {
+  if (!traveler || typeof traveler !== 'object') {
+    return null
+  }
+
+  const id = Number(traveler.id ?? 0)
+  if (!Number.isInteger(id) || id < 1) {
+    return null
+  }
+
+  const name = String(traveler.name ?? '').trim()
+  if (!name) {
+    return null
+  }
+
+  const image = typeof traveler.image === 'string' && traveler.image.trim().length > 0
+    ? traveler.image.trim()
+    : null
+  const description = typeof traveler.description === 'string'
+    ? traveler.description.trim()
+    : ''
+
+  return {
+    id,
+    tokenRoleId: `traveler:${id}`,
+    name,
+    image,
+    description,
+    team: 'traveler',
+  }
+}
+
 function mapScriptRoles(script) {
   const roles = Array.isArray(script?.json) ? script.json : []
+
+  const normalizeReminder = (value) => {
+    if (Array.isArray(value)) {
+      return value
+        .map((item) => String(item ?? '').trim())
+        .filter((item) => item.length > 0)
+        .join(' ')
+    }
+
+    if (typeof value === 'string') {
+      return value.trim()
+    }
+
+    return ''
+  }
+
+  const normalizeOrder = (value) => {
+    const parsedValue = Number(value)
+    return Number.isFinite(parsedValue) ? parsedValue : null
+  }
 
   return roles
     .filter(
@@ -76,6 +128,10 @@ function mapScriptRoles(script) {
       team: String(role.team ?? '').trim(),
       image: typeof role.image === 'string' && role.image.trim().length > 0 ? role.image.trim() : null,
       ability: String(role.ability ?? '').trim(),
+      firstNight: normalizeOrder(role.firstNight),
+      firstNightReminder: normalizeReminder(role.firstNightReminder),
+      otherNight: normalizeOrder(role.otherNight),
+      otherNightReminder: normalizeReminder(role.otherNightReminder),
       setup: role?.setup,
     }))
 }
@@ -178,12 +234,12 @@ export function usePlayRoom({
   const emitPrivateMessage = typeof onPrivateMessage === 'function' ? onPrivateMessage : () => {}
   const emitGrimoireCleared = typeof onGrimoireCleared === 'function' ? onGrimoireCleared : () => {}
 
-  const storytellerName = ref('Ведущий')
+  const storytellerName = ref('Р’РµРґСѓС‰РёР№')
   const storytellerAvatar = ref(defaultAvatarImage)
 
   const roomScript = ref({
     id: null,
-    name: '—',
+    name: 'вЂ”',
     image: null,
     description: '',
     color: null,
@@ -191,6 +247,7 @@ export function usePlayRoom({
   const roomScriptRoles = ref([])
   const roomScriptImageFailed = ref(false)
   const availableScripts = ref([])
+  const availableTravelers = ref([])
   const roomTimer = ref(createEmptyRoomTimerState())
   const roomNomination = ref(null)
   const roomMarkedSeatIds = ref([])
@@ -207,7 +264,9 @@ export function usePlayRoom({
   const nominationUpdating = ref(false)
   const chairsUpdating = ref(false)
   const scriptsLoading = ref(false)
+  const travelersLoading = ref(false)
   const scriptUpdating = ref(false)
+  const firstNightUpdating = ref(false)
   const seatTokenRolesUpdating = ref(false)
   const timerUpdating = ref(false)
   const isPresenceLoading = ref(true)
@@ -513,14 +572,14 @@ export function usePlayRoom({
   }
 
   function applyRoomStatus(status) {
-    roomStatus.value = typeof status === 'string' ? status.trim() : ''
+      roomStatus.value = typeof status === 'string' ? status.trim().toLowerCase() : ''
   }
 
   function applyStorytellerFromUser(user) {
     if (!user) return
 
     const nextName = String(user.name ?? '').trim()
-    storytellerName.value = nextName || 'Ведущий'
+    storytellerName.value = nextName || 'Р’РµРґСѓС‰РёР№'
     storytellerAvatar.value = user.avatar || defaultAvatarImage
   }
 
@@ -614,6 +673,11 @@ export function usePlayRoom({
     return normalizedMap
   }
 
+  function isTravelerTokenRoleId(value) {
+    const normalizedRoleId = String(value ?? '').trim().toLowerCase()
+    return normalizedRoleId.length > 'traveler:'.length && normalizedRoleId.startsWith('traveler:')
+  }
+
   function currentUserSeatId() {
     if (isStorytellerUser.value) {
       return null
@@ -629,19 +693,31 @@ export function usePlayRoom({
       return normalizedMap
     }
 
+    const travelerRoleMap = {}
+    Object.entries(normalizedMap).forEach(([seatKey, roleId]) => {
+      if (!isTravelerTokenRoleId(roleId)) {
+        return
+      }
+
+      const seatId = Number(seatKey)
+      if (!Number.isInteger(seatId) || seatId < 1 || seatId > MAX_TABLE_SEAT_ID) {
+        return
+      }
+
+      travelerRoleMap[seatId] = String(roleId).trim()
+    })
+
     const seatId = currentUserSeatId()
     if (!Number.isInteger(seatId)) {
-      return {}
+      return travelerRoleMap
     }
 
-    const roleId = normalizedMap[seatId]
-    if (typeof roleId !== 'string' || roleId.trim().length === 0) {
-      return {}
+    const ownSeatRoleId = normalizedMap[seatId]
+    if (typeof ownSeatRoleId === 'string' && ownSeatRoleId.trim().length > 0) {
+      travelerRoleMap[seatId] = ownSeatRoleId.trim()
     }
 
-    return {
-      [seatId]: roleId,
-    }
+    return travelerRoleMap
   }
 
   function refreshVisibleRoomSeatTokenRoleIds() {
@@ -671,7 +747,7 @@ export function usePlayRoom({
 
     return {
       id: memberId,
-      name: String(member.name ?? `Игрок ${memberId}`),
+      name: String(member.name ?? `РРіСЂРѕРє ${memberId}`),
       avatar:
         typeof member.avatar === 'string' && member.avatar.trim().length > 0 ? member.avatar.trim() : null,
       table_seat:
@@ -1331,7 +1407,7 @@ export function usePlayRoom({
     }
   }
 
-  async function updateRoomSeatTokenRolesOnServer(nextSeatRoleMap) {
+  async function updateRoomSeatTokenRolesOnServer(nextSeatRoleMap, options = {}) {
     if (seatTokenRolesUpdating.value || !authStore.isAuthenticated || !isStorytellerUser.value) {
       return null
     }
@@ -1341,11 +1417,13 @@ export function usePlayRoom({
       return null
     }
 
+    const setStatusFirstNight = Boolean(options?.setStatusFirstNight)
     seatTokenRolesUpdating.value = true
 
     try {
       const { data } = await apiClient.patch(`/rooms/${encodeURIComponent(identifier)}/seat-token-roles`, {
         seat_token_roles: normalizeRoomSeatTokenRoleIds(nextSeatRoleMap),
+        set_status_first_night: setStatusFirstNight,
       })
 
       applyRoomStatus(data?.data?.status)
@@ -1403,6 +1481,41 @@ export function usePlayRoom({
     }
   }
 
+  async function loadAvailableTravelers(options = {}) {
+    const { force = false } = options
+
+    if (travelersLoading.value) {
+      return availableTravelers.value
+    }
+
+    if (!force && availableTravelers.value.length > 0) {
+      return availableTravelers.value
+    }
+
+    travelersLoading.value = true
+
+    try {
+      const { data } = await apiClient.get('/travelers', {
+        params: { _t: Date.now() },
+      })
+
+      const nextTravelers = Array.isArray(data?.data) ? data.data : []
+      availableTravelers.value = nextTravelers
+        .map((traveler) => mapAvailableTraveler(traveler))
+        .filter((traveler) => traveler && typeof traveler === 'object')
+
+      return availableTravelers.value
+    } catch {
+      if (force) {
+        availableTravelers.value = []
+      }
+
+      return availableTravelers.value
+    } finally {
+      travelersLoading.value = false
+    }
+  }
+
   async function updateRoomScriptOnServer(scriptId) {
     if (scriptUpdating.value || !authStore.isAuthenticated || !isStorytellerUser.value) {
       return null
@@ -1436,6 +1549,57 @@ export function usePlayRoom({
       return null
     } finally {
       scriptUpdating.value = false
+    }
+  }
+
+  async function updateRoomStatusOnServer(nextStatus) {
+    if (firstNightUpdating.value || !authStore.isAuthenticated || !isStorytellerUser.value) {
+      return {
+        ok: false,
+        message: '',
+      }
+    }
+
+    const identifier = roomIdentifier.value
+    if (!identifier) {
+      return {
+        ok: false,
+        message: '',
+      }
+    }
+
+    const normalizedStatus = String(nextStatus ?? '').trim().toLowerCase()
+    if (!normalizedStatus) {
+      return {
+        ok: false,
+        message: '',
+      }
+    }
+
+    firstNightUpdating.value = true
+
+    try {
+      const { data } = await apiClient.patch(`/rooms/${encodeURIComponent(identifier)}/status`, {
+        status: normalizedStatus,
+      })
+      applyRoomStatus(data?.data?.status ?? normalizedStatus)
+
+      return {
+        ok: true,
+        status: String(data?.data?.status ?? normalizedStatus),
+        message: String(data?.message ?? ''),
+      }
+    } catch (error) {
+      const fallbackMessage = 'Не удалось обновить время суток.'
+      const message = String(error?.response?.data?.message ?? '').trim() || fallbackMessage
+      await loadRoomPresence({ silent: true })
+
+      return {
+        ok: false,
+        message,
+      }
+    } finally {
+      firstNightUpdating.value = false
     }
   }
 
@@ -1890,6 +2054,7 @@ export function usePlayRoom({
     chairsUpdating,
     scriptsLoading,
     scriptUpdating,
+    firstNightUpdating,
     seatTokenRolesUpdating,
     timerUpdating,
     isPresenceLoading,
@@ -1905,6 +2070,7 @@ export function usePlayRoom({
     roomTimerDisplaySeconds,
     roomTimerFormatted,
     availableScripts,
+    availableTravelers,
     isStorytellerUser,
     isSpectatorUser,
     handleStorytellerAvatarError,
@@ -1915,7 +2081,9 @@ export function usePlayRoom({
     stopRoomPresencePolling,
     clearRoomPresenceChannel,
     loadAvailableScripts,
+    loadAvailableTravelers,
     updateRoomScriptOnServer,
+    updateRoomStatusOnServer,
     updateRoomTimerOnServer,
     clearRoomTimerOnServer,
     updateRoomNominationOnServer,
@@ -1933,3 +2101,5 @@ export function usePlayRoom({
     leaveRoomOnServer,
   }
 }
+
+

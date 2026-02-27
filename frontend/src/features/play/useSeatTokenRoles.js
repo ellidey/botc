@@ -52,6 +52,7 @@ function normalizeSeatRoleMap(rawValue) {
 export function useSeatTokenRoles({
   roomIdentifier,
   roles,
+  travelers,
   fallbackSeatRoleIds,
 }) {
   const seatTokenRoleIds = ref({})
@@ -67,6 +68,11 @@ export function useSeatTokenRoles({
   const roleById = computed(() => {
     const mappedRoles = new Map()
     const roleList = Array.isArray(roles?.value) ? roles.value : Array.isArray(roles) ? roles : []
+    const travelerList = Array.isArray(travelers?.value)
+      ? travelers.value
+      : Array.isArray(travelers)
+        ? travelers
+        : []
 
     roleList.forEach((role) => {
       if (!role || typeof role !== 'object') return
@@ -74,6 +80,35 @@ export function useSeatTokenRoles({
       if (!roleId) return
 
       mappedRoles.set(roleId, role)
+    })
+
+    travelerList.forEach((traveler) => {
+      if (!traveler || typeof traveler !== 'object') {
+        return
+      }
+
+      const rawTravelerId = traveler.tokenRoleId ?? traveler.role_id ?? traveler.id
+      const travelerId = Number(rawTravelerId)
+      const roleId = normalizeRoleId(
+        typeof rawTravelerId === 'string' && rawTravelerId.startsWith('traveler:')
+          ? rawTravelerId
+          : Number.isInteger(travelerId) && travelerId > 0
+            ? `traveler:${travelerId}`
+            : '',
+      )
+      const travelerName = String(traveler.name ?? '').trim()
+
+      if (!roleId || !travelerName) {
+        return
+      }
+
+      mappedRoles.set(roleId, {
+        id: roleId,
+        name: travelerName,
+        team: 'traveler',
+        image: typeof traveler.image === 'string' ? traveler.image.trim() : '',
+        ability: typeof traveler.description === 'string' ? traveler.description.trim() : '',
+      })
     })
 
     return mappedRoles
@@ -190,7 +225,12 @@ export function useSeatTokenRoles({
       const normalizedSeatId = normalizeSeatId(seatKey)
       const normalizedRoleId = normalizeRoleId(roleId)
 
-      if (normalizedSeatId === null || !normalizedRoleId || !roleById.value.has(normalizedRoleId)) {
+      const isTravelerRoleId = normalizedRoleId ? normalizedRoleId.startsWith('traveler:') : false
+      if (
+        normalizedSeatId === null ||
+        !normalizedRoleId ||
+        (!roleById.value.has(normalizedRoleId) && !isTravelerRoleId)
+      ) {
         changed = true
         return
       }

@@ -13,11 +13,13 @@ use App\Http\Requests\Room\UpdateRoomHandRaisedRequest;
 use App\Http\Requests\Room\UpdateRoomSeatRequest;
 use App\Http\Requests\Room\UpdateRoomSeatsConfigRequest;
 use App\Http\Requests\Room\UpdateRoomScriptRequest;
+use App\Http\Requests\Room\UpdateRoomStatusRequest;
 use App\Http\Requests\Room\UpdateRoomTimerRequest;
 use App\Http\Resources\RoomResource;
 use App\Http\Resources\UserResource;
 use App\Models\Room;
 use App\Models\Script;
+use App\Models\Traveler;
 use App\Models\User;
 use App\Services\RoomEventMessageService;
 use App\Services\RoomPresenceBroadcaster;
@@ -116,6 +118,31 @@ class RoomController extends Controller
 
         return response()->json([
             'data' => $scripts,
+        ]);
+    }
+
+    /**
+     * Display available travelers from database.
+     */
+    public function travelers(): JsonResponse
+    {
+        $travelers = Traveler::query()
+            ->select(['id', 'name', 'description', 'image'])
+            ->orderBy('id')
+            ->get()
+            ->map(static fn (Traveler $traveler): array => [
+                'id' => (int) $traveler->id,
+                'name' => (string) $traveler->name,
+                'description' => trim((string) ($traveler->description ?? '')),
+                'image' => is_string($traveler->image) && trim($traveler->image) !== ''
+                    ? trim($traveler->image)
+                    : null,
+            ])
+            ->values()
+            ->all();
+
+        return response()->json([
+            'data' => $travelers,
         ]);
     }
 
@@ -307,6 +334,111 @@ class RoomController extends Controller
     }
 
     /**
+     * Change room time-of-day phase (storyteller only).
+     */
+    public function updateStatus(UpdateRoomStatusRequest $request, string $identifier): JsonResponse
+    {
+        $room = Room::query()
+            ->select(['id', 'identifier', 'status'])
+            ->where('identifier', $identifier)
+            ->firstOrFail();
+
+        $user = $request->user();
+
+        if ((int) $user->room_id !== (int) $room->id) {
+            return response()->json([
+                'message' => 'Вы не находитесь в этой комнате.',
+            ], Response::HTTP_FORBIDDEN);
+        }
+
+        if (trim((string) $user->table_seat) !== 'storyteller') {
+            return response()->json([
+                'message' => 'Только ведущий может менять время суток.',
+            ], Response::HTTP_FORBIDDEN);
+        }
+
+        $currentStatus = strtolower(trim((string) $room->status));
+        if ($currentStatus === 'night:first') {
+            $currentStatus = Room::STATUS_FIRST_NIGHT;
+        }
+
+        $nextStatus = strtolower(trim((string) $request->validated('status')));
+        $allowedStatuses = $this->allowedRoomStatusTransitions($currentStatus);
+
+        if (!in_array($nextStatus, $allowedStatuses, true)) {
+            return response()->json([
+                'message' => 'Недопустимый переход между фазами времени суток.',
+            ], Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+
+        if ($currentStatus !== $nextStatus) {
+            $room->forceFill([
+                'status' => $nextStatus,
+            ])->save();
+        }
+
+        $freshRoom = $room->fresh() ?? $room;
+        $freshUser = $user->fresh() ?? $user;
+        $this->roomPresenceBroadcaster->broadcastSync($freshRoom, $freshUser);
+
+        return response()->json([
+            'data' => [
+                'status' => (string) ($freshRoom->status ?? $nextStatus),
+            ],
+            'message' => 'Статус комнаты обновлен.',
+        ]);
+    }
+
+    /**
+     * Move room phase to first night (storyteller only).
+     */
+    public function startFirstNight(Request $request, string $identifier): JsonResponse
+    {
+        $room = Room::query()
+            ->select(['id', 'identifier', 'status'])
+            ->where('identifier', $identifier)
+            ->firstOrFail();
+
+        $user = $request->user();
+
+        if ((int) $user->room_id !== (int) $room->id) {
+            return response()->json([
+                'message' => 'Вы не находитесь в этой комнате.',
+            ], Response::HTTP_FORBIDDEN);
+        }
+
+        if (trim((string) $user->table_seat) !== 'storyteller') {
+            return response()->json([
+                'message' => 'Только ведущий может менять время суток.',
+            ], Response::HTTP_FORBIDDEN);
+        }
+
+        $currentStatus = trim((string) $room->status);
+        if ($currentStatus === Room::STATUS_WAIT_START) {
+            return response()->json([
+                'message' => 'Вы должны раздать роли игрокам для перехода в ночную фазу.',
+            ], Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+
+        if ($currentStatus !== Room::STATUS_FIRST_NIGHT) {
+            $room->forceFill([
+                'status' => Room::STATUS_FIRST_NIGHT,
+            ])->save();
+        }
+
+        $freshRoom = $room->fresh() ?? $room;
+        $freshUser = $user->fresh() ?? $user;
+        $this->roomPresenceBroadcaster->broadcastSync($freshRoom, $freshUser);
+
+        return response()->json([
+            'data' => [
+                'status' => (string) ($freshRoom->status ?? Room::STATUS_FIRST_NIGHT),
+            ],
+            'message' => 'Комната переведена в фазу первой ночи.',
+        ]);
+    }
+
+    /**
      * Start or replace room timer (storyteller only).
      */
     public function updateTimer(UpdateRoomTimerRequest $request, string $identifier): JsonResponse
@@ -433,7 +565,19 @@ class RoomController extends Controller
         ]);
 
         $room = Room::query()
-            ->select(['id', 'identifier', 'creator_id', 'table_state', 'nomination_state'])
+            ->select([
+                'id',
+                'identifier',
+                'creator_id',
+                'table_state',
+                'nomination_state',
+                'timer_duration_seconds',
+                'timer_started_at',
+                'timer_ends_at',
+                'timer_paused_at',
+                'timer_remaining_seconds',
+                'timer_pause_on_nominations',
+            ])
             ->where('identifier', $identifier)
             ->firstOrFail();
 
@@ -467,6 +611,11 @@ class RoomController extends Controller
             ],
         ])->save();
 
+        $timerPayload = $this->pauseRoomTimerForNomination($room);
+        if ($timerPayload !== null) {
+            $this->roomPresenceBroadcaster->broadcastTimerUpdated($room, $timerPayload);
+        }
+
         $this->resetRaisedHandsForRoom($room);
 
         $nominationPayload = $this->serializeRoomNominationPayload($room->fresh() ?? $room);
@@ -494,7 +643,19 @@ class RoomController extends Controller
         ]);
 
         $room = Room::query()
-            ->select(['id', 'identifier', 'creator_id', 'table_state', 'nomination_state'])
+            ->select([
+                'id',
+                'identifier',
+                'creator_id',
+                'table_state',
+                'nomination_state',
+                'timer_duration_seconds',
+                'timer_started_at',
+                'timer_ends_at',
+                'timer_paused_at',
+                'timer_remaining_seconds',
+                'timer_pause_on_nominations',
+            ])
             ->where('identifier', $identifier)
             ->firstOrFail();
 
@@ -553,6 +714,11 @@ class RoomController extends Controller
         $room->forceFill([
             'nomination_state' => $nominationState,
         ])->save();
+
+        $timerPayload = $this->pauseRoomTimerForNomination($room);
+        if ($timerPayload !== null) {
+            $this->roomPresenceBroadcaster->broadcastTimerUpdated($room, $timerPayload);
+        }
 
         $nominationPayload = $this->serializeRoomNominationPayload($room->fresh() ?? $room);
         $this->roomPresenceBroadcaster->broadcastNominationUpdated($room, $nominationPayload);
@@ -676,7 +842,19 @@ class RoomController extends Controller
     public function clearNomination(Request $request, string $identifier): JsonResponse
     {
         $room = Room::query()
-            ->select(['id', 'identifier', 'creator_id', 'table_state', 'nomination_state'])
+            ->select([
+                'id',
+                'identifier',
+                'creator_id',
+                'table_state',
+                'nomination_state',
+                'timer_duration_seconds',
+                'timer_started_at',
+                'timer_ends_at',
+                'timer_paused_at',
+                'timer_remaining_seconds',
+                'timer_pause_on_nominations',
+            ])
             ->where('identifier', $identifier)
             ->firstOrFail();
 
@@ -693,6 +871,11 @@ class RoomController extends Controller
             $room->forceFill([
                 'nomination_state' => null,
             ])->save();
+        }
+
+        $timerPayload = $this->resumeRoomTimerAfterNomination($room);
+        if ($timerPayload !== null) {
+            $this->roomPresenceBroadcaster->broadcastTimerUpdated($room, $timerPayload);
         }
 
         $this->roomPresenceBroadcaster->broadcastNominationUpdated($room, null);
@@ -713,7 +896,19 @@ class RoomController extends Controller
     public function clearGrimoire(Request $request, string $identifier): JsonResponse
     {
         $room = Room::query()
-            ->select(['id', 'identifier', 'status', 'table_state', 'nomination_state'])
+            ->select([
+                'id',
+                'identifier',
+                'status',
+                'table_state',
+                'nomination_state',
+                'timer_duration_seconds',
+                'timer_started_at',
+                'timer_ends_at',
+                'timer_paused_at',
+                'timer_remaining_seconds',
+                'timer_pause_on_nominations',
+            ])
             ->where('identifier', $identifier)
             ->firstOrFail();
 
@@ -737,6 +932,11 @@ class RoomController extends Controller
             'marked_seat_id' => null,
             'marked_seat_ids' => [],
         ])->save();
+
+        $timerPayload = $this->resumeRoomTimerAfterNomination($room);
+        if ($timerPayload !== null) {
+            $this->roomPresenceBroadcaster->broadcastTimerUpdated($room, $timerPayload);
+        }
 
         $freshRoom = $room->fresh() ?? $room;
         $this->roomPresenceBroadcaster->broadcastGrimoireCleared($freshRoom, Room::STATUS_WAIT_START);
@@ -1236,6 +1436,7 @@ class RoomController extends Controller
     {
         $validated = $request->validate([
             'seat_token_roles' => ['nullable', 'array'],
+            'set_status_first_night' => ['sometimes', 'boolean'],
         ]);
 
         $room = Room::query()
@@ -1259,6 +1460,7 @@ class RoomController extends Controller
         }
 
         $seatTokenRoles = $this->normalizeRoomSeatTokenRoles($validated['seat_token_roles'] ?? []);
+        $setStatusFirstNight = (bool) ($validated['set_status_first_night'] ?? false);
         $visibleSeatIds = $this->visibleRoomSeatIds($room);
         if ($visibleSeatIds !== []) {
             $visibleSeatLookup = array_flip($visibleSeatIds);
@@ -1270,7 +1472,7 @@ class RoomController extends Controller
         }
 
         $nextStatus = $room->status;
-        if ($seatTokenRoles !== []) {
+        if ($setStatusFirstNight && $seatTokenRoles !== []) {
             $nextStatus = Room::STATUS_WAIT_FIRST_NIGHT;
         }
 
@@ -1489,6 +1691,60 @@ class RoomController extends Controller
     }
 
     /**
+     * Resolve allowed status transitions from current room status.
+     *
+     * @return array<int, string>
+     */
+    private function allowedRoomStatusTransitions(string $currentStatus): array
+    {
+        $status = strtolower(trim($currentStatus));
+        if ($status === 'night:first') {
+            $status = Room::STATUS_FIRST_NIGHT;
+        }
+
+        if ($status === Room::STATUS_WAIT_START) {
+            return [];
+        }
+
+        if ($status === Room::STATUS_WAIT_FIRST_NIGHT) {
+            return [Room::STATUS_FIRST_NIGHT];
+        }
+
+        if (preg_match('/^night:(\d+)$/', $status, $matches) === 1) {
+            $nightNumber = (int) ($matches[1] ?? 0);
+            if ($nightNumber < 1) {
+                return [];
+            }
+
+            $allowed = [
+                sprintf('day:%d', $nightNumber),
+            ];
+
+            if ($nightNumber === 1) {
+                $allowed[] = Room::STATUS_WAIT_FIRST_NIGHT;
+            } else {
+                $allowed[] = sprintf('day:%d', $nightNumber - 1);
+            }
+
+            return $allowed;
+        }
+
+        if (preg_match('/^day:(\d+)$/', $status, $matches) === 1) {
+            $dayNumber = (int) ($matches[1] ?? 0);
+            if ($dayNumber < 1) {
+                return [];
+            }
+
+            return [
+                sprintf('night:%d', $dayNumber + 1),
+                sprintf('night:%d', $dayNumber),
+            ];
+        }
+
+        return [];
+    }
+
+    /**
      * Normalize room chairs list from payload/storage.
      *
      * @param  mixed  $value
@@ -1582,6 +1838,11 @@ class RoomController extends Controller
      */
     private function filterTableStateForViewer(array $tableState, User $viewer): array
     {
+        $isTravelerRoleId = static function (mixed $roleId): bool {
+            $normalizedRoleId = strtolower(trim((string) $roleId));
+            return $normalizedRoleId !== '' && str_starts_with($normalizedRoleId, 'traveler:');
+        };
+
         if (strtolower(trim((string) $viewer->table_seat)) === 'storyteller') {
             return $tableState;
         }
@@ -1589,9 +1850,12 @@ class RoomController extends Controller
         $viewerSeatId = $this->extractSeatNumber($viewer->table_seat);
         if ($viewerSeatId === null) {
             return array_values(array_map(
-                static function (array $seat): array {
+                static function (array $seat) use ($isTravelerRoleId): array {
                     $nextSeat = $seat;
-                    $nextSeat['role_id'] = null;
+                    if (! $isTravelerRoleId($nextSeat['role_id'] ?? null)) {
+                        $nextSeat['role_id'] = null;
+                    }
+
                     return $nextSeat;
                 },
                 $tableState,
@@ -1599,10 +1863,10 @@ class RoomController extends Controller
         }
 
         return array_values(array_map(
-            static function (array $seat) use ($viewerSeatId): array {
+            static function (array $seat) use ($viewerSeatId, $isTravelerRoleId): array {
                 $nextSeat = $seat;
                 $seatId = is_numeric($nextSeat['id'] ?? null) ? (int) $nextSeat['id'] : 0;
-                if ($seatId !== $viewerSeatId) {
+                if ($seatId !== $viewerSeatId && ! $isTravelerRoleId($nextSeat['role_id'] ?? null)) {
                     $nextSeat['role_id'] = null;
                 }
 
@@ -2012,7 +2276,8 @@ class RoomController extends Controller
             $remainingSeconds = $storedRemainingSeconds;
         } elseif ($endsAt !== null && $durationSeconds !== null) {
             $status = 'running';
-            $remainingSeconds = max(0, (int) now()->diffInSeconds($endsAt, false));
+            $remainingMilliseconds = max(0, (int) now()->diffInMilliseconds($endsAt, false));
+            $remainingSeconds = max(0, (int) ceil($remainingMilliseconds / 1000));
         }
 
         return [
@@ -2081,6 +2346,70 @@ class RoomController extends Controller
         foreach ($raisedUsers as $raisedUser) {
             $this->roomPresenceBroadcaster->broadcastHandRaisedUpdated($room, $raisedUser, false);
         }
+    }
+
+    /**
+     * Pause running timer when nomination is active and pause-on-nominations is enabled.
+     *
+     * @return array<string, mixed>|null
+     */
+    private function pauseRoomTimerForNomination(Room $room): ?array
+    {
+        if (! (bool) ($room->timer_pause_on_nominations ?? false)) {
+            return null;
+        }
+
+        if ($room->timer_paused_at !== null) {
+            return null;
+        }
+
+        $endsAt = $room->timer_ends_at;
+        if ($endsAt === null) {
+            return null;
+        }
+
+        $remainingMilliseconds = max(0, (int) now()->diffInMilliseconds($endsAt, false));
+        if ($remainingMilliseconds <= 0) {
+            return null;
+        }
+        $remainingSeconds = max(0, (int) ceil($remainingMilliseconds / 1000));
+
+        $room->forceFill([
+            'timer_paused_at' => now(),
+            'timer_remaining_seconds' => $remainingSeconds,
+            'timer_ends_at' => null,
+        ])->save();
+
+        return $this->serializeRoomTimerPayload($room->fresh() ?? $room);
+    }
+
+    /**
+     * Resume paused timer when nomination is finished.
+     *
+     * @return array<string, mixed>|null
+     */
+    private function resumeRoomTimerAfterNomination(Room $room): ?array
+    {
+        if (! (bool) ($room->timer_pause_on_nominations ?? false)) {
+            return null;
+        }
+
+        if ($room->timer_paused_at === null) {
+            return null;
+        }
+
+        $remainingSeconds = is_numeric($room->timer_remaining_seconds ?? null)
+            ? max(0, (int) $room->timer_remaining_seconds)
+            : 0;
+
+        $resumeAt = now();
+        $room->forceFill([
+            'timer_paused_at' => null,
+            'timer_remaining_seconds' => null,
+            'timer_ends_at' => (clone $resumeAt)->addSeconds($remainingSeconds),
+        ])->save();
+
+        return $this->serializeRoomTimerPayload($room->fresh() ?? $room);
     }
 }
 

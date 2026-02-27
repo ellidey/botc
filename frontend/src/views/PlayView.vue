@@ -28,6 +28,7 @@ import ScriptRolesModal from '@/components/ScriptRolesModal.vue'
 import TimerModal from '@/components/TimerModal.vue'
 import RoleDealModal from '@/components/RoleDealModal.vue'
 import LeaveGameConfirmModal from '@/components/LeaveGameConfirmModal.vue'
+import TimeOfDayModal from '@/components/TimeOfDayModal.vue'
 import { usePlayUiState } from '@/features/play/usePlayUiState'
 import { usePlayChat } from '@/features/play/usePlayChat'
 import { usePlayBluffs } from '@/features/play/usePlayBluffs'
@@ -55,6 +56,7 @@ const leaveConfirmOpen = ref(false)
 const leaveConfirmSubmitting = ref(false)
 const clearGrimoireConfirmOpen = ref(false)
 const clearGrimoireConfirmSubmitting = ref(false)
+const timeOfDayStatusMessage = ref('')
 
 const {
   voiceOpen,
@@ -71,6 +73,7 @@ const {
   timerModalOpen,
   scriptRolesModalOpen,
   roleDealModalOpen,
+  timeOfDayModalOpen,
   toggleLeftSpoiler,
   openSettingsModal,
   openParticipantsModal,
@@ -79,6 +82,7 @@ const {
   openTimerModal,
   openScriptRolesModal,
   openRoleDealModal,
+  openTimeOfDayModal,
   toggleSpeaker,
   toggleMicrophone,
   toggleCamera,
@@ -94,6 +98,8 @@ const {
   chairsUpdating,
   scriptsLoading,
   scriptUpdating,
+  firstNightUpdating,
+  seatTokenRolesUpdating,
   timerUpdating,
   nominationUpdating,
   isPresenceLoading,
@@ -109,6 +115,7 @@ const {
   roomTimerDisplaySeconds,
   roomTimerFormatted,
   availableScripts,
+  availableTravelers,
   isStorytellerUser,
   isSpectatorUser,
   handleStorytellerAvatarError,
@@ -119,7 +126,9 @@ const {
   stopRoomPresencePolling,
   clearRoomPresenceChannel,
   loadAvailableScripts,
+  loadAvailableTravelers,
   updateRoomScriptOnServer,
+  updateRoomStatusOnServer,
   updateRoomTimerOnServer,
   clearRoomTimerOnServer,
   updateRoomNominationOnServer,
@@ -239,9 +248,99 @@ const {
 } = useSeatTokenRoles({
   roomIdentifier,
   roles: roomScriptRoles,
+  travelers: availableTravelers,
   fallbackSeatRoleIds: roomSeatTokenRoleIds,
 })
 clearAllSeatTokenRolesHandler = clearAllSeatTokenRoles
+
+const storytellerSeatRoleModalOpen = ref(false)
+const storytellerSeatRoleSeatId = ref(null)
+const storytellerSeatRoleModalTitle = computed(() => {
+  const seatId = Number(storytellerSeatRoleSeatId.value ?? 0)
+  if (!Number.isInteger(seatId) || seatId < 1) {
+    return 'Установить роль для места'
+  }
+
+  return `Установить роль для места ${seatId}`
+})
+const storytellerSeatRoleSelectedId = computed(() => {
+  const seatId = Number(storytellerSeatRoleSeatId.value ?? 0)
+  if (!Number.isInteger(seatId) || seatId < 1) {
+    return null
+  }
+
+  const roleId = roomSeatTokenRoleIds.value?.[seatId]
+  const normalizedRoleId = String(roleId ?? '').trim()
+  return normalizedRoleId.length > 0 ? normalizedRoleId : null
+})
+
+function openStorytellerSeatRoleModal(seatId) {
+  if (!isStorytellerUser.value) {
+    return
+  }
+
+  const normalizedSeatId = Number(seatId)
+  if (!Number.isInteger(normalizedSeatId) || normalizedSeatId < 1) {
+    return
+  }
+
+  void loadAvailableTravelers()
+  closeSeatTokenRoleModal()
+  storytellerSeatRoleSeatId.value = normalizedSeatId
+  storytellerSeatRoleModalOpen.value = true
+}
+
+function closeStorytellerSeatRoleModal() {
+  if (seatTokenRolesUpdating.value) {
+    return
+  }
+
+  storytellerSeatRoleModalOpen.value = false
+  storytellerSeatRoleSeatId.value = null
+}
+
+async function assignStorytellerSeatRole(roleId) {
+  if (!isStorytellerUser.value) {
+    return
+  }
+
+  const seatId = Number(storytellerSeatRoleSeatId.value ?? 0)
+  if (!Number.isInteger(seatId) || seatId < 1) {
+    return
+  }
+
+  const normalizedRoleId = String(roleId ?? '').trim()
+  if (!normalizedRoleId) {
+    return
+  }
+
+  const nextSeatRoleMap = { ...(roomSeatTokenRoleIds.value ?? {}) }
+  nextSeatRoleMap[seatId] = normalizedRoleId
+
+  const updatedSeatRoleMap = await updateRoomSeatTokenRolesOnServer(nextSeatRoleMap)
+  if (updatedSeatRoleMap && typeof updatedSeatRoleMap === 'object') {
+    closeStorytellerSeatRoleModal()
+  }
+}
+
+async function clearStorytellerSeatRole() {
+  if (!isStorytellerUser.value) {
+    return
+  }
+
+  const seatId = Number(storytellerSeatRoleSeatId.value ?? 0)
+  if (!Number.isInteger(seatId) || seatId < 1) {
+    return
+  }
+
+  const nextSeatRoleMap = { ...(roomSeatTokenRoleIds.value ?? {}) }
+  delete nextSeatRoleMap[seatId]
+
+  const updatedSeatRoleMap = await updateRoomSeatTokenRolesOnServer(nextSeatRoleMap)
+  if (updatedSeatRoleMap && typeof updatedSeatRoleMap === 'object') {
+    closeStorytellerSeatRoleModal()
+  }
+}
 
 const seatedPlayers = computed(() => [...players.value].sort((left, right) => left.seat - right.seat))
 const phaseLabel = computed(() => (phase.value === 'day' ? 'День' : 'Ночь'))
@@ -348,14 +447,38 @@ function tableCompositionByPlayerCount(playerCount) {
   }
 }
 
-const seatedPlayersCountForStatus = computed(() => tableSeatIds.value.length)
-const staticTableComposition = computed(() => tableCompositionByPlayerCount(seatedPlayersCountForStatus.value))
+const travelerSeatCount = computed(() => {
+  const visibleSeatIds = new Set(
+    tableSeatIds.value
+      .map((seatId) => Number(seatId))
+      .filter((seatId) => Number.isInteger(seatId) && seatId > 0),
+  )
+
+  let count = 0
+  Object.entries(roomSeatTokenRoleIds.value ?? {}).forEach(([seatKey, roleId]) => {
+    const seatId = Number(seatKey)
+    if (!Number.isInteger(seatId) || seatId < 1 || !visibleSeatIds.has(seatId)) {
+      return
+    }
+
+    const normalizedRoleId = String(roleId ?? '').trim().toLowerCase()
+    if (normalizedRoleId.startsWith('traveler:')) {
+      count += 1
+    }
+  })
+
+  return count
+})
+const effectiveTableSeatCountForRoles = computed(() =>
+  Math.max(0, tableSeatIds.value.length - travelerSeatCount.value),
+)
+const staticTableComposition = computed(() => tableCompositionByPlayerCount(effectiveTableSeatCountForRoles.value))
 const townsfolkCount = computed(() => staticTableComposition.value.townsfolk)
 const outsiderCount = computed(() => staticTableComposition.value.outsider)
 const minionCount = computed(() => staticTableComposition.value.minion)
 const demonCount = computed(() => staticTableComposition.value.demon)
 const roleDealRequirements = computed(() => {
-  const seatsCount = Math.max(0, Number(tableSeatIds.value.length) || 0)
+  const seatsCount = Math.max(0, Number(effectiveTableSeatCountForRoles.value) || 0)
   const townsfolk = Math.max(0, Number(townsfolkCount.value) || 0)
   const outsider = Math.max(0, Number(outsiderCount.value) || 0)
   const minion = Math.max(0, Number(minionCount.value) || 0)
@@ -530,15 +653,160 @@ const roomTimerModalState = computed(() => ({
   ...(roomTimer.value ?? {}),
   formatted: roomTimerFormatted.value,
 }))
+function parseRoomDayNightStatus(rawStatus) {
+  const status = String(rawStatus ?? '').trim().toLowerCase()
+  if (!status) {
+    return { type: 'unknown', status: '' }
+  }
+
+  if (status === 'wait:start') {
+    return { type: 'wait-start', status }
+  }
+
+  if (status === 'wait:first_night') {
+    return { type: 'wait-first-night', status }
+  }
+
+  const normalizedStatus = status === 'night:first' ? 'night:1' : status
+
+  const nightMatch = normalizedStatus.match(/^night:(\d+)$/)
+  if (nightMatch) {
+    const value = Number(nightMatch[1])
+    if (Number.isInteger(value) && value >= 1) {
+      return {
+        type: 'night',
+        status: normalizedStatus,
+        value,
+      }
+    }
+  }
+
+  const dayMatch = normalizedStatus.match(/^day:(\d+)$/)
+  if (dayMatch) {
+    const value = Number(dayMatch[1])
+    if (Number.isInteger(value) && value >= 1) {
+      return {
+        type: 'day',
+        status: normalizedStatus,
+        value,
+      }
+    }
+  }
+
+  return {
+    type: 'unknown',
+    status: normalizedStatus,
+  }
+}
+
+const roomStatusMeta = computed(() => parseRoomDayNightStatus(roomStatus.value))
+const isNightPhase = computed(() => roomStatusMeta.value.type === 'night')
+
 const roomStatusLabel = computed(() => {
-  const status = String(roomStatus.value ?? '').trim().toLowerCase()
-  if (!status) return 'Неизвестно'
-
-  if (status === 'wait:start') return 'Ожидание начала'
-  if (status === 'wait:first_night') return 'Ожидание первой ночи'
-
-  return status
+  const meta = roomStatusMeta.value
+  if (meta.type === 'wait-start') return 'Ожидание начала'
+  if (meta.type === 'wait-first-night') return 'Ожидание первой ночи'
+  if (meta.type === 'night') return `Ночь ${meta.value}`
+  if (meta.type === 'day') return `День ${meta.value}`
+  if (meta.status) return meta.status
+  return 'Неизвестно'
 })
+
+const isWaitStartStatus = computed(() => roomStatusMeta.value.type === 'wait-start')
+const timeOfDayBlockedMessage = 'Вы должны раздать роли игрокам для перехода в ночную фазу.'
+
+const timeOfDayModalActions = computed(() => {
+  const meta = roomStatusMeta.value
+  if (meta.type === 'wait-start') {
+    return []
+  }
+
+  if (meta.type === 'wait-first-night') {
+    return [
+      {
+        id: 'to-night-1',
+        status: 'night:1',
+        label: 'Перейти в ночь 1',
+        kind: 'primary',
+      },
+    ]
+  }
+
+  if (meta.type === 'night') {
+    const nightNumber = Number(meta.value ?? 0)
+    if (!Number.isInteger(nightNumber) || nightNumber < 1) {
+      return []
+    }
+
+    const backToStatus = nightNumber === 1 ? 'wait:first_night' : `day:${nightNumber - 1}`
+    const backLabel = nightNumber === 1
+      ? 'Вернуться в ожидание первой ночи'
+      : `Вернуться в день ${nightNumber - 1}`
+
+    return [
+      {
+        id: `to-day-${nightNumber}`,
+        status: `day:${nightNumber}`,
+        label: `Перейти в день ${nightNumber}`,
+        kind: 'primary',
+      },
+      {
+        id: `back-from-night-${nightNumber}`,
+        status: backToStatus,
+        label: backLabel,
+        kind: 'secondary',
+      },
+    ]
+  }
+
+  if (meta.type === 'day') {
+    const dayNumber = Number(meta.value ?? 0)
+    if (!Number.isInteger(dayNumber) || dayNumber < 1) {
+      return []
+    }
+
+    return [
+      {
+        id: `to-night-${dayNumber + 1}`,
+        status: `night:${dayNumber + 1}`,
+        label: `Перейти в ночь ${dayNumber + 1}`,
+        kind: 'primary',
+      },
+      {
+        id: `back-to-night-${dayNumber}`,
+        status: `night:${dayNumber}`,
+        label: `Вернуться в ночь ${dayNumber}`,
+        kind: 'secondary',
+      },
+    ]
+  }
+
+  return []
+})
+
+const timeOfDayModalDescription = computed(() => {
+  if (timeOfDayStatusMessage.value) {
+    return timeOfDayStatusMessage.value
+  }
+
+  if (isWaitStartStatus.value) {
+    return timeOfDayBlockedMessage
+  }
+
+  if (roomStatusMeta.value.type === 'wait-first-night') {
+    return 'Начать первую ночь текущей игры.'
+  }
+
+  return 'Выберите следующее изменение времени суток.'
+})
+watch(
+  () => roomStatusMeta.value.status,
+  () => {
+    if (!firstNightUpdating.value) {
+      timeOfDayStatusMessage.value = ''
+    }
+  },
+)
 const canDealRolesNow = computed(() => String(roomStatus.value ?? '').trim().toLowerCase() === 'wait:start')
 
 function leaveGame() {
@@ -594,6 +862,50 @@ function handleOpenRoleDealModal() {
   }
 
   openRoleDealModal()
+}
+
+function closeTimeOfDayModalDialog() {
+  if (firstNightUpdating.value) {
+    return
+  }
+
+  timeOfDayModalOpen.value = false
+  timeOfDayStatusMessage.value = ''
+}
+
+function openTimeOfDaySetupModal() {
+  if (!isStorytellerUser.value) {
+    return
+  }
+
+  timeOfDayStatusMessage.value = ''
+  openTimeOfDayModal()
+}
+
+async function handleTimeOfDayAction(nextStatus) {
+  if (!isStorytellerUser.value || firstNightUpdating.value) {
+    return
+  }
+
+  const normalizedStatus = String(nextStatus ?? '').trim().toLowerCase()
+  if (!normalizedStatus) {
+    return
+  }
+
+  if (isWaitStartStatus.value || timeOfDayModalActions.value.length === 0) {
+    timeOfDayStatusMessage.value = timeOfDayBlockedMessage
+    return
+  }
+
+  const result = await updateRoomStatusOnServer(normalizedStatus)
+  if (result?.ok) {
+    timeOfDayModalOpen.value = false
+    timeOfDayStatusMessage.value = ''
+    return
+  }
+
+  const nextMessage = String(result?.message ?? '').trim()
+  timeOfDayStatusMessage.value = nextMessage || 'Не удалось обновить время суток.'
 }
 
 function closeTimerModalDialog() {
@@ -720,7 +1032,9 @@ async function handleDistributeRoles(payload) {
     }
   })
 
-  const updatedSeatRoleMap = await updateRoomSeatTokenRolesOnServer(nextSeatRoleMap)
+  const updatedSeatRoleMap = await updateRoomSeatTokenRolesOnServer(nextSeatRoleMap, {
+    setStatusFirstNight: true,
+  })
   if (updatedSeatRoleMap && typeof updatedSeatRoleMap === 'object') {
     roleDealModalOpen.value = false
   }
@@ -870,6 +1184,7 @@ function handleSeatTokenClick(seatId) {
     return
   }
 
+  void loadAvailableTravelers()
   openSeatTokenRoleModal(normalizedSeatId)
 }
 
@@ -885,6 +1200,11 @@ async function handleOccupiedSeatAction(payload) {
 
   if (action === 'toggle-mark') {
     await toggleRoomSeatMarkOnServer(seatId)
+    return
+  }
+
+  if (action === 'set-seat-role') {
+    openStorytellerSeatRoleModal(seatId)
     return
   }
 
@@ -1026,6 +1346,11 @@ function handlePlayHotkeys(event) {
 
   if (actionId === HOTKEY_ACTION_IDS.dealRoles) {
     handleOpenRoleDealModal()
+    return
+  }
+
+  if (actionId === HOTKEY_ACTION_IDS.timeOfDay) {
+    openTimeOfDaySetupModal()
   }
 }
 
@@ -1033,6 +1358,7 @@ onMounted(async () => {
   window.addEventListener('keydown', handlePlayHotkeys)
   await loadStorytellerInfo()
   await loadRoomPresence()
+  await loadAvailableTravelers()
 })
 
 onBeforeUnmount(() => {
@@ -1044,7 +1370,10 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="play-page" :class="{ 'voice-open': voiceOpen, 'chat-open': chatOpen, 'bluffs-open': bluffsOpen }">
+  <section
+    class="play-page"
+    :class="{ 'voice-open': voiceOpen, 'chat-open': chatOpen, 'bluffs-open': bluffsOpen, 'is-night-phase': isNightPhase }"
+  >
     <aside class="left-rail">
       <div class="storyteller-seat" :class="{ 'is-offline': storytellerIsOffline }" aria-label="Место ведущего">
         <img
@@ -1181,6 +1510,10 @@ onBeforeUnmount(() => {
                 <i class="ri-timer-line" aria-hidden="true"></i>
                 <span>Таймер</span>
               </button>
+              <button v-if="isStorytellerUser" class="play-nav-link play-nav-action" type="button" @click="openTimeOfDaySetupModal">
+                <i class="ri-moon-clear-line" aria-hidden="true"></i>
+                <span>Время суток</span>
+              </button>
               <button v-if="isStorytellerUser" class="play-nav-link play-nav-action" type="button" @click="handleOpenScriptSelectModal">
                 <i class="ri-book-open-line" aria-hidden="true"></i>
                 <span>Набор</span>
@@ -1292,11 +1625,22 @@ onBeforeUnmount(() => {
     <RoleSelectModal
       v-if="seatTokenRoleModalOpen"
       :characters="roomScriptRoles"
+      :travelers="availableTravelers"
       :selected-role-id="selectedSeatTokenRoleId"
       :modal-title="seatTokenRoleModalTitle"
       @close="closeSeatTokenRoleModal"
       @select-role="setSeatTokenRoleForActiveSeat"
       @clear-role="clearSeatTokenRoleForActiveSeat"
+    />
+    <RoleSelectModal
+      v-if="storytellerSeatRoleModalOpen && isStorytellerUser"
+      :characters="roomScriptRoles"
+      :travelers="availableTravelers"
+      :selected-role-id="storytellerSeatRoleSelectedId"
+      :modal-title="storytellerSeatRoleModalTitle"
+      @close="closeStorytellerSeatRoleModal"
+      @select-role="assignStorytellerSeatRole"
+      @clear-role="clearStorytellerSeatRole"
     />
 
     <SettingsModal v-if="settingsModalOpen" @close="settingsModalOpen = false" />
@@ -1337,11 +1681,23 @@ onBeforeUnmount(() => {
       @start="handleStartRoomTimer"
       @clear="handleClearRoomTimer"
     />
+    <TimeOfDayModal
+      v-if="timeOfDayModalOpen && isStorytellerUser"
+      :submitting="firstNightUpdating"
+      title="Время суток"
+      :description="timeOfDayModalDescription"
+      :actions="timeOfDayModalActions"
+      submitting-label="Переходим..."
+      @close="closeTimeOfDayModalDialog"
+      @action="handleTimeOfDayAction"
+    />
     <ScriptRolesModal
       v-if="scriptRolesModalOpen"
       :script-name="roomScript.name"
       :script-color="roomScript.color"
       :roles="roomScriptRoles"
+      :seats="roomSeatIds"
+      :seat-role-ids="roomSeatTokenRoleIds"
       @close="scriptRolesModalOpen = false"
     />
     <LeaveGameConfirmModal

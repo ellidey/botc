@@ -28,6 +28,7 @@ Route::prefix('auth')->group(function (): void {
 
 Route::get('/rooms', [RoomController::class, 'index']);
 Route::get('/scripts', [RoomController::class, 'scripts']);
+Route::get('/travelers', [RoomController::class, 'travelers']);
 
 Route::middleware(['auth:sanctum', 'sanctum.sliding'])->group(function (): void {
     Route::get('/rooms/current', [RoomController::class, 'current']);
@@ -41,6 +42,8 @@ Route::middleware(['auth:sanctum', 'sanctum.sliding'])->group(function (): void 
     Route::patch('/rooms/{identifier}/chairs', [RoomController::class, 'updateSeatsConfig']);
     Route::patch('/rooms/{identifier}/seat-token-roles', [RoomController::class, 'updateSeatTokenRoles']);
     Route::patch('/rooms/{identifier}/script', [RoomController::class, 'updateScript']);
+    Route::patch('/rooms/{identifier}/status', [RoomController::class, 'updateStatus']);
+    Route::post('/rooms/{identifier}/first-night', [RoomController::class, 'startFirstNight']);
     Route::patch('/rooms/{identifier}/timer', [RoomController::class, 'updateTimer']);
     Route::delete('/rooms/{identifier}/timer', [RoomController::class, 'clearTimer']);
     Route::patch('/rooms/{identifier}/nomination', [RoomController::class, 'updateNomination']);

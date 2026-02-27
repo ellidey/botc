@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import Token from '@/components/Token.vue'
 
 const props = defineProps({
@@ -15,9 +15,25 @@ const props = defineProps({
     type: Array,
     default: () => [],
   },
+  seats: {
+    type: Array,
+    default: () => [],
+  },
+  seatRoleIds: {
+    type: Object,
+    default: () => ({}),
+  },
 })
 
 const emit = defineEmits(['close'])
+
+const TAB_IDS = Object.freeze({
+  scriptRoles: 'script-roles',
+  firstNight: 'first-night',
+  otherNights: 'other-nights',
+})
+
+const activeTabId = ref(TAB_IDS.scriptRoles)
 
 const roleGroups = [
   { team: 'townsfolk', title: 'Горожане' },
@@ -26,13 +42,89 @@ const roleGroups = [
   { team: 'demon', title: 'Демоны' },
 ]
 
+function normalizeRoleId(value) {
+  return String(value ?? '').trim()
+}
+
+function normalizeRoleOrder(value) {
+  const order = Number(value)
+  return Number.isFinite(order) ? order : null
+}
+
+function compareRolesByName(left, right) {
+  const leftName = String(left?.name ?? '').trim()
+  const rightName = String(right?.name ?? '').trim()
+  return leftName.localeCompare(rightName, 'ru')
+}
+
 const groupedRoles = computed(() =>
   roleGroups
     .map((group) => ({
       ...group,
-      roles: props.roles.filter((role) => String(role?.team ?? '') === group.team),
+      roles: props.roles.filter((role) => String(role?.team ?? '').trim() === group.team),
     }))
     .filter((group) => group.roles.length > 0),
+)
+
+const roleIdsOnTable = computed(() => {
+  const ids = new Set()
+  const seatRoleMap = props.seatRoleIds && typeof props.seatRoleIds === 'object' ? props.seatRoleIds : {}
+
+  Object.values(seatRoleMap).forEach((roleId) => {
+    const normalizedRoleId = normalizeRoleId(roleId)
+    if (!normalizedRoleId) {
+      return
+    }
+
+    ids.add(normalizedRoleId)
+  })
+
+  return ids
+})
+
+const rolesOnTable = computed(() => {
+  const ids = roleIdsOnTable.value
+  if (ids.size === 0) {
+    return []
+  }
+
+  return props.roles.filter((role) => ids.has(normalizeRoleId(role?.id)))
+})
+
+const firstNightRoles = computed(() =>
+  rolesOnTable.value
+    .map((role) => ({
+      ...role,
+      order: normalizeRoleOrder(role?.firstNight),
+      reminder: String(role?.firstNightReminder ?? '').trim(),
+    }))
+    .filter((role) => role.order !== null && role.order > 0)
+    .sort((left, right) => {
+      const orderDiff = Number(left.order) - Number(right.order)
+      if (orderDiff !== 0) {
+        return orderDiff
+      }
+
+      return compareRolesByName(left, right)
+    }),
+)
+
+const otherNightRoles = computed(() =>
+  rolesOnTable.value
+    .map((role) => ({
+      ...role,
+      order: normalizeRoleOrder(role?.otherNight),
+      reminder: String(role?.otherNightReminder ?? '').trim(),
+    }))
+    .filter((role) => role.order !== null && role.order > 0)
+    .sort((left, right) => {
+      const orderDiff = Number(left.order) - Number(right.order)
+      if (orderDiff !== 0) {
+        return orderDiff
+      }
+
+      return compareRolesByName(left, right)
+    }),
 )
 
 const scriptNameStyle = computed(() => {
@@ -78,36 +170,185 @@ onBeforeUnmount(() => {
         </button>
       </header>
 
-      <div class="script-roles-modal-body">
-        <p v-if="groupedRoles.length === 0" class="script-roles-empty">Для этого сценария роли пока не загружены.</p>
-
-        <section
-          v-for="group in groupedRoles"
-          :key="group.team"
-          class="script-role-group"
-          :class="`is-${group.team}`"
-          :aria-label="group.title"
+      <nav class="script-roles-tabs" role="tablist" aria-label="Вкладки ролей сценария">
+        <button
+          type="button"
+          class="script-roles-tab"
+          role="tab"
+          :class="{ 'is-active': activeTabId === TAB_IDS.scriptRoles }"
+          :aria-selected="activeTabId === TAB_IDS.scriptRoles"
+          @click="activeTabId = TAB_IDS.scriptRoles"
         >
-          <h4>{{ group.title }}</h4>
+          Роли сценария
+        </button>
+        <button
+          type="button"
+          class="script-roles-tab"
+          role="tab"
+          :class="{ 'is-active': activeTabId === TAB_IDS.firstNight }"
+          :aria-selected="activeTabId === TAB_IDS.firstNight"
+          @click="activeTabId = TAB_IDS.firstNight"
+        >
+          Первая ночь
+        </button>
+        <button
+          type="button"
+          class="script-roles-tab"
+          role="tab"
+          :class="{ 'is-active': activeTabId === TAB_IDS.otherNights }"
+          :aria-selected="activeTabId === TAB_IDS.otherNights"
+          @click="activeTabId = TAB_IDS.otherNights"
+        >
+          Другие ночи
+        </button>
+      </nav>
 
-          <ul class="script-role-list">
-            <li v-for="role in group.roles" :key="role.id" class="script-role-item">
+      <div class="script-roles-modal-body">
+        <template v-if="activeTabId === TAB_IDS.scriptRoles">
+          <p v-if="groupedRoles.length === 0" class="script-roles-empty">Для этого сценария роли пока не загружены.</p>
+
+          <section
+            v-for="group in groupedRoles"
+            :key="group.team"
+            class="script-role-group"
+            :class="`is-${group.team}`"
+            :aria-label="group.title"
+          >
+            <h4>{{ group.title }}</h4>
+
+            <ul class="script-role-list">
+              <li v-for="role in group.roles" :key="role.id" class="script-role-item">
+                <div class="script-role-token">
+                  <Token
+                    :team="role.team"
+                    :aria-label="role.name"
+                    :image-src="role.image"
+                    :arc-label="role.name"
+                  />
+                </div>
+
+                <div class="script-role-meta">
+                  <strong>{{ role.name }}</strong>
+                  <p>{{ role.ability || 'Описание отсутствует.' }}</p>
+                </div>
+              </li>
+            </ul>
+          </section>
+        </template>
+
+        <template v-else-if="activeTabId === TAB_IDS.firstNight">
+          <p v-if="firstNightRoles.length === 0" class="script-roles-empty">На столе нет ролей которые должны проснуться в первую ночь.</p>
+
+          <ul v-else class="script-night-list">
+            <li class="script-night-item">
+              <span class="script-night-order">1</span>
+
+              <div class="script-role-meta">
+                <strong>Сумерки</strong>
+                <p>Начните фазу первой ночи</p>
+              </div>
+            </li>
+            <template v-if="props.seats.length >= 7">
+              <li class="script-night-item">
+                <span class="script-night-order">2</span>
+
+                <div class="script-role-meta">
+                  <strong>Информация о демоне</strong>
+                  <p>
+                    Разбудите всех приспешников: отправьте "Это демон" и игрока с ролью демона.
+                    Отправьте "Это приспешники" и игроков с ролями остальных приспешников.
+                  </p>
+                </div>
+              </li>
+
+              <li class="script-night-item">
+                <span class="script-night-order">3</span>
+
+                <div class="script-role-meta">
+                  <strong>Информация о приспешниках</strong>
+                  <p>
+                    Разбудите демона: отправьте "Это приспешники" и игроков с ролями приспешников.
+                  </p>
+                </div>
+              </li>
+            </template>
+
+            <li v-for="(role, index) in firstNightRoles" :key="`first-night-${role.id}`" class="script-night-item">
+              <span class="script-night-order">{{ index + (props.seats.length >= 7 ? 4 : 2) }}</span>
+
               <div class="script-role-token">
                 <Token
                   :team="role.team"
                   :aria-label="role.name"
                   :image-src="role.image"
                   :arc-label="role.name"
+                  :tooltip="role.ability || ''"
                 />
               </div>
 
               <div class="script-role-meta">
                 <strong>{{ role.name }}</strong>
-                <p>{{ role.ability || 'Описание отсутствует.' }}</p>
+                <p>{{ role.reminder || 'Напоминание отсутствует.' }}</p>
+              </div>
+            </li>
+
+            <li class="script-night-item">
+              <span class="script-night-order">{{ firstNightRoles.length + (props.seats.length >= 7 ? 4 : 2) }}</span>
+
+              <div class="script-role-meta">
+                <strong>Рассвет</strong>
+                <p>
+                  Завершите ночную фазу и перейдите в день.
+                </p>
               </div>
             </li>
           </ul>
-        </section>
+        </template>
+
+        <template v-else>
+          <p v-if="otherNightRoles.length === 0" class="script-roles-empty">На столе нет ролей которые просыпаются в другие ночи.</p>
+
+          <ul v-else class="script-night-list">
+            <li class="script-night-item">
+              <span class="script-night-order">1</span>
+
+              <div class="script-role-meta">
+                <strong>Сумерки</strong>
+                <p>Начните фазу первой ночи</p>
+              </div>
+            </li>
+
+            <li v-for="(role, index) in otherNightRoles" :key="`other-night-${role.id}`" class="script-night-item">
+              <span class="script-night-order">{{ index + 2 }}</span>
+
+              <div class="script-role-token">
+                <Token
+                  :team="role.team"
+                  :aria-label="role.name"
+                  :image-src="role.image"
+                  :arc-label="role.name"
+                  :tooltip="role.ability || ''"
+                />
+              </div>
+
+              <div class="script-role-meta">
+                <strong>{{ role.name }}</strong>
+                <p>{{ role.reminder || 'Напоминание отсутствует.' }}</p>
+              </div>
+            </li>
+
+            <li class="script-night-item">
+              <span class="script-night-order">{{ otherNightRoles.length +  2 }}</span>
+
+              <div class="script-role-meta">
+                <strong>Рассвет</strong>
+                <p>
+                  Завершите ночную фазу и перейдите в день.
+                </p>
+              </div>
+            </li>
+          </ul>
+        </template>
       </div>
     </section>
   </div>

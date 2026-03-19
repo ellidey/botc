@@ -29,6 +29,7 @@ import TimerModal from '@/components/TimerModal.vue'
 import RoleDealModal from '@/components/RoleDealModal.vue'
 import LeaveGameConfirmModal from '@/components/LeaveGameConfirmModal.vue'
 import TimeOfDayModal from '@/components/TimeOfDayModal.vue'
+import WakeInfoModal from '@/components/WakeInfoModal.vue'
 import { usePlayUiState } from '@/features/play/usePlayUiState'
 import { usePlayChat } from '@/features/play/usePlayChat'
 import { usePlayBluffs } from '@/features/play/usePlayBluffs'
@@ -40,7 +41,7 @@ const router = useRouter()
 const route = useRoute()
 const authStore = useAuthStore()
 const settingsStore = useSettingsStore()
-const { players, rooms, tableSeatIds, characters, phase, dayCounter, selectedPlayer } = storeToRefs(playStore)
+const { players, rooms, tableSeatIds, phase, dayCounter, selectedPlayer } = storeToRefs(playStore)
 const {
   hotkeys: settingsHotkeys,
   nominationSweepTransitionMs,
@@ -50,6 +51,7 @@ let appendRoomEventMessage = () => {}
 let appendRoomCommonMessage = () => {}
 let appendRoomPrivateMessage = () => {}
 let clearAllSeatTokenRolesHandler = () => {}
+let clearAllBluffsHandler = () => {}
 
 const roomIdentifier = computed(() => String(route.params.identifier ?? '').trim())
 const leaveConfirmOpen = ref(false)
@@ -57,6 +59,10 @@ const leaveConfirmSubmitting = ref(false)
 const clearGrimoireConfirmOpen = ref(false)
 const clearGrimoireConfirmSubmitting = ref(false)
 const timeOfDayStatusMessage = ref('')
+const wakeInfoModalOpen = ref(false)
+const wakeInfoModalRef = ref(null)
+const wakeInfoSeatId = ref(null)
+const wakeInfoSeatPickerActive = ref(false)
 
 const {
   voiceOpen,
@@ -157,7 +163,10 @@ const {
   onEventMessage: (message) => appendRoomEventMessage(message),
   onCommonMessage: (message, meta) => appendRoomCommonMessage(message, meta),
   onPrivateMessage: (message, meta) => appendRoomPrivateMessage(message, meta),
-  onGrimoireCleared: () => clearAllSeatTokenRolesHandler(),
+  onGrimoireCleared: () => {
+    clearAllSeatTokenRolesHandler()
+    clearAllBluffsHandler()
+  },
 })
 
 const storytellerUserId = computed(() => {
@@ -228,12 +237,16 @@ appendRoomPrivateMessage = pushExternalPrivateMessage
 const {
   roleModalOpen,
   selectedRoleId,
+  bluffRoleIds,
   bluffDisplaySlots,
   openRoleSelect,
   closeRoleSelect,
   selectBluffRole,
   clearBluffRole,
-} = usePlayBluffs(characters)
+  setBluffRoles,
+  clearBluffs,
+} = usePlayBluffs(roomScriptRoles, { roomIdentifier })
+clearAllBluffsHandler = clearBluffs
 
 const {
   seatTokenRolesBySeatId,
@@ -516,6 +529,51 @@ function extractTableSeatNumber(tableSeat) {
 }
 
 const currentUserTableSeatNumber = computed(() => extractTableSeatNumber(authStore.user?.table_seat))
+const isCurrentUserDemon = computed(() => {
+  const seatId = currentUserTableSeatNumber.value
+  if (!Number.isInteger(seatId) || seatId < 1) {
+    return false
+  }
+
+  const roleId = String(roomSeatTokenRoleIds.value?.[seatId] ?? '').trim()
+  if (!roleId) {
+    return false
+  }
+
+  return roomScriptRoles.value.some((role) => String(role?.id ?? '').trim() === roleId && String(role?.team ?? '').trim() === 'demon')
+})
+const bluffSelectableRoles = computed(() => {
+  const seatRoleIds = new Set(
+    Object.values(roomSeatTokenRoleIds.value ?? {})
+      .map((roleId) => String(roleId ?? '').trim())
+      .filter((roleId) => roleId.length > 0),
+  )
+
+  return roomScriptRoles.value.filter((role) => {
+    const roleId = String(role?.id ?? '').trim()
+    const team = String(role?.team ?? '').trim()
+
+    if (!roleId) {
+      return false
+    }
+
+    if (team === 'demon' || team === 'minion') {
+      return false
+    }
+
+    return !seatRoleIds.has(roleId)
+  })
+})
+const canSeeBluffsSpoiler = computed(() => isStorytellerUser.value || isCurrentUserDemon.value)
+const wakeInfoTargetRole = computed(() => {
+  const seatId = Number(wakeInfoSeatId.value ?? 0)
+  if (!Number.isInteger(seatId) || seatId < 1) {
+    return null
+  }
+
+  const role = seatTokenRolesBySeatId.value?.[seatId]
+  return role && typeof role === 'object' ? role : null
+})
 const neighborTableSeatIds = computed(() => {
   if (isStorytellerUser.value) return []
 
@@ -701,6 +759,50 @@ function parseRoomDayNightStatus(rawStatus) {
 
 const roomStatusMeta = computed(() => parseRoomDayNightStatus(roomStatus.value))
 const isNightPhase = computed(() => roomStatusMeta.value.type === 'night')
+const isFirstNightOrderPhase = computed(() => {
+  const meta = roomStatusMeta.value
+  if (meta.type === 'wait-first-night') {
+    return true
+  }
+
+  return meta.type === 'night' && Number(meta.value ?? 0) === 1
+})
+const shouldShowSeatTokenOrders = computed(() => {
+  const meta = roomStatusMeta.value
+  return meta.type === 'wait-first-night' || meta.type === 'night'
+})
+const tableSeatTokenOrders = computed(() => {
+  if (!isStorytellerUser.value || !shouldShowSeatTokenOrders.value) {
+    return {}
+  }
+
+  const useFirstNightOrder = isFirstNightOrderPhase.value
+  const orderedSeats = Object.entries(seatTokenRolesBySeatId.value ?? {})
+    .map(([seatKey, role]) => {
+      const seatId = Number(seatKey)
+      if (!Number.isInteger(seatId) || seatId < 1 || !role || typeof role !== 'object') {
+        return null
+      }
+
+      const order = Number(useFirstNightOrder ? role.firstNight : role.otherNight)
+      if (!Number.isFinite(order) || order <= 0) {
+        return null
+      }
+
+      return {
+        seatId,
+        order,
+        name: String(role.name ?? '').trim(),
+      }
+    })
+    .filter((item) => item && typeof item === 'object')
+    .sort((left, right) => left.order - right.order || left.name.localeCompare(right.name, 'ru') || left.seatId - right.seatId)
+
+  return orderedSeats.reduce((accumulator, item, index) => {
+    accumulator[item.seatId] = String(index + 1)
+    return accumulator
+  }, {})
+})
 
 const roomStatusLabel = computed(() => {
   const meta = roomStatusMeta.value
@@ -862,6 +964,62 @@ function handleOpenRoleDealModal() {
   }
 
   openRoleDealModal()
+}
+
+function handleBluffSlotSelect(slotIndex) {
+  if (!isStorytellerUser.value) {
+    return
+  }
+
+  openRoleSelect(slotIndex)
+}
+
+function closeWakeInfoModal() {
+  wakeInfoModalOpen.value = false
+  wakeInfoSeatPickerActive.value = false
+  wakeInfoSeatId.value = null
+}
+
+function openWakeInfoModal(seatId) {
+  if (!isStorytellerUser.value || !isNightPhase.value) {
+    return
+  }
+
+  const normalizedSeatId = Number(seatId)
+  if (!Number.isInteger(normalizedSeatId) || normalizedSeatId < 1) {
+    return
+  }
+
+  wakeInfoSeatId.value = normalizedSeatId
+  wakeInfoSeatPickerActive.value = false
+  wakeInfoModalOpen.value = true
+}
+
+function handleWakeInfoPickPlayer() {
+  if (!wakeInfoModalOpen.value || !isStorytellerUser.value) {
+    return
+  }
+
+  wakeInfoSeatPickerActive.value = true
+}
+
+function handleWakeInfoSeatPicked(payload) {
+  if (!wakeInfoModalOpen.value || !wakeInfoSeatPickerActive.value) {
+    return
+  }
+
+  const seatId = Number(payload?.seatId ?? 0)
+  if (!Number.isInteger(seatId) || seatId < 1) {
+    return
+  }
+
+  const label = String(payload?.label ?? '').trim() || `Место ${seatId}`
+  wakeInfoModalRef.value?.appendSequenceCard?.({
+    kind: 'action',
+    label,
+    icon: 'ri-user-3-line',
+  })
+  wakeInfoSeatPickerActive.value = false
 }
 
 function closeTimeOfDayModalDialog() {
@@ -1208,6 +1366,11 @@ async function handleOccupiedSeatAction(payload) {
     return
   }
 
+  if (action === 'wake-seat') {
+    openWakeInfoModal(seatId)
+    return
+  }
+
   if (!Number.isInteger(memberId) || memberId < 1) {
     return
   }
@@ -1372,7 +1535,7 @@ onBeforeUnmount(() => {
 <template>
   <section
     class="play-page"
-    :class="{ 'voice-open': voiceOpen, 'chat-open': chatOpen, 'bluffs-open': bluffsOpen, 'is-night-phase': isNightPhase }"
+    :class="{ 'voice-open': voiceOpen, 'chat-open': chatOpen, 'bluffs-open': canSeeBluffsSpoiler && bluffsOpen, 'is-night-phase': isNightPhase }"
   >
     <aside class="left-rail">
       <div class="storyteller-seat" :class="{ 'is-offline': storytellerIsOffline }" aria-label="Место ведущего">
@@ -1418,10 +1581,11 @@ onBeforeUnmount(() => {
       />
 
       <BluffsSpoiler
+        v-if="canSeeBluffsSpoiler"
         :open="bluffsOpen"
         :slots="bluffDisplaySlots"
         @toggle="toggleLeftSpoiler('bluffs')"
-        @select-slot="openRoleSelect"
+        @select-slot="handleBluffSlotSelect"
       />
     </aside>
 
@@ -1560,6 +1724,8 @@ onBeforeUnmount(() => {
         :members="roomMembers"
         :seat-ids="tableSeatIds"
         :seat-token-roles="seatTokenRolesBySeatId"
+        :seat-token-orders="tableSeatTokenOrders"
+        :is-night-phase="isNightPhase"
         :can-take-seat="isSpectatorUser"
         :taking-seat="seatUpdating"
         :can-manage-seats="isStorytellerUser"
@@ -1572,10 +1738,12 @@ onBeforeUnmount(() => {
         :persistent-marked-seat-ids="roomMarkedSeatIds"
         :nomination-syncing="nominationUpdating"
         :hand-updating="handUpdating"
+        :wake-seat-pick-active="wakeInfoSeatPickerActive"
         @take-seat="takeSeat"
         @remove-seat="handleRemoveSeatFromTable"
         @occupied-seat-action="handleOccupiedSeatAction"
         @seat-token-click="handleSeatTokenClick"
+        @wake-seat-pick="handleWakeInfoSeatPicked"
         @nomination-begin="handleNominationBegin"
         @nomination-process-start="handleNominationProcessStart"
         @nomination-mark="handleNominationMark"
@@ -1615,7 +1783,7 @@ onBeforeUnmount(() => {
 
     <RoleSelectModal
       v-if="roleModalOpen"
-      :characters="characters"
+      :characters="bluffSelectableRoles"
       modal-title="Выбор роли для блефа"
       :selected-role-id="selectedRoleId"
       @close="closeRoleSelect"
@@ -1690,6 +1858,25 @@ onBeforeUnmount(() => {
       submitting-label="Переходим..."
       @close="closeTimeOfDayModalDialog"
       @action="handleTimeOfDayAction"
+    />
+    <WakeInfoModal
+      ref="wakeInfoModalRef"
+      v-if="wakeInfoModalOpen && isStorytellerUser"
+      :visible="!wakeInfoSeatPickerActive"
+      :is-first-night="isFirstNightOrderPhase"
+      :seat-id="Number(wakeInfoSeatId ?? 0)"
+      :seat-ids="tableSeatIds"
+      :members="roomMembers"
+      :roles="roomScriptRoles"
+      :travelers="availableTravelers"
+      :bluff-role-ids="bluffRoleIds"
+      :bluff-characters="roomScriptRoles"
+      :bluff-selectable-characters="bluffSelectableRoles"
+      :seat-role-ids="roomSeatTokenRoleIds"
+      :target-role="wakeInfoTargetRole"
+      @pick-player="handleWakeInfoPickPlayer"
+      @update-bluff-roles="setBluffRoles"
+      @close="closeWakeInfoModal"
     />
     <ScriptRolesModal
       v-if="scriptRolesModalOpen"

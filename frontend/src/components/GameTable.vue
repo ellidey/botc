@@ -38,6 +38,14 @@ const props = defineProps({
     type: Boolean,
     default: false,
   },
+  isNightPhase: {
+    type: Boolean,
+    default: false,
+  },
+  wakeSeatPickActive: {
+    type: Boolean,
+    default: false,
+  },
   managingSeats: {
     type: Boolean,
     default: false,
@@ -55,6 +63,10 @@ const props = defineProps({
     default: () => [],
   },
   seatTokenRoles: {
+    type: Object,
+    default: () => ({}),
+  },
+  seatTokenOrders: {
     type: Object,
     default: () => ({}),
   },
@@ -85,6 +97,7 @@ const emit = defineEmits([
   'remove-seat',
   'occupied-seat-action',
   'seat-token-click',
+  'wake-seat-pick',
   'nomination-begin',
   'nomination-process-start',
   'nomination-mark',
@@ -578,6 +591,12 @@ function seatTokenRole(seatId) {
   return role && typeof role === 'object' ? role : null
 }
 
+function seatTokenOrderLabel(seatId) {
+  const value = props.seatTokenOrders?.[seatId]
+  const normalized = String(value ?? '').trim()
+  return normalized.length > 0 ? normalized : ''
+}
+
 function seatTokenAriaLabel(seatId) {
   const roleName = String(seatTokenRole(seatId)?.name ?? '').trim()
   if (roleName) {
@@ -844,6 +863,10 @@ const nominationSweepClockwiseRotations = computed(() => {
 })
 
 function showNominationTargetButton(seatId) {
+  if (props.wakeSeatPickActive) {
+    return false
+  }
+
   if (!nominationSelectionActive.value) {
     return false
   }
@@ -859,6 +882,11 @@ function showNominationTargetButton(seatId) {
   }
 
   return tableSeatById.value.has(targetSeatId)
+}
+
+function showWakeSeatPickButton(seatId) {
+  const normalizedSeatId = normalizeSeatId(seatId)
+  return props.wakeSeatPickActive && normalizedSeatId !== null && tableSeatById.value.has(normalizedSeatId)
 }
 
 function isSeatClickable(seatId) {
@@ -898,13 +926,19 @@ function occupiedSeatContextMenuItems(seatId) {
 
   if (props.canManageSeats) {
     const toggleMarkLabel = isNominationMarkedSeat(seatId) ? 'Снять метку' : 'Поставить метку'
-    return [
+    const actions = [
       { key: 'set-seat-role', label: 'Установить роль', icon: 'ri-shield-user-line' },
       { key: 'toggle-mark', label: toggleMarkLabel, icon: 'ri-skull-line' },
       { key: 'message', label: 'Написать сообщение', icon: 'ri-chat-1-line' },
       { key: 'call', label: 'Позвонить', icon: 'ri-phone-line' },
       { key: 'release-seat', label: 'Освободить место', icon: 'ri-user-unfollow-line', variant: 'danger' },
     ]
+
+    if (props.isNightPhase) {
+      actions.unshift({ key: 'wake-seat', label: 'Разбудить', icon: 'ri-moon-clear-line' })
+    }
+
+    return actions
   }
 
   const ownSeatId = currentUserSeatNumber.value
@@ -930,11 +964,17 @@ function seatContextMenuItems(seatId) {
   }
 
   const toggleMarkLabel = isNominationMarkedSeat(seatId) ? 'Снять метку' : 'Поставить метку'
-  return [
+  const actions = [
     { key: 'set-seat-role', label: 'Установить роль', icon: 'ri-shield-user-line' },
     { key: 'toggle-mark', label: toggleMarkLabel, icon: 'ri-skull-line' },
     { key: 'remove-seat', label: 'Удалить место', icon: 'ri-delete-bin-6-line', variant: 'danger' },
   ]
+
+  if (props.isNightPhase) {
+    actions.unshift({ key: 'wake-seat', label: 'Разбудить', icon: 'ri-moon-clear-line' })
+  }
+
+  return actions
 }
 
 function canOpenSeatContextMenu(seatId) {
@@ -1631,6 +1671,11 @@ function nominationArrowStyle(kind) {
 }
 
 function handleSeatClick(event, seatId) {
+  if (props.wakeSeatPickActive) {
+    closeSeatContextMenu()
+    return
+  }
+
   if (canStartNominationFromSeat(seatId)) {
     closeSeatContextMenu()
     beginNominationSelection(seatId)
@@ -1654,6 +1699,11 @@ function handleSeatClick(event, seatId) {
 function handleSeatContextMenu(event, seatId) {
   event.preventDefault()
 
+  if (props.wakeSeatPickActive) {
+    closeSeatContextMenu()
+    return
+  }
+
   if (!canOpenSeatContextMenu(seatId)) {
     closeSeatContextMenu()
     return
@@ -1674,6 +1724,20 @@ function handleSeatTokenClick(seatId) {
 
   closeSeatContextMenu()
   emit('seat-token-click', normalizedSeatId)
+}
+
+function handleWakeSeatPick(seatId) {
+  const normalizedSeatId = normalizeSeatId(seatId)
+  if (normalizedSeatId === null || !props.wakeSeatPickActive) {
+    return
+  }
+
+  closeSeatContextMenu()
+  emit('wake-seat-pick', {
+    seatId: normalizedSeatId,
+    member: seatMember(normalizedSeatId),
+    label: seatLabel(normalizedSeatId),
+  })
 }
 
 function handleSeatContextAction(actionKey) {
@@ -1707,6 +1771,15 @@ function handleSeatContextAction(actionKey) {
   }
 
   if (action === 'set-seat-role') {
+    emit('occupied-seat-action', {
+      action,
+      seatId,
+      member,
+    })
+    return
+  }
+
+  if (action === 'wake-seat') {
     emit('occupied-seat-action', {
       action,
       seatId,
@@ -1929,11 +2002,15 @@ function tableSeatStyle(seat) {
             'is-nomination-token-flipping': isNominationTokenFlipping(seat.id),
             'is-nomination-token-marked': isNominationMarkedSeat(seat.id),
           }"
-          :style="{ '--nomination-token-flip-delay': seatTokenFlipDelayMs(seat.id) }"
+          :style="{
+            '--nomination-token-flip-delay': seatTokenFlipDelayMs(seat.id),
+            '--token-order-right': seat.x > 0 ? '-20%' : '87%'
+          }"
           :aria-label="seatTokenAriaLabel(seat.id)"
           :team="seatTokenRole(seat.id)?.team ?? 'townsfolk'"
           :image-src="isNominationTokenMasked(seat.id) ? '' : (seatTokenRole(seat.id)?.image ?? '')"
           :arc-label="isNominationTokenMasked(seat.id) ? '' : (seatTokenRole(seat.id)?.name ?? '')"
+          :order-label="isNominationTokenMasked(seat.id) ? '' : seatTokenOrderLabel(seat.id)"
           :tooltip="isNominationTokenMasked(seat.id) ? '' : (seatTokenRole(seat.id)?.ability ?? '')"
           @animationend="handleSeatTokenAnimationEnd(seat.id, $event)"
           @click="handleSeatTokenClick(seat.id)"
@@ -1965,6 +2042,15 @@ function tableSeatStyle(seat) {
         <div class="table-player-avatar">
           <div class="avatar"></div>
           <p>{{ seatLabel(seat.id) }}</p>
+          <button
+            v-if="showWakeSeatPickButton(seat.id)"
+            type="button"
+            class="table-wake-seat-pick-button"
+            :aria-label="`Выбрать ${seatLabel(seat.id)}`"
+            @click.stop="handleWakeSeatPick(seat.id)"
+          >
+            <i class="ri-user-3-line" aria-hidden="true"></i>
+          </button>
           <button
             v-if="showNominationTargetButton(seat.id)"
             type="button"

@@ -1,6 +1,8 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import HandRaiseIcon from '@/components/HandRaiseIcon.vue'
+import NightInfoEyeSlashIcon from '@/components/NightInfoEyeSlashIcon.vue'
+import NightInfoThumbUpIcon from '@/components/NightInfoThumbUpIcon.vue'
 import NominationSkullIcon from '@/components/NominationSkullIcon.vue'
 import Token from '@/components/Token.vue'
 import clockSoundUrl from '@/assets/sound/clock.wav'
@@ -67,6 +69,10 @@ const props = defineProps({
     default: () => ({}),
   },
   seatTokenOrders: {
+    type: Object,
+    default: () => ({}),
+  },
+  nightInfoSeatStates: {
     type: Object,
     default: () => ({}),
   },
@@ -261,6 +267,26 @@ const normalizedCurrentUserId = computed(() => {
 const currentUserSeatNumber = computed(() => extractSeatNumber(props.currentUserTableSeat))
 const neighborSeatIdSet = computed(() => new Set(normalizeSeatIds(props.neighborSeatIds)))
 const raisedHandUserIdSet = computed(() => new Set(normalizeUserIds(props.raisedHandUserIds)))
+const nightInfoSeatStateMap = computed(() => {
+  const source = props.nightInfoSeatStates && typeof props.nightInfoSeatStates === 'object'
+    ? props.nightInfoSeatStates
+    : {}
+
+  const stateMap = new Map()
+  Object.entries(source).forEach(([seatKey, state]) => {
+    const seatId = normalizeSeatId(seatKey)
+    if (seatId === null) {
+      return
+    }
+
+    const normalizedState = String(state ?? '').trim().toLowerCase()
+    if (normalizedState === 'sent' || normalizedState === 'replied' || normalizedState === 'acknowledged') {
+      stateMap.set(seatId, normalizedState)
+    }
+  })
+
+  return stateMap
+})
 
 const tableSeats = computed(() => {
   const seatIds = renderedSeatIds.value
@@ -676,6 +702,19 @@ function isNominationTokenMasked(seatId) {
   }
 
   return nominationTokenMaskedSeatIds.value.includes(normalizedSeatId)
+}
+
+function seatNightInfoState(seatId) {
+  const normalizedSeatId = Number(seatId)
+  if (!Number.isInteger(normalizedSeatId) || normalizedSeatId < 1) {
+    return ''
+  }
+
+  return String(nightInfoSeatStateMap.value.get(normalizedSeatId) ?? '')
+}
+
+function isSeatNightInfoMarked(seatId) {
+  return seatNightInfoState(seatId) !== ''
 }
 
 const nominationClockVolumePercent = computed(() =>
@@ -2017,6 +2056,18 @@ function tableSeatStyle(seat) {
         />
         <div v-if="isNominationMarkedSeat(seat.id)" class="table-seat-token-mark" aria-hidden="true">
           <NominationSkullIcon class="table-seat-token-mark-icon" />
+        </div>
+        <div
+          v-if="isSeatNightInfoMarked(seat.id)"
+          class="table-seat-token-night-info-mark"
+          :class="`is-state-${seatNightInfoState(seat.id)}`"
+          aria-hidden="true"
+        >
+          <NightInfoThumbUpIcon
+            v-if="seatNightInfoState(seat.id) === 'acknowledged'"
+            class="table-seat-token-night-info-mark-icon"
+          />
+          <NightInfoEyeSlashIcon v-else class="table-seat-token-night-info-mark-icon" />
         </div>
       </div>
 

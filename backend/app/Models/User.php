@@ -85,4 +85,20 @@ class User extends Authenticatable
     {
         return $this->hasMany(Message::class, 'recipient_id');
     }
+
+    /**
+     * Night information sent by user.
+     */
+    public function sentNightInfos(): HasMany
+    {
+        return $this->hasMany(NightInfo::class, 'sender_id');
+    }
+
+    /**
+     * Night information received by user.
+     */
+    public function receivedNightInfos(): HasMany
+    {
+        return $this->hasMany(NightInfo::class, 'recipient_id');
+    }
 }

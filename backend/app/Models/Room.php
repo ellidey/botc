@@ -29,6 +29,7 @@ class Room extends Model
         'identifier',
         'type',
         'status',
+        'game_uuid',
         'timer_duration_seconds',
         'timer_started_at',
         'timer_ends_at',
@@ -511,5 +512,13 @@ class Room extends Model
     public function messages(): HasMany
     {
         return $this->hasMany(Message::class, 'room_id');
+    }
+
+    /**
+     * Night information entries stored for this room.
+     */
+    public function nightInfos(): HasMany
+    {
+        return $this->hasMany(NightInfo::class, 'room_id');
     }
 }

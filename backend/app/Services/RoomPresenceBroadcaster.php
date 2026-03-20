@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Events\RoomPresence\RoomEventMessage;
+use App\Events\RoomPresence\RoomNightInfoSent;
 use App\Events\RoomPresence\RoomCommonMessageSent;
 use App\Events\RoomPresence\RoomMessageSynced;
 use App\Events\RoomPresence\RoomNominationUpdated;
@@ -195,7 +196,7 @@ class RoomPresenceBroadcaster
     public function broadcastGrimoireCleared(Room $room, string $status): void
     {
         $freshRoom = Room::query()
-            ->select(['id', 'identifier', 'status', 'table_state'])
+            ->select(['id', 'identifier', 'status', 'game_uuid', 'table_state'])
             ->find($room->id);
 
         if ($freshRoom === null) {
@@ -206,6 +207,7 @@ class RoomPresenceBroadcaster
             roomId: $freshRoom->id,
             identifier: (string) $freshRoom->identifier,
             status: (string) ($freshRoom->status ?? $status),
+            gameUuid: $this->normalizeGameUuid($freshRoom->game_uuid),
             nomination: null,
             tableState: $this->normalizeRoomTableState($freshRoom->table_state),
             markedSeatId: is_numeric($freshRoom->marked_seat_id) ? (int) $freshRoom->marked_seat_id : null,
@@ -256,6 +258,34 @@ class RoomPresenceBroadcaster
             identifier: (string) $freshRoom->identifier,
             userIds: $userIds,
             message: $message,
+        ));
+    }
+
+    /**
+     * Broadcast night information to a single room participant.
+     *
+     * @param  array<string, mixed>  $nightInfo
+     */
+    public function broadcastNightInfo(Room $room, int $userId, array $nightInfo): void
+    {
+        $freshRoom = Room::query()
+            ->select(['id', 'identifier', 'status'])
+            ->find($room->id);
+
+        if ($freshRoom === null || $userId < 1) {
+            return;
+        }
+
+        $roomStatus = strtolower(trim((string) ($freshRoom->status ?? '')));
+        if (! str_starts_with($roomStatus, 'night:')) {
+            return;
+        }
+
+        event(new RoomNightInfoSent(
+            userId: $userId,
+            roomId: $freshRoom->id,
+            identifier: (string) $freshRoom->identifier,
+            nightInfo: $nightInfo,
         ));
     }
 
@@ -334,7 +364,7 @@ class RoomPresenceBroadcaster
     private function dispatch(Room $room, string $eventType, ?array $member): void
     {
         $freshRoom = Room::query()
-            ->select(['id', 'identifier', 'status', 'table_state'])
+            ->select(['id', 'identifier', 'status', 'game_uuid', 'table_state'])
             ->find($room->id);
 
         if ($freshRoom === null) {
@@ -369,6 +399,7 @@ class RoomPresenceBroadcaster
                 roomId: $freshRoom->id,
                 identifier: (string) $freshRoom->identifier,
                 status: (string) ($freshRoom->status ?? Room::STATUS_WAIT_START),
+                gameUuid: $this->normalizeGameUuid($freshRoom->game_uuid),
                 members: $members,
                 tableState: $this->normalizeRoomTableState($freshRoom->table_state),
                 tableSeatIds: $this->normalizeRoomSeatIds($freshRoom->table_seat_ids),
@@ -607,5 +638,11 @@ class RoomPresenceBroadcaster
         }
 
         return $chunks;
+    }
+
+    private function normalizeGameUuid(mixed $value): ?string
+    {
+        $gameUuid = trim((string) $value);
+        return $gameUuid !== '' ? $gameUuid : null;
     }
 }

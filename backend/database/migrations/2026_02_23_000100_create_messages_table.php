@@ -16,6 +16,7 @@ return new class extends Migration
             $table->foreignId('sender_id')->nullable()->constrained('users')->nullOnDelete();
             $table->foreignId('recipient_id')->nullable()->constrained('users')->nullOnDelete();
             $table->foreignId('room_id')->constrained('rooms')->cascadeOnDelete();
+            $table->uuid('game_uuid')->nullable();
             $table->text('text');
             $table->timestamps();
 
@@ -23,6 +24,7 @@ return new class extends Migration
             $table->index('sender_id');
             $table->index('recipient_id');
             $table->index(['room_id', 'recipient_id', 'created_at'], 'messages_room_recipient_created_at_idx');
+            $table->index(['room_id', 'game_uuid', 'recipient_id', 'created_at'], 'messages_room_game_recipient_created_idx');
         });
     }
 

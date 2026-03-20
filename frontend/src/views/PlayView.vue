@@ -9,6 +9,8 @@ import {
   leaveRoomPresenceChannel,
   ensureUserChatChannel,
   leaveUserChatChannel,
+  ensureUserNightInfoChannel,
+  leaveUserNightInfoChannel,
 } from '@/realtime'
 import { useAuthStore } from '@/stores/auth'
 import { HOTKEY_ACTION_IDS, useSettingsStore } from '@/stores/settings'
@@ -30,6 +32,7 @@ import RoleDealModal from '@/components/RoleDealModal.vue'
 import LeaveGameConfirmModal from '@/components/LeaveGameConfirmModal.vue'
 import TimeOfDayModal from '@/components/TimeOfDayModal.vue'
 import WakeInfoModal from '@/components/WakeInfoModal.vue'
+import NightInfoExchangeModal from '@/components/NightInfoExchangeModal.vue'
 import { usePlayUiState } from '@/features/play/usePlayUiState'
 import { usePlayChat } from '@/features/play/usePlayChat'
 import { usePlayBluffs } from '@/features/play/usePlayBluffs'
@@ -50,6 +53,7 @@ const {
 let appendRoomEventMessage = () => {}
 let appendRoomCommonMessage = () => {}
 let appendRoomPrivateMessage = () => {}
+let clearChatStateHandler = () => {}
 let clearAllSeatTokenRolesHandler = () => {}
 let clearAllBluffsHandler = () => {}
 
@@ -63,6 +67,19 @@ const wakeInfoModalOpen = ref(false)
 const wakeInfoModalRef = ref(null)
 const wakeInfoSeatId = ref(null)
 const wakeInfoSeatPickerActive = ref(false)
+const storytellerPendingNightRepliesBySeatId = ref({})
+const nightInfoHistoryBySeatId = ref({})
+const storytellerNightReplyModalOpen = ref(false)
+const storytellerNightReplyModalRef = ref(null)
+const storytellerNightReplyCurrent = ref(null)
+const storytellerNightReplySeatPickerActive = ref(false)
+const storytellerNightReplySubmitting = ref(false)
+const incomingNightInfoModalOpen = ref(false)
+const incomingNightInfoModalRef = ref(null)
+const incomingNightInfoSeatPickerActive = ref(false)
+const incomingNightInfoQueue = ref([])
+const incomingNightInfoCurrent = ref(null)
+const incomingNightInfoSubmitting = ref(false)
 
 const {
   voiceOpen,
@@ -117,7 +134,9 @@ const {
   roomTimer,
   roomNomination,
   roomMarkedSeatIds,
+  roomNightInfoSeatIds,
   roomStatus,
+  roomGameUuid,
   roomTimerDisplaySeconds,
   roomTimerFormatted,
   availableScripts,
@@ -146,6 +165,7 @@ const {
   updateHandRaisedOnServer,
   updateRoomSeatIdsOnServer,
   updateRoomSeatTokenRolesOnServer,
+  markRoomNightInfoSeatId,
   takeSeat,
   leaveSeatOnServer,
   releaseSeatForUserOnServer,
@@ -160,12 +180,19 @@ const {
   leaveRoomPresenceChannel,
   ensureUserChatChannel,
   leaveUserChatChannel,
+  ensureUserNightInfoChannel,
+  leaveUserNightInfoChannel,
   onEventMessage: (message) => appendRoomEventMessage(message),
   onCommonMessage: (message, meta) => appendRoomCommonMessage(message, meta),
   onPrivateMessage: (message, meta) => appendRoomPrivateMessage(message, meta),
+  onNightInfo: handleIncomingNightInfo,
   onGrimoireCleared: () => {
     clearAllSeatTokenRolesHandler()
     clearAllBluffsHandler()
+  },
+  onGameUuidChanged: () => {
+    clearChatStateHandler()
+    clearAllNightInfoUiState()
   },
 })
 
@@ -187,6 +214,7 @@ const {
   selectChatTab,
   openPrivateConversation,
   sendChatMessage,
+  clearChatState,
   pushExternalEventMessage,
   pushExternalCommonMessage,
   pushExternalPrivateMessage,
@@ -233,6 +261,7 @@ const {
 appendRoomEventMessage = pushExternalEventMessage
 appendRoomCommonMessage = pushExternalCommonMessage
 appendRoomPrivateMessage = pushExternalPrivateMessage
+clearChatStateHandler = clearChatState
 
 const {
   roleModalOpen,
@@ -565,6 +594,84 @@ const bluffSelectableRoles = computed(() => {
   })
 })
 const canSeeBluffsSpoiler = computed(() => isStorytellerUser.value || isCurrentUserDemon.value)
+const storytellerNightInfoSeatIds = computed(() =>
+  roomNightInfoSeatIds.value
+    .map((seatId) => Number(seatId))
+    .filter((seatId) => Number.isInteger(seatId) && seatId > 0)
+    .sort((left, right) => left - right),
+)
+const storytellerNightInfoSeatIdsKey = computed(() => storytellerNightInfoSeatIds.value.join(','))
+
+function isNightInfoAcknowledgedEntry(entry) {
+  if (!entry || typeof entry !== 'object') {
+    return false
+  }
+
+  const messages = Array.isArray(entry.messages)
+    ? entry.messages.filter((message) => message && typeof message === 'object')
+    : []
+
+  if (messages.length === 0) {
+    return false
+  }
+
+  const lastMessage = messages[messages.length - 1]
+  return String(lastMessage?.label ?? '').trim().toLowerCase() === 'понятно'
+}
+
+const visibleNightInfoSeatStates = computed(() => {
+  if (!isStorytellerUser.value) {
+    return {}
+  }
+
+  const stateMap = {}
+  roomNightInfoSeatIds.value.forEach((seatId) => {
+    const normalizedSeatId = Number(seatId)
+    if (Number.isInteger(normalizedSeatId) && normalizedSeatId > 0) {
+      stateMap[normalizedSeatId] = 'sent'
+    }
+  })
+
+  Object.keys(nightInfoHistoryBySeatId.value ?? {}).forEach((seatKey) => {
+    const seatId = Number(seatKey)
+    if (!Number.isInteger(seatId) || seatId < 1 || !stateMap[seatId]) {
+      return
+    }
+
+    const history = nightInfoHistoryForSeat(seatId)
+    const latestEntry = Array.isArray(history) && history.length > 0 ? history[history.length - 1] : null
+    if (!latestEntry || typeof latestEntry !== 'object') {
+      return
+    }
+
+    const latestSenderId = Number(latestEntry?.sender_id ?? 0)
+    const storytellerId = Number(storytellerUserId.value ?? 0)
+    if (isNightInfoAcknowledgedEntry(latestEntry)) {
+      stateMap[seatId] = 'acknowledged'
+      return
+    }
+
+    if (Number.isInteger(latestSenderId) && latestSenderId > 0 && latestSenderId !== storytellerId) {
+      stateMap[seatId] = 'replied'
+    }
+  })
+
+  Object.keys(storytellerPendingNightRepliesBySeatId.value ?? {}).forEach((seatKey) => {
+    const seatId = Number(seatKey)
+    if (!Number.isInteger(seatId) || seatId < 1) {
+      return
+    }
+
+    stateMap[seatId] = isNightInfoAcknowledgedEntry(storytellerPendingNightRepliesBySeatId.value?.[seatId])
+      ? 'acknowledged'
+      : 'replied'
+  })
+
+  return stateMap
+})
+const isNightInfoSeatPickerActive = computed(() =>
+  wakeInfoSeatPickerActive.value || incomingNightInfoSeatPickerActive.value || storytellerNightReplySeatPickerActive.value,
+)
 const wakeInfoTargetRole = computed(() => {
   const seatId = Number(wakeInfoSeatId.value ?? 0)
   if (!Number.isInteger(seatId) || seatId < 1) {
@@ -573,6 +680,48 @@ const wakeInfoTargetRole = computed(() => {
 
   const role = seatTokenRolesBySeatId.value?.[seatId]
   return role && typeof role === 'object' ? role : null
+})
+const incomingNightInfoConversationHistory = computed(() =>
+  nightInfoHistoryForSeat(incomingNightInfoCurrent.value?.seat_id),
+)
+const storytellerNightReplyConversationHistory = computed(() =>
+  nightInfoHistoryForSeat(storytellerNightReplyCurrent.value?.seat_id),
+)
+const storytellerNightReplyModalTitle = computed(() => {
+  const seatId = Number(storytellerNightReplyCurrent.value?.seat_id ?? 0)
+  const hasPendingReply =
+    Number.isInteger(seatId) &&
+    seatId > 0 &&
+    Boolean(storytellerPendingNightRepliesBySeatId.value?.[seatId])
+
+  return hasPendingReply ? 'Ответ игрока' : 'Ночная информация'
+})
+const playerNightInfoSeatId = computed(() => {
+  if (isStorytellerUser.value || !hasUserTableSeat.value) {
+    return null
+  }
+
+  const seatId = Number(currentUserTableSeatNumber.value ?? 0)
+  return Number.isInteger(seatId) && seatId > 0 ? seatId : null
+})
+const playerNightInfoConversationHistory = computed(() =>
+  nightInfoHistoryForSeat(playerNightInfoSeatId.value),
+)
+const playerHasNightInfoConversation = computed(() => {
+  const storytellerId = Number(storytellerUserId.value ?? 0)
+  if (!Number.isInteger(storytellerId) || storytellerId < 1) {
+    return false
+  }
+
+  return playerNightInfoConversationHistory.value.some((entry) => Number(entry?.sender_id ?? 0) === storytellerId)
+})
+const canOpenPlayerNightInfo = computed(() => {
+  const seatId = Number(playerNightInfoSeatId.value ?? 0)
+  if (!Number.isInteger(seatId) || seatId < 1) {
+    return false
+  }
+
+  return isNightPhase.value && !isStorytellerUser.value && !isSpectatorUser.value && playerHasNightInfoConversation.value
 })
 const neighborTableSeatIds = computed(() => {
   if (isStorytellerUser.value) return []
@@ -909,6 +1058,49 @@ watch(
     }
   },
 )
+watch(
+  isNightPhase,
+  (nextIsNightPhase) => {
+    if (!nextIsNightPhase) {
+      clearAllNightInfoUiState()
+    }
+  },
+)
+watch(
+  isStorytellerUser,
+  (nextIsStoryteller) => {
+    if (!nextIsStoryteller) {
+      clearStorytellerNightReplyState()
+    }
+  },
+)
+watch(
+  () => [playerNightInfoSeatId.value, isNightPhase.value, roomStatus.value, roomGameUuid.value],
+  ([seatId, nextIsNightPhase]) => {
+    if (!nextIsNightPhase || isStorytellerUser.value || isSpectatorUser.value) {
+      return
+    }
+
+    const normalizedSeatId = Number(seatId)
+    if (!Number.isInteger(normalizedSeatId) || normalizedSeatId < 1) {
+      return
+    }
+
+    void loadNightInfoHistory(normalizedSeatId)
+  },
+  { immediate: true },
+)
+watch(
+  () => [isStorytellerUser.value, isNightPhase.value, roomStatus.value, roomGameUuid.value, storytellerNightInfoSeatIdsKey.value],
+  ([nextIsStoryteller, nextIsNightPhase]) => {
+    if (!nextIsStoryteller || !nextIsNightPhase) {
+      return
+    }
+
+    void preloadStorytellerNightInfoHistories()
+  },
+  { immediate: true },
+)
 const canDealRolesNow = computed(() => String(roomStatus.value ?? '').trim().toLowerCase() === 'wait:start')
 
 function leaveGame() {
@@ -974,13 +1166,273 @@ function handleBluffSlotSelect(slotIndex) {
   openRoleSelect(slotIndex)
 }
 
+function normalizeNightInfoPayload(nightInfo) {
+  if (!nightInfo || typeof nightInfo !== 'object') {
+    return null
+  }
+
+  const seatId = Number(nightInfo.seat_id ?? 0)
+  if (!Number.isInteger(seatId) || seatId < 1) {
+    return null
+  }
+
+  const messages = Array.isArray(nightInfo.messages)
+    ? nightInfo.messages.filter((message) => message && typeof message === 'object')
+    : []
+
+  return {
+    ...nightInfo,
+    seat_id: seatId,
+    status: String(nightInfo.status ?? '').trim().toLowerCase(),
+    game_uuid: String(nightInfo.game_uuid ?? '').trim(),
+    messages,
+  }
+}
+
+function normalizeNightInfoHistoryEntry(entry) {
+  const normalizedEntry = normalizeNightInfoPayload(entry)
+  if (!normalizedEntry) {
+    return null
+  }
+
+  const entryId = Number(normalizedEntry.id ?? 0)
+  return {
+    ...normalizedEntry,
+    id: Number.isInteger(entryId) && entryId > 0 ? entryId : null,
+  }
+}
+
+function normalizeNightInfoHistory(history) {
+  if (!Array.isArray(history)) {
+    return []
+  }
+
+  return history
+    .map((entry) => normalizeNightInfoHistoryEntry(entry))
+    .filter((entry) => entry && typeof entry === 'object')
+}
+
+function setNightInfoHistoryForSeat(seatId, history) {
+  const normalizedSeatId = Number(seatId)
+  if (!Number.isInteger(normalizedSeatId) || normalizedSeatId < 1) {
+    return
+  }
+
+  nightInfoHistoryBySeatId.value = {
+    ...(nightInfoHistoryBySeatId.value ?? {}),
+    [normalizedSeatId]: normalizeNightInfoHistory(history),
+  }
+}
+
+function appendNightInfoHistoryEntry(nightInfo) {
+  const normalizedNightInfo = normalizeNightInfoHistoryEntry(nightInfo)
+  if (!normalizedNightInfo) {
+    return
+  }
+
+  const seatId = normalizedNightInfo.seat_id
+  const currentHistory = Array.isArray(nightInfoHistoryBySeatId.value?.[seatId])
+    ? nightInfoHistoryBySeatId.value[seatId]
+    : []
+
+  const nextHistory = [...currentHistory]
+  const existingIndex = nextHistory.findIndex((entry) => Number(entry?.id ?? 0) === Number(normalizedNightInfo.id ?? 0))
+  if (existingIndex >= 0) {
+    nextHistory[existingIndex] = normalizedNightInfo
+  } else {
+    nextHistory.push(normalizedNightInfo)
+  }
+
+  nextHistory.sort((left, right) => Number(left?.id ?? 0) - Number(right?.id ?? 0))
+  setNightInfoHistoryForSeat(seatId, nextHistory)
+}
+
+function nightInfoHistoryForSeat(seatId) {
+  const normalizedSeatId = Number(seatId)
+  if (!Number.isInteger(normalizedSeatId) || normalizedSeatId < 1) {
+    return []
+  }
+
+  const history = nightInfoHistoryBySeatId.value?.[normalizedSeatId]
+  return Array.isArray(history) ? history : []
+}
+
+function clearIncomingNightInfoState() {
+  incomingNightInfoModalOpen.value = false
+  incomingNightInfoSeatPickerActive.value = false
+  incomingNightInfoQueue.value = []
+  incomingNightInfoCurrent.value = null
+  incomingNightInfoSubmitting.value = false
+}
+
+function clearStorytellerNightReplyState() {
+  storytellerPendingNightRepliesBySeatId.value = {}
+  nightInfoHistoryBySeatId.value = {}
+  storytellerNightReplyModalOpen.value = false
+  storytellerNightReplySeatPickerActive.value = false
+  storytellerNightReplySubmitting.value = false
+  storytellerNightReplyCurrent.value = null
+}
+
+function clearAllNightInfoUiState() {
+  clearIncomingNightInfoState()
+  clearStorytellerNightReplyState()
+}
+
+function showNextIncomingNightInfo() {
+  if (incomingNightInfoCurrent.value || incomingNightInfoSubmitting.value) {
+    return
+  }
+
+  const nextNightInfo = incomingNightInfoQueue.value.shift() ?? null
+  if (!nextNightInfo) {
+    incomingNightInfoModalOpen.value = false
+    return
+  }
+
+  wakeInfoSeatPickerActive.value = false
+  incomingNightInfoSeatPickerActive.value = false
+  incomingNightInfoCurrent.value = nextNightInfo
+  incomingNightInfoModalOpen.value = true
+  void loadNightInfoHistory(nextNightInfo.seat_id)
+}
+
+function finalizeIncomingNightInfoModal() {
+  incomingNightInfoModalOpen.value = false
+  incomingNightInfoSeatPickerActive.value = false
+  incomingNightInfoCurrent.value = null
+
+  nextTick(() => {
+    showNextIncomingNightInfo()
+  })
+}
+
+function closeIncomingNightInfoModal() {
+  if (incomingNightInfoSubmitting.value) {
+    return
+  }
+
+  finalizeIncomingNightInfoModal()
+}
+
+async function openPlayerNightInfoConversation() {
+  if (!canOpenPlayerNightInfo.value) {
+    return
+  }
+
+  const seatId = Number(playerNightInfoSeatId.value ?? 0)
+  if (!Number.isInteger(seatId) || seatId < 1) {
+    return
+  }
+
+  const history = await loadNightInfoHistory(seatId)
+  const latestEntry = Array.isArray(history) && history.length > 0 ? history[history.length - 1] : null
+
+  incomingNightInfoSeatPickerActive.value = false
+  incomingNightInfoCurrent.value = latestEntry ?? {
+    seat_id: seatId,
+    status: String(roomStatus.value ?? '').trim().toLowerCase(),
+    game_uuid: String(roomGameUuid.value ?? '').trim(),
+    sender_id: Number(storytellerUserId.value ?? 0) || null,
+    sender: {
+      name: storytellerName.value || 'Ведущий',
+    },
+    messages: [],
+  }
+  incomingNightInfoModalOpen.value = true
+}
+
+async function loadNightInfoHistory(seatId) {
+  const identifier = roomIdentifier.value
+  const normalizedSeatId = Number(seatId)
+  if (!identifier || !Number.isInteger(normalizedSeatId) || normalizedSeatId < 1) {
+    return []
+  }
+
+  try {
+    const { data } = await apiClient.get(`/rooms/${encodeURIComponent(identifier)}/night-info/${normalizedSeatId}`, {
+      params: { _t: Date.now() },
+    })
+
+    const history = normalizeNightInfoHistory(data?.data)
+    setNightInfoHistoryForSeat(normalizedSeatId, history)
+    return history
+  } catch {
+    return nightInfoHistoryForSeat(normalizedSeatId)
+  }
+}
+
+async function preloadStorytellerNightInfoHistories() {
+  if (!isStorytellerUser.value || !isNightPhase.value) {
+    return
+  }
+
+  const seatIdsToLoad = storytellerNightInfoSeatIds.value.filter((seatId) => {
+    const history = nightInfoHistoryForSeat(seatId)
+    return !Array.isArray(history) || history.length === 0
+  })
+
+  if (seatIdsToLoad.length === 0) {
+    return
+  }
+
+  await Promise.allSettled(seatIdsToLoad.map((seatId) => loadNightInfoHistory(seatId)))
+}
+
+function handleIncomingNightInfo(nightInfo) {
+  if (!isNightPhase.value) {
+    return
+  }
+
+  const normalizedNightInfo = normalizeNightInfoPayload(nightInfo)
+  if (!normalizedNightInfo) {
+    return
+  }
+
+  const currentGameUuid = String(roomGameUuid.value ?? '').trim()
+  const incomingGameUuid = String(normalizedNightInfo.game_uuid ?? '').trim()
+  if (currentGameUuid && incomingGameUuid && currentGameUuid !== incomingGameUuid) {
+    return
+  }
+
+  appendNightInfoHistoryEntry(normalizedNightInfo)
+
+  if (isStorytellerUser.value) {
+    const seatId = Number(normalizedNightInfo.seat_id ?? 0)
+    if (!Number.isInteger(seatId) || seatId < 1) {
+      return
+    }
+
+    storytellerPendingNightRepliesBySeatId.value = {
+      ...(storytellerPendingNightRepliesBySeatId.value ?? {}),
+      [seatId]: normalizedNightInfo,
+    }
+
+    if (storytellerNightReplyModalOpen.value && Number(storytellerNightReplyCurrent.value?.seat_id ?? 0) === seatId) {
+      storytellerNightReplyCurrent.value = normalizedNightInfo
+      void loadNightInfoHistory(seatId)
+    }
+
+    return
+  }
+
+  if (incomingNightInfoModalOpen.value && Number(incomingNightInfoCurrent.value?.seat_id ?? 0) === normalizedNightInfo.seat_id) {
+    incomingNightInfoCurrent.value = normalizedNightInfo
+    void loadNightInfoHistory(normalizedNightInfo.seat_id)
+    return
+  }
+
+  incomingNightInfoQueue.value.push(normalizedNightInfo)
+  showNextIncomingNightInfo()
+}
+
 function closeWakeInfoModal() {
   wakeInfoModalOpen.value = false
   wakeInfoSeatPickerActive.value = false
   wakeInfoSeatId.value = null
 }
 
-function openWakeInfoModal(seatId) {
+function openWakeInfoComposer(seatId) {
   if (!isStorytellerUser.value || !isNightPhase.value) {
     return
   }
@@ -995,31 +1447,180 @@ function openWakeInfoModal(seatId) {
   wakeInfoModalOpen.value = true
 }
 
+function closeStorytellerNightReplyModal() {
+  if (storytellerNightReplySubmitting.value) {
+    return
+  }
+
+  storytellerNightReplyModalOpen.value = false
+  storytellerNightReplySeatPickerActive.value = false
+  storytellerNightReplyCurrent.value = null
+}
+
+async function openWakeInfoModal(seatId) {
+  if (!isStorytellerUser.value || !isNightPhase.value) {
+    return
+  }
+
+  const normalizedSeatId = Number(seatId)
+  if (!Number.isInteger(normalizedSeatId) || normalizedSeatId < 1) {
+    return
+  }
+
+  const history = await loadNightInfoHistory(normalizedSeatId)
+  const pendingReply = storytellerPendingNightRepliesBySeatId.value?.[normalizedSeatId] ?? null
+  const latestHistoryEntry = Array.isArray(history) && history.length > 0 ? history[history.length - 1] : null
+
+  if ((pendingReply && typeof pendingReply === 'object') || latestHistoryEntry) {
+    storytellerNightReplyCurrent.value =
+      pendingReply && typeof pendingReply === 'object' ? pendingReply : latestHistoryEntry
+    storytellerNightReplySeatPickerActive.value = false
+    storytellerNightReplyModalOpen.value = true
+    return
+  }
+
+  openWakeInfoComposer(normalizedSeatId)
+}
+
 function handleWakeInfoPickPlayer() {
   if (!wakeInfoModalOpen.value || !isStorytellerUser.value) {
     return
   }
 
+  storytellerNightReplySeatPickerActive.value = false
+  incomingNightInfoSeatPickerActive.value = false
   wakeInfoSeatPickerActive.value = true
 }
 
-function handleWakeInfoSeatPicked(payload) {
-  if (!wakeInfoModalOpen.value || !wakeInfoSeatPickerActive.value) {
+function handleStorytellerNightReplyPickPlayer() {
+  if (!storytellerNightReplyModalOpen.value || storytellerNightReplySubmitting.value) {
     return
   }
 
+  wakeInfoSeatPickerActive.value = false
+  incomingNightInfoSeatPickerActive.value = false
+  storytellerNightReplySeatPickerActive.value = true
+}
+
+function handleWakeInfoSeatPicked(payload) {
   const seatId = Number(payload?.seatId ?? 0)
   if (!Number.isInteger(seatId) || seatId < 1) {
     return
   }
 
   const label = String(payload?.label ?? '').trim() || `Место ${seatId}`
-  wakeInfoModalRef.value?.appendSequenceCard?.({
+  const card = {
     kind: 'action',
     label,
     icon: 'ri-user-3-line',
-  })
+  }
+
+  if (incomingNightInfoModalOpen.value && incomingNightInfoSeatPickerActive.value) {
+    incomingNightInfoModalRef.value?.appendSequenceCard?.(card)
+    incomingNightInfoSeatPickerActive.value = false
+    return
+  }
+
+  if (storytellerNightReplyModalOpen.value && storytellerNightReplySeatPickerActive.value) {
+    storytellerNightReplyModalRef.value?.appendSequenceCard?.(card)
+    storytellerNightReplySeatPickerActive.value = false
+    return
+  }
+
+  if (!wakeInfoModalOpen.value || !wakeInfoSeatPickerActive.value) {
+    return
+  }
+
+  wakeInfoModalRef.value?.appendSequenceCard?.(card)
   wakeInfoSeatPickerActive.value = false
+}
+
+async function handleWakeInfoSubmit(sequence) {
+  if (!isStorytellerUser.value) {
+    return
+  }
+
+  const identifier = roomIdentifier.value
+  const seatId = Number(wakeInfoSeatId.value ?? 0)
+  const messages = Array.isArray(sequence) ? sequence : []
+  if (!identifier || !Number.isInteger(seatId) || seatId < 1 || messages.length === 0) {
+    return
+  }
+
+  try {
+    await apiClient.post(`/rooms/${encodeURIComponent(identifier)}/night-info`, {
+      seat_id: seatId,
+      messages,
+    })
+    await loadNightInfoHistory(seatId)
+    markRoomNightInfoSeatId(seatId)
+  } catch {
+    // Modal is already closed on submit. Ignore and allow retry from next wake action.
+  }
+}
+
+function handleIncomingNightInfoPickPlayer() {
+  if (!incomingNightInfoModalOpen.value) {
+    return
+  }
+
+  wakeInfoSeatPickerActive.value = false
+  incomingNightInfoSeatPickerActive.value = true
+}
+
+async function handleIncomingNightInfoSubmit(sequence) {
+  const identifier = roomIdentifier.value
+  const seatId = Number(incomingNightInfoCurrent.value?.seat_id ?? 0)
+  const messages = Array.isArray(sequence) ? sequence : []
+  if (!identifier || !Number.isInteger(seatId) || seatId < 1 || messages.length === 0) {
+    return
+  }
+
+  incomingNightInfoSubmitting.value = true
+
+  try {
+    await apiClient.post(`/rooms/${encodeURIComponent(identifier)}/night-info`, {
+      seat_id: seatId,
+      messages,
+    })
+    finalizeIncomingNightInfoModal()
+  } catch {
+    // Keep modal open to allow retry.
+  } finally {
+    incomingNightInfoSubmitting.value = false
+  }
+}
+
+async function handleStorytellerNightReplySubmit(sequence) {
+  const identifier = roomIdentifier.value
+  const seatId = Number(storytellerNightReplyCurrent.value?.seat_id ?? 0)
+  const messages = Array.isArray(sequence) ? sequence : []
+  if (!identifier || !Number.isInteger(seatId) || seatId < 1 || messages.length === 0) {
+    return
+  }
+
+  storytellerNightReplySubmitting.value = true
+
+  try {
+    await apiClient.post(`/rooms/${encodeURIComponent(identifier)}/night-info`, {
+      seat_id: seatId,
+      messages,
+    })
+    await loadNightInfoHistory(seatId)
+    markRoomNightInfoSeatId(seatId)
+
+    const nextReplies = { ...(storytellerPendingNightRepliesBySeatId.value ?? {}) }
+    delete nextReplies[seatId]
+    storytellerPendingNightRepliesBySeatId.value = nextReplies
+
+    storytellerNightReplyModalOpen.value = false
+    storytellerNightReplySeatPickerActive.value = false
+    storytellerNightReplyCurrent.value = null
+  } catch {
+    // Keep modal open to allow retry.
+  } finally {
+    storytellerNightReplySubmitting.value = false
+  }
 }
 
 function closeTimeOfDayModalDialog() {
@@ -1528,6 +2129,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('keydown', handlePlayHotkeys)
   stopRoomPresencePolling()
   clearRoomPresenceChannel()
+  clearAllNightInfoUiState()
 })
 
 </script>
@@ -1653,6 +2255,17 @@ onBeforeUnmount(() => {
             >
               <i :class="cameraEnabled ? 'ri-camera-line' : 'ri-camera-off-line'" aria-hidden="true"></i>
             </button>
+
+            <button
+              v-if="canOpenPlayerNightInfo"
+              class="play-night-info-button"
+              type="button"
+              aria-label="Открыть ночную информацию"
+              @click="openPlayerNightInfoConversation"
+            >
+              <i class="ri-moon-foggy-line" aria-hidden="true"></i>
+              <span>Ночная информация</span>
+            </button>
           </div>
 
           <div class="play-nav" :class="{ open: playNavOpen }">
@@ -1725,6 +2338,7 @@ onBeforeUnmount(() => {
         :seat-ids="tableSeatIds"
         :seat-token-roles="seatTokenRolesBySeatId"
         :seat-token-orders="tableSeatTokenOrders"
+        :night-info-seat-states="visibleNightInfoSeatStates"
         :is-night-phase="isNightPhase"
         :can-take-seat="isSpectatorUser"
         :taking-seat="seatUpdating"
@@ -1738,7 +2352,7 @@ onBeforeUnmount(() => {
         :persistent-marked-seat-ids="roomMarkedSeatIds"
         :nomination-syncing="nominationUpdating"
         :hand-updating="handUpdating"
-        :wake-seat-pick-active="wakeInfoSeatPickerActive"
+        :wake-seat-pick-active="isNightInfoSeatPickerActive"
         @take-seat="takeSeat"
         @remove-seat="handleRemoveSeatFromTable"
         @occupied-seat-action="handleOccupiedSeatAction"
@@ -1875,8 +2489,59 @@ onBeforeUnmount(() => {
       :seat-role-ids="roomSeatTokenRoleIds"
       :target-role="wakeInfoTargetRole"
       @pick-player="handleWakeInfoPickPlayer"
+      @submit-sequence="handleWakeInfoSubmit"
       @update-bluff-roles="setBluffRoles"
       @close="closeWakeInfoModal"
+    />
+    <NightInfoExchangeModal
+      ref="incomingNightInfoModalRef"
+      v-if="incomingNightInfoCurrent"
+      :visible="incomingNightInfoModalOpen && !incomingNightInfoSeatPickerActive"
+      :incoming-night-info="incomingNightInfoCurrent"
+      :conversation-history="incomingNightInfoConversationHistory"
+      modal-title="Ночная информация"
+      :current-user-id="currentUserNumericId"
+      :storyteller-user-id="storytellerUserId"
+      :roles="roomScriptRoles"
+      :travelers="availableTravelers"
+      :seat-ids="tableSeatIds"
+      :members="roomMembers"
+      :seat-role-ids="roomSeatTokenRoleIds"
+      :bluff-role-ids="bluffRoleIds"
+      :bluff-characters="roomScriptRoles"
+      :bluff-selectable-characters="bluffSelectableRoles"
+      :submitting="incomingNightInfoSubmitting"
+      :show-numbers="false"
+      :hidden-quick-card-ids="['good', 'evil']"
+      :center-quick-signals="true"
+      @pick-player="handleIncomingNightInfoPickPlayer"
+      @submit-sequence="handleIncomingNightInfoSubmit"
+      @update-bluff-roles="setBluffRoles"
+      @close="closeIncomingNightInfoModal"
+    />
+    <NightInfoExchangeModal
+      ref="storytellerNightReplyModalRef"
+      v-if="storytellerNightReplyCurrent && storytellerNightReplyModalOpen"
+      :visible="storytellerNightReplyModalOpen && !storytellerNightReplySeatPickerActive"
+      :incoming-night-info="storytellerNightReplyCurrent"
+      :conversation-history="storytellerNightReplyConversationHistory"
+      :modal-title="storytellerNightReplyModalTitle"
+      :current-user-id="currentUserNumericId"
+      :storyteller-user-id="storytellerUserId"
+      :roles="roomScriptRoles"
+      :travelers="availableTravelers"
+      :seat-ids="tableSeatIds"
+      :members="roomMembers"
+      :seat-role-ids="roomSeatTokenRoleIds"
+      :bluff-role-ids="bluffRoleIds"
+      :bluff-characters="roomScriptRoles"
+      :bluff-selectable-characters="bluffSelectableRoles"
+      :submitting="storytellerNightReplySubmitting"
+      :show-statement-cards="true"
+      @pick-player="handleStorytellerNightReplyPickPlayer"
+      @submit-sequence="handleStorytellerNightReplySubmit"
+      @update-bluff-roles="setBluffRoles"
+      @close="closeStorytellerNightReplyModal"
     />
     <ScriptRolesModal
       v-if="scriptRolesModalOpen"

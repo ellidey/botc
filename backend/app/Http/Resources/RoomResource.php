@@ -236,6 +236,7 @@ class RoomResource extends JsonResource
             'identifier' => $this->identifier,
             'type' => $this->type,
             'status' => $this->status,
+            'game_uuid' => $this->game_uuid,
             'table_state' => $tableState,
             'table_seat_ids' => $tableSeatIds,
             'seat_token_roles' => $seatTokenRoles,

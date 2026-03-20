@@ -19,6 +19,7 @@ class Message extends Model
         'sender_id',
         'recipient_id',
         'room_id',
+        'game_uuid',
         'text',
     ];
 

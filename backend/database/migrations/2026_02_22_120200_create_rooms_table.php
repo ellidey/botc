@@ -17,6 +17,7 @@ return new class extends Migration
             $table->string('identifier');
             $table->string('type')->default(Room::TYPE_PRIVATE);
             $table->string('status')->default(Room::STATUS_WAIT_START);
+            $table->uuid('game_uuid')->nullable();
             $table->json('table_state')->nullable();
             $table->json('nomination_state')->nullable();
             $table->unsignedInteger('timer_duration_seconds')->nullable();
@@ -34,6 +35,7 @@ return new class extends Migration
             $table->index('identifier', 'rooms_identifier_index');
             $table->index('type');
             $table->index('status');
+            $table->index('game_uuid');
             $table->index('closed_at', 'rooms_closed_at_index');
         });
     }

@@ -276,6 +276,22 @@
   gap: 10px;
 }
 
+.wake-info-section--centered {
+  width: 100%;
+  justify-items: center;
+
+  .wake-info-section-head {
+    width: 100%;
+    justify-content: center;
+    text-align: center;
+  }
+
+  .wake-info-text-grid {
+    width: 100%;
+    justify-content: center;
+  }
+}
+
 .wake-info-reminder-copy {
   margin: 0;
   font-size: 12px;
@@ -287,6 +303,10 @@
   display: grid;
   grid-template-columns: minmax(360px, 1.1fr) minmax(0, 1fr);
   gap: 14px;
+}
+
+.wake-info-controls-grid--single {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .wake-info-section-head {
@@ -332,6 +352,13 @@
   flex-wrap: wrap;
   gap: 8px;
   align-items: flex-start;
+}
+
+.wake-info-preview-break {
+  flex: 0 0 100%;
+  width: 100%;
+  height: 0;
+  pointer-events: none;
 }
 
 .wake-info-preview-item,

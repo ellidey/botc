@@ -560,6 +560,37 @@
   }
 }
 
+.play-night-info-button {
+  min-width: 0;
+  height: 51px;
+  padding: 0 14px;
+  border: 0;
+  background: transparent;
+  color: var(--color-text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  transition: color 0.24s ease, background-color 0.24s ease;
+
+  i {
+    font-size: 18px;
+    line-height: 1;
+    color: var(--color-accent);
+  }
+
+  &:hover {
+    color: var(--color-accent);
+    background: var(--play-menu-hover);
+  }
+}
+
 .play-status-cards {
   position: fixed;
   left: var(--edge-gap);

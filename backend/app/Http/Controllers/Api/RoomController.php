@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Room\StoreRoomCommonMessageRequest;
+use App\Http\Requests\Room\StoreRoomNightInfoRequest;
 use App\Http\Requests\Room\StoreRoomPrivateMessageRequest;
 use App\Http\Requests\Room\StoreRoomSeatReleaseRequest;
 use App\Http\Requests\Room\StoreRoomStorytellerMessageRequest;
@@ -15,8 +16,10 @@ use App\Http\Requests\Room\UpdateRoomSeatsConfigRequest;
 use App\Http\Requests\Room\UpdateRoomScriptRequest;
 use App\Http\Requests\Room\UpdateRoomStatusRequest;
 use App\Http\Requests\Room\UpdateRoomTimerRequest;
+use App\Http\Resources\NightInfoResource;
 use App\Http\Resources\RoomResource;
 use App\Http\Resources\UserResource;
+use App\Models\NightInfo;
 use App\Models\Room;
 use App\Models\Script;
 use App\Models\Traveler;
@@ -26,6 +29,7 @@ use App\Services\RoomPresenceBroadcaster;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\Response;
 
 class RoomController extends Controller
@@ -156,6 +160,7 @@ class RoomController extends Controller
                 'id',
                 'identifier',
                 'status',
+                'game_uuid',
                 'table_state',
                 'nomination_state',
                 'timer_duration_seconds',
@@ -194,6 +199,8 @@ class RoomController extends Controller
                     'id' => $room->id,
                     'identifier' => $room->identifier,
                     'status' => $room->status,
+                    'game_uuid' => $this->normalizeGameUuid($room->game_uuid),
+                    'night_info_seat_ids' => $this->nightInfoSeatIdsForViewer($room, $user),
                     'table_state' => $viewerTableState,
                     'table_seat_ids' => $this->normalizeRoomSeatIds($room->table_seat_ids),
                     'seat_token_roles' => $viewerSeatTokenRoles,
@@ -900,6 +907,7 @@ class RoomController extends Controller
                 'id',
                 'identifier',
                 'status',
+                'game_uuid',
                 'table_state',
                 'nomination_state',
                 'timer_duration_seconds',
@@ -927,6 +935,7 @@ class RoomController extends Controller
 
         $room->forceFill([
             'status' => Room::STATUS_WAIT_START,
+            'game_uuid' => $this->createNewGameUuid(),
             'seat_token_roles' => [],
             'nomination_state' => null,
             'marked_seat_id' => null,
@@ -945,6 +954,7 @@ class RoomController extends Controller
             'data' => [
                 'room' => [
                     'status' => (string) $freshRoom->status,
+                    'game_uuid' => $this->normalizeGameUuid($freshRoom->game_uuid),
                     'table_state' => is_array($freshRoom->table_state) ? $freshRoom->table_state : [],
                     'seat_token_roles' => $this->normalizeRoomSeatTokenRoles($freshRoom->seat_token_roles),
                     'nomination' => null,
@@ -1286,6 +1296,168 @@ class RoomController extends Controller
     }
 
     /**
+     * Store night information sequence for current room game.
+     */
+    public function storeNightInfo(
+        StoreRoomNightInfoRequest $request,
+        string $identifier,
+    ): JsonResponse {
+        $room = Room::query()
+            ->select(['id', 'identifier', 'status', 'game_uuid', 'table_state'])
+            ->where('identifier', $identifier)
+            ->firstOrFail();
+
+        $user = $request->user();
+        if ((int) $user->room_id !== (int) $room->id) {
+            return response()->json([
+                'message' => 'Вы не находитесь в этой комнате.',
+            ], Response::HTTP_FORBIDDEN);
+        }
+
+        $storyteller = $this->resolveStorytellerForRoom($room);
+        if (! $storyteller instanceof User) {
+            return response()->json([
+                'message' => 'В этой комнате сейчас нет ведущего.',
+            ], Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+
+        $roomStatus = strtolower(trim((string) $room->status));
+        if (! str_starts_with($roomStatus, 'night:')) {
+            return response()->json([
+                'message' => 'Ночная информация доступна только в ночную фазу игры.',
+            ], Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+
+        $gameUuid = $this->normalizeGameUuid($room->game_uuid);
+        if ($gameUuid === null) {
+            return response()->json([
+                'message' => 'Для текущей игры не найден идентификатор партии.',
+            ], Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+
+        $seatId = (int) $request->validated('seat_id');
+        $visibleSeatIds = $this->visibleRoomSeatIds($room);
+        if ($visibleSeatIds !== [] && ! in_array($seatId, $visibleSeatIds, true)) {
+            return response()->json([
+                'message' => 'Указанное место не используется на текущем столе.',
+            ], Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+
+        $seatUser = User::query()
+            ->select(['id', 'name', 'avatar', 'room_id', 'table_seat'])
+            ->where('room_id', $room->id)
+            ->where(function ($query) use ($seatId): void {
+                $query
+                    ->where('table_seat', "seat-{$seatId}")
+                    ->orWhere('table_seat', (string) $seatId);
+            })
+            ->first();
+
+        $senderSeatId = $this->extractSeatNumber($user->table_seat);
+        $senderIsStoryteller = trim((string) $user->table_seat) === 'storyteller';
+        if (! $senderIsStoryteller) {
+            if ($senderSeatId === null || $senderSeatId !== $seatId) {
+                return response()->json([
+                    'message' => 'Игрок может отвечать только за свое место.',
+                ], Response::HTTP_FORBIDDEN);
+            }
+        }
+
+        $recipient = $senderIsStoryteller ? $seatUser : $storyteller;
+        if (! $recipient instanceof User) {
+            return response()->json([
+                'message' => 'Для указанного места сейчас нет игрока.',
+            ], Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+
+        if ((int) $recipient->id === (int) $user->id) {
+            return response()->json([
+                'message' => 'Нельзя отправить ночную информацию самому себе.',
+            ], Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+
+        $nightInfo = NightInfo::query()->create([
+            'room_id' => $room->id,
+            'sender_id' => $user->id,
+            'recipient_id' => $recipient?->id,
+            'seat_id' => $seatId,
+            'status' => (string) $room->status,
+            'game_uuid' => $gameUuid,
+            'messages' => $this->normalizeStoredNightInfoMessages($request->validated('messages')),
+        ]);
+
+        $nightInfoResource = new NightInfoResource(
+            $nightInfo->loadMissing(['sender:id,name,avatar', 'recipient:id,name,avatar']),
+        );
+        $nightInfoPayload = $nightInfoResource->resolve();
+        $this->roomPresenceBroadcaster->broadcastNightInfo($room, (int) $recipient->id, $nightInfoPayload);
+
+        return $nightInfoResource
+            ->additional([
+                'message' => 'Ночная информация сохранена.',
+            ])
+            ->response()
+            ->setStatusCode(Response::HTTP_CREATED);
+    }
+
+    /**
+     * Return full night-info conversation for one seat in current night.
+     */
+    public function nightInfoHistory(Request $request, string $identifier, int $seatId): JsonResponse
+    {
+        $room = Room::query()
+            ->select(['id', 'identifier', 'status', 'game_uuid', 'table_state'])
+            ->where('identifier', $identifier)
+            ->firstOrFail();
+
+        $user = $request->user();
+        if ((int) $user->room_id !== (int) $room->id) {
+            return response()->json([
+                'message' => 'Р’С‹ РЅРµ РЅР°С…РѕРґРёС‚РµСЃСЊ РІ СЌС‚РѕР№ РєРѕРјРЅР°С‚Рµ.',
+            ], Response::HTTP_FORBIDDEN);
+        }
+
+        $roomStatus = strtolower(trim((string) $room->status));
+        if (! str_starts_with($roomStatus, 'night:')) {
+            return response()->json([
+                'message' => 'РСЃС‚РѕСЂРёСЏ РЅРѕС‡РЅРѕР№ РёРЅС„РѕСЂРјР°С†РёРё РґРѕСЃС‚СѓРїРЅР° С‚РѕР»СЊРєРѕ РІ РЅРѕС‡РЅСѓСЋ С„Р°Р·Сѓ РёРіСЂС‹.',
+            ], Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+
+        $gameUuid = $this->normalizeGameUuid($room->game_uuid);
+        if ($gameUuid === null) {
+            return response()->json([
+                'message' => 'Р”Р»СЏ С‚РµРєСѓС‰РµР№ РёРіСЂС‹ РЅРµ РЅР°Р№РґРµРЅ РёРґРµРЅС‚РёС„РёРєР°С‚РѕСЂ РїР°СЂС‚РёРё.',
+            ], Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+
+        $visibleSeatIds = $this->visibleRoomSeatIds($room);
+        if ($visibleSeatIds !== [] && ! in_array($seatId, $visibleSeatIds, true)) {
+            return response()->json([
+                'message' => 'РЈРєР°Р·Р°РЅРЅРѕРµ РјРµСЃС‚Рѕ РЅРµ РёСЃРїРѕР»СЊР·СѓРµС‚СЃСЏ РЅР° С‚РµРєСѓС‰РµРј СЃС‚РѕР»Рµ.',
+            ], Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+
+        if (trim((string) $user->table_seat) !== 'storyteller') {
+            $viewerSeatId = $this->extractSeatNumber($user->table_seat);
+            if ($viewerSeatId === null || $viewerSeatId !== $seatId) {
+                return response()->json([
+                    'message' => 'РРіСЂРѕРє РјРѕР¶РµС‚ РїСЂРѕСЃРјР°С‚СЂРёРІР°С‚СЊ С‚РѕР»СЊРєРѕ СЃРІРѕСЋ РЅРѕС‡РЅСѓСЋ РёРЅС„РѕСЂРјР°С†РёСЋ.',
+                ], Response::HTTP_FORBIDDEN);
+            }
+        }
+
+        return response()->json([
+            'data' => $this->nightInfoConversationHistory(
+                room: $room,
+                gameUuid: $gameUuid,
+                status: (string) $room->status,
+                seatId: $seatId,
+            ),
+        ]);
+    }
+
+    /**
      * Storyteller releases player seat and moves player to spectators.
      */
     public function releaseSeatForUser(
@@ -1380,7 +1552,7 @@ class RoomController extends Controller
         string $identifier,
     ): JsonResponse {
         $room = Room::query()
-            ->select(['id', 'identifier', 'creator_id', 'status', 'table_state'])
+            ->select(['id', 'identifier', 'creator_id', 'status', 'game_uuid', 'table_state'])
             ->where('identifier', $identifier)
             ->firstOrFail();
 
@@ -1472,13 +1644,16 @@ class RoomController extends Controller
         }
 
         $nextStatus = $room->status;
+        $nextGameUuid = $this->normalizeGameUuid($room->game_uuid);
         if ($setStatusFirstNight && $seatTokenRoles !== []) {
             $nextStatus = Room::STATUS_WAIT_FIRST_NIGHT;
+            $nextGameUuid = $this->createNewGameUuid();
         }
 
         $room->forceFill([
             'seat_token_roles' => $seatTokenRoles,
             'status' => $nextStatus,
+            'game_uuid' => $nextGameUuid,
         ])->save();
 
         $this->roomPresenceBroadcaster->broadcastSync($room, $user->fresh() ?? $user);
@@ -1488,6 +1663,7 @@ class RoomController extends Controller
                 'room_id' => $room->id,
                 'identifier' => $room->identifier,
                 'status' => (string) ($room->status ?? ''),
+                'game_uuid' => $this->normalizeGameUuid($room->game_uuid),
                 'table_state' => is_array($room->table_state) ? $room->table_state : [],
                 'seat_token_roles' => $this->normalizeRoomSeatTokenRoles($room->seat_token_roles),
             ],
@@ -2291,6 +2467,107 @@ class RoomController extends Controller
             'paused_at' => $pausedAt?->toIso8601String(),
             'server_now' => now()->toIso8601String(),
         ];
+    }
+
+    private function createNewGameUuid(): string
+    {
+        return (string) Str::uuid();
+    }
+
+    private function normalizeGameUuid(mixed $value): ?string
+    {
+        $gameUuid = trim((string) $value);
+        return $gameUuid !== '' ? $gameUuid : null;
+    }
+
+    /**
+     * Return seats that already received storyteller night info in current night.
+     *
+     * Visible only to the storyteller to avoid leaking hidden game data.
+     *
+     * @return array<int, int>
+     */
+    private function nightInfoSeatIdsForViewer(Room $room, User $viewer): array
+    {
+        if (trim((string) $viewer->table_seat) !== 'storyteller') {
+            return [];
+        }
+
+        $roomStatus = strtolower(trim((string) $room->status));
+        if (! str_starts_with($roomStatus, 'night:')) {
+            return [];
+        }
+
+        $gameUuid = $this->normalizeGameUuid($room->game_uuid);
+        if ($gameUuid === null) {
+            return [];
+        }
+
+        return NightInfo::query()
+            ->where('room_id', $room->id)
+            ->where('game_uuid', $gameUuid)
+            ->where('status', (string) $room->status)
+            ->where('sender_id', $viewer->id)
+            ->whereNotNull('recipient_id')
+            ->whereNotNull('seat_id')
+            ->orderBy('seat_id')
+            ->distinct()
+            ->pluck('seat_id')
+            ->map(fn (mixed $seatId): int => (int) $seatId)
+            ->filter(fn (int $seatId): bool => $seatId >= 1 && $seatId <= 20)
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Return full night-info history for one seat in the current night.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    private function nightInfoConversationHistory(Room $room, string $gameUuid, string $status, int $seatId): array
+    {
+        return NightInfoResource::collection(
+            NightInfo::query()
+                ->with(['sender:id,name,avatar', 'recipient:id,name,avatar'])
+                ->where('room_id', $room->id)
+                ->where('game_uuid', $gameUuid)
+                ->where('status', $status)
+                ->where('seat_id', $seatId)
+                ->orderBy('id')
+                ->get(),
+        )->resolve();
+    }
+
+    /**
+     * @param  array<int, mixed>  $messages
+     * @return array<int, array<string, string|null>>
+     */
+    private function normalizeStoredNightInfoMessages(array $messages): array
+    {
+        $normalizedMessages = [];
+
+        foreach ($messages as $message) {
+            if (! is_array($message)) {
+                continue;
+            }
+
+            $kind = trim((string) ($message['kind'] ?? ''));
+            $label = trim((string) ($message['label'] ?? ''));
+            if ($kind === '' || $label === '') {
+                continue;
+            }
+
+            $normalizedMessages[] = [
+                'id' => trim((string) ($message['id'] ?? '')) ?: null,
+                'kind' => $kind,
+                'label' => $label,
+                'icon' => trim((string) ($message['icon'] ?? '')) ?: null,
+                'imageSrc' => trim((string) ($message['imageSrc'] ?? '')) ?: null,
+                'tone' => trim((string) ($message['tone'] ?? '')) ?: null,
+            ];
+        }
+
+        return $normalizedMessages;
     }
 
     private function formatIso8601Milliseconds(\DateTimeInterface $value): string

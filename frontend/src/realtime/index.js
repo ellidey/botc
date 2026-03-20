@@ -15,3 +15,9 @@ export {
   leaveUserChatChannel,
   userChatChannelName,
 } from './channels/userChat'
+
+export {
+  ensureUserNightInfoChannel,
+  leaveUserNightInfoChannel,
+  userNightInfoChannelName,
+} from './channels/userNightInfo'

@@ -12,6 +12,15 @@ const INITIAL_CHAT_MESSAGES = {
 const STORYTELLER_THREAD_TAB_PREFIX = 'storyteller-thread-'
 const PEER_THREAD_TAB_PREFIX = 'peer-thread-'
 
+function createInitialChatMessages() {
+  return {
+    private: [...INITIAL_CHAT_MESSAGES.private],
+    'storyteller-direct': [...INITIAL_CHAT_MESSAGES['storyteller-direct']],
+    common: [...INITIAL_CHAT_MESSAGES.common],
+    events: [...INITIAL_CHAT_MESSAGES.events],
+  }
+}
+
 function formatMessageTime(date = new Date()) {
   return date.toLocaleTimeString('ru-RU', {
     hour: '2-digit',
@@ -81,12 +90,7 @@ export function usePlayChat({
   const requestPrivateMessage = normalizeCallback(sendPrivateMessageRequest)
   let storytellerPrivateMessageAudio = null
 
-  const chatMessagesByTab = ref({
-    private: [...INITIAL_CHAT_MESSAGES.private],
-    'storyteller-direct': [...INITIAL_CHAT_MESSAGES['storyteller-direct']],
-    common: [...INITIAL_CHAT_MESSAGES.common],
-    events: [...INITIAL_CHAT_MESSAGES.events],
-  })
+  const chatMessagesByTab = ref(createInitialChatMessages())
   const storytellerPrivateTabs = ref([])
   const peerPrivateTabs = ref([])
   const hiddenPeerPrivateTabs = ref([])
@@ -1016,6 +1020,23 @@ export function usePlayChat({
     chatDraft.value = ''
   }
 
+  function clearChatState() {
+    chatMessagesByTab.value = createInitialChatMessages()
+    storytellerPrivateTabs.value = []
+    peerPrivateTabs.value = []
+    hiddenPeerPrivateTabs.value = []
+    unreadStaticTabs.value = {
+      private: false,
+      'storyteller-direct': false,
+      common: false,
+    }
+    chatDraft.value = ''
+    activeChatTab.value = 'common'
+    seenEventMessageIds.clear()
+    seenCommonMessageIds.clear()
+    seenPrivateMessageIds.clear()
+  }
+
   return {
     activeChatTab,
     chatDraft,
@@ -1027,6 +1048,7 @@ export function usePlayChat({
     selectChatTab,
     openPrivateConversation,
     sendChatMessage,
+    clearChatState,
     pushExternalEventMessage,
     pushExternalCommonMessage,
     pushExternalPrivateMessage,

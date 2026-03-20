@@ -223,16 +223,22 @@ export function usePlayRoom({
   leaveRoomPresenceChannel,
   ensureUserChatChannel,
   leaveUserChatChannel,
+  ensureUserNightInfoChannel,
+  leaveUserNightInfoChannel,
   onEventMessage,
   onCommonMessage,
   onPrivateMessage,
+  onNightInfo,
   onGrimoireCleared,
+  onGameUuidChanged,
 }) {
   const settingsStore = useSettingsStore()
   const emitEventMessage = typeof onEventMessage === 'function' ? onEventMessage : () => {}
   const emitCommonMessage = typeof onCommonMessage === 'function' ? onCommonMessage : () => {}
   const emitPrivateMessage = typeof onPrivateMessage === 'function' ? onPrivateMessage : () => {}
+  const emitNightInfo = typeof onNightInfo === 'function' ? onNightInfo : () => {}
   const emitGrimoireCleared = typeof onGrimoireCleared === 'function' ? onGrimoireCleared : () => {}
+  const emitGameUuidChanged = typeof onGameUuidChanged === 'function' ? onGameUuidChanged : () => {}
 
   const storytellerName = ref('Р’РµРґСѓС‰РёР№')
   const storytellerAvatar = ref(defaultAvatarImage)
@@ -251,7 +257,9 @@ export function usePlayRoom({
   const roomTimer = ref(createEmptyRoomTimerState())
   const roomNomination = ref(null)
   const roomMarkedSeatIds = ref([])
+  const roomNightInfoSeatIds = ref([])
   const roomStatus = ref('')
+  const roomGameUuid = ref('')
 
   const roomMembers = ref([])
   const roomSeatIds = ref([...DEFAULT_TABLE_SEAT_IDS])
@@ -278,6 +286,7 @@ export function usePlayRoom({
   let roomPresenceTimer = null
   let roomPresenceChannelName = ''
   let userChatRealtimeChannelName = ''
+  let userNightInfoRealtimeChannelName = ''
   let connectedMemberIds = new Set()
   let hasPresenceRoster = false
   let roomTimerTickHandle = null
@@ -565,6 +574,33 @@ export function usePlayRoom({
     roomMarkedSeatIds.value = normalizeRoomMarkedSeatIds(values, legacyValue)
   }
 
+  function normalizeRoomNightInfoSeatIds(values) {
+    const uniqueSeatIds = new Set()
+    if (Array.isArray(values)) {
+      values.forEach((value) => {
+        const seatId = Number(value)
+        if (Number.isInteger(seatId) && seatId >= 1 && seatId <= MAX_TABLE_SEAT_ID) {
+          uniqueSeatIds.add(seatId)
+        }
+      })
+    }
+
+    return [...uniqueSeatIds].sort((left, right) => left - right)
+  }
+
+  function applyRoomNightInfoSeatIds(values) {
+    roomNightInfoSeatIds.value = normalizeRoomNightInfoSeatIds(values)
+  }
+
+  function markRoomNightInfoSeatId(seatId) {
+    const normalizedSeatId = Number(seatId)
+    if (!Number.isInteger(normalizedSeatId) || normalizedSeatId < 1 || normalizedSeatId > MAX_TABLE_SEAT_ID) {
+      return
+    }
+
+    applyRoomNightInfoSeatIds([...roomNightInfoSeatIds.value, normalizedSeatId])
+  }
+
   function applyRoomScript(script) {
     roomScript.value = mapRoomScript(script)
     roomScriptRoles.value = mapScriptRoles(script)
@@ -572,7 +608,49 @@ export function usePlayRoom({
   }
 
   function applyRoomStatus(status) {
-      roomStatus.value = typeof status === 'string' ? status.trim().toLowerCase() : ''
+      const nextStatus = typeof status === 'string' ? status.trim().toLowerCase() : ''
+      const previousStatus = roomStatus.value
+      roomStatus.value = nextStatus
+
+      if (previousStatus !== nextStatus) {
+        applyRoomNightInfoSeatIds([])
+      }
+
+      syncUserNightInfoChannel()
+  }
+
+  function isNightRoomStatus(value) {
+    const normalizedStatus = typeof value === 'string' ? value.trim().toLowerCase() : ''
+    return normalizedStatus.startsWith('night:')
+  }
+
+  function normalizeRoomGameUuid(value) {
+    return typeof value === 'string' ? value.trim() : ''
+  }
+
+  function applyRoomGameUuid(value, options = {}) {
+    const nextGameUuid = normalizeRoomGameUuid(value)
+    const previousGameUuid = roomGameUuid.value
+    if (previousGameUuid === nextGameUuid) {
+      return
+    }
+
+    roomGameUuid.value = nextGameUuid
+
+    if (previousGameUuid !== nextGameUuid) {
+      applyRoomNightInfoSeatIds([])
+    }
+
+    if (options.notify === false) {
+      return
+    }
+
+    if (previousGameUuid && previousGameUuid !== nextGameUuid) {
+      emitGameUuidChanged({
+        previousGameUuid,
+        gameUuid: nextGameUuid,
+      })
+    }
   }
 
   function applyStorytellerFromUser(user) {
@@ -972,6 +1050,8 @@ export function usePlayRoom({
   function clearRoomPresenceChannel() {
     roomPresenceChannelName = leaveRoomPresenceChannel(roomPresenceChannelName)
     userChatRealtimeChannelName = leaveUserChatChannel(userChatRealtimeChannelName)
+    userNightInfoRealtimeChannelName = leaveUserNightInfoChannel(userNightInfoRealtimeChannelName)
+    applyRoomNightInfoSeatIds([])
     connectedMemberIds = new Set()
     hasPresenceRoster = false
     stopRoomTimerTicker()
@@ -994,6 +1074,7 @@ export function usePlayRoom({
 
     if (eventName === '.room.grimoire.cleared') {
       applyRoomStatus(event?.status)
+      applyRoomGameUuid(event?.game_uuid)
       applyRoomNomination(event?.nomination ?? null)
       const tableStateApplied = applyRoomTableState(event?.table_state)
       if (!tableStateApplied) {
@@ -1018,6 +1099,7 @@ export function usePlayRoom({
 
     if (eventName === '.room.presence.synced') {
       applyRoomStatus(event?.status)
+      applyRoomGameUuid(event?.game_uuid)
 
       const tableStateApplied = applyRoomTableState(event?.table_state, { applyMarked: false })
       if (!tableStateApplied) {
@@ -1174,6 +1256,15 @@ export function usePlayRoom({
     })
   }
 
+  function handleRoomNightInfoEvent(event) {
+    const nightInfo = event?.night_info
+    if (!nightInfo || typeof nightInfo !== 'object') {
+      return
+    }
+
+    emitNightInfo(nightInfo)
+  }
+
   function connectRoomPresenceChannel(roomId) {
     const normalizedRoomId = Number(roomId)
     if (!Number.isFinite(normalizedRoomId) || normalizedRoomId <= 0) {
@@ -1227,6 +1318,40 @@ export function usePlayRoom({
     return userChatChannel.connected
   }
 
+  function connectUserNightInfoChannel(userId) {
+    if (!isNightRoomStatus(roomStatus.value)) {
+      userNightInfoRealtimeChannelName = leaveUserNightInfoChannel(userNightInfoRealtimeChannelName)
+      return false
+    }
+
+    const normalizedUserId = Number(userId)
+    if (!Number.isFinite(normalizedUserId) || normalizedUserId <= 0) {
+      userNightInfoRealtimeChannelName = leaveUserNightInfoChannel(userNightInfoRealtimeChannelName)
+      return false
+    }
+
+    const userNightInfoChannel = ensureUserNightInfoChannel({
+      userId: normalizedUserId,
+      currentChannelName: userNightInfoRealtimeChannelName,
+      onNightInfo: handleRoomNightInfoEvent,
+      onError: () => {
+        userNightInfoRealtimeChannelName = ''
+      },
+    })
+
+    userNightInfoRealtimeChannelName = userNightInfoChannel.channelName
+    return userNightInfoChannel.connected
+  }
+
+  function syncUserNightInfoChannel() {
+    if (!authStore.isAuthenticated) {
+      userNightInfoRealtimeChannelName = leaveUserNightInfoChannel(userNightInfoRealtimeChannelName)
+      return false
+    }
+
+    return connectUserNightInfoChannel(authStore.user?.id)
+  }
+
   async function loadRoomPresence(options = {}) {
     const { silent = false } = options
     const identifier = roomIdentifier.value
@@ -1237,6 +1362,7 @@ export function usePlayRoom({
       applyRoomSeatTokenRoleIds({})
       applyRoomNomination(null)
       applyRoomTimer(null)
+      applyRoomGameUuid('', { notify: false })
       roomPresenceRoomId.value = null
       clearRoomPresenceChannel()
       stopRoomPresencePolling()
@@ -1254,6 +1380,7 @@ export function usePlayRoom({
     }
 
     connectUserChatChannel(authStore.user?.id)
+    syncUserNightInfoChannel()
 
     const knownRoomId = Number(authStore.user?.room_id)
     if (Number.isFinite(knownRoomId) && knownRoomId > 0) {
@@ -1271,6 +1398,8 @@ export function usePlayRoom({
       const members = Array.isArray(data?.data?.members) ? data.data.members : []
       applyRoomMembers(members)
       applyRoomStatus(data?.data?.room?.status)
+      applyRoomGameUuid(data?.data?.room?.game_uuid)
+      applyRoomNightInfoSeatIds(data?.data?.room?.night_info_seat_ids)
       const tableStateApplied = applyRoomTableState(data?.data?.room?.table_state)
       if (!tableStateApplied) {
         applyRoomSeatIds(data?.data?.room?.table_seat_ids)
@@ -1427,6 +1556,7 @@ export function usePlayRoom({
       })
 
       applyRoomStatus(data?.data?.status)
+      applyRoomGameUuid(data?.data?.game_uuid)
 
       const tableStateApplied = applyRoomTableState(data?.data?.table_state, { applyMarked: false })
       if (tableStateApplied) {
@@ -1895,6 +2025,7 @@ export function usePlayRoom({
       const { data } = await apiClient.post(`/rooms/${encodeURIComponent(identifier)}/grimoire/clear`)
       const roomPayload = data?.data?.room ?? null
       applyRoomStatus(roomPayload?.status ?? 'wait:start')
+      applyRoomGameUuid(roomPayload?.game_uuid)
       const tableStateApplied = applyRoomTableState(roomPayload?.table_state)
       if (!tableStateApplied) {
         applyRoomSeatTokenRoleIds(roomPayload?.seat_token_roles ?? {})
@@ -2027,6 +2158,7 @@ export function usePlayRoom({
       leavingRoom.value = false
       leftRoomSynced.value = true
       applyRoomTimer(null)
+      applyRoomGameUuid('', { notify: false })
       roomSeatTokenRoleIdsRaw.value = {}
       applyRoomSeatTokenRoleIds({})
       applyRoomNomination(null)
@@ -2066,7 +2198,9 @@ export function usePlayRoom({
     roomTimer,
     roomNomination,
     roomMarkedSeatIds,
+    roomNightInfoSeatIds,
     roomStatus,
+    roomGameUuid,
     roomTimerDisplaySeconds,
     roomTimerFormatted,
     availableScripts,
@@ -2095,11 +2229,10 @@ export function usePlayRoom({
     updateHandRaisedOnServer,
     updateRoomSeatIdsOnServer,
     updateRoomSeatTokenRolesOnServer,
+    markRoomNightInfoSeatId,
     takeSeat,
     leaveSeatOnServer,
     releaseSeatForUserOnServer,
     leaveRoomOnServer,
   }
 }
-
-

@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Message;
 use App\Models\Room;
 use App\Models\User;
+use Illuminate\Database\Eloquent\Builder;
 
 class RoomEventMessageService
 {
@@ -77,6 +78,7 @@ class RoomEventMessageService
             'sender_id' => $sender->id,
             'recipient_id' => null,
             'room_id' => $room->id,
+            'game_uuid' => $this->resolveRoomGameUuid($room),
             'text' => $messageText,
         ]);
 
@@ -99,6 +101,7 @@ class RoomEventMessageService
             'sender_id' => $sender->id,
             'recipient_id' => $recipient->id,
             'room_id' => $room->id,
+            'game_uuid' => $this->resolveRoomGameUuid($room),
             'text' => $messageText,
         ]);
 
@@ -121,6 +124,7 @@ class RoomEventMessageService
             'sender_id' => null,
             'recipient_id' => null,
             'room_id' => $room->id,
+            'game_uuid' => $this->resolveRoomGameUuid($room),
             'text' => $messageText,
         ]);
 
@@ -138,10 +142,14 @@ class RoomEventMessageService
             return [];
         }
 
-        $messages = Message::query()
+        $messagesQuery = Message::query()
             ->with(['sender:id,name', 'recipient:id,name'])
             ->where('room_id', $room->id)
-            ->whereNull('recipient_id')
+            ->whereNull('recipient_id');
+
+        $this->applyRoomGameUuidScope($messagesQuery, $room);
+
+        $messages = $messagesQuery
             ->orderBy('created_at')
             ->limit(max(1, (int) $limit))
             ->get();
@@ -182,6 +190,8 @@ class RoomEventMessageService
             ->where('room_id', $room->id)
             ->whereNotNull('sender_id')
             ->whereNotNull('recipient_id');
+
+        $this->applyRoomGameUuidScope($messagesQuery, $room);
 
         if ($viewerId !== $storytellerId) {
             $messagesQuery->where(function ($query) use ($viewerId): void {
@@ -255,6 +265,7 @@ class RoomEventMessageService
             'sender_id' => null,
             'recipient_id' => null,
             'created_at' => $message->created_at?->toIso8601String(),
+            'game_uuid' => $this->normalizeGameUuid($message->game_uuid),
         ];
     }
 
@@ -292,6 +303,7 @@ class RoomEventMessageService
             'sender_id' => $sender->id,
             'recipient_id' => null,
             'created_at' => $message->created_at?->toIso8601String(),
+            'game_uuid' => $this->normalizeGameUuid($message->game_uuid),
         ];
     }
 
@@ -313,6 +325,43 @@ class RoomEventMessageService
             'sender_id' => $message->sender_id,
             'recipient_id' => $message->recipient_id,
             'created_at' => $message->created_at?->toIso8601String(),
+            'game_uuid' => $this->normalizeGameUuid($message->game_uuid),
         ];
+    }
+
+    private function applyRoomGameUuidScope(Builder $query, Room $room): void
+    {
+        $gameUuid = $this->resolveRoomGameUuid($room);
+
+        if ($gameUuid === null) {
+            $query->whereNull('game_uuid');
+            return;
+        }
+
+        $query->where('game_uuid', $gameUuid);
+    }
+
+    private function resolveRoomGameUuid(Room $room): ?string
+    {
+        $roomGameUuid = $this->normalizeGameUuid($room->game_uuid ?? null);
+        if ($roomGameUuid !== null) {
+            return $roomGameUuid;
+        }
+
+        if ($room->id === null) {
+            return null;
+        }
+
+        return $this->normalizeGameUuid(
+            Room::query()
+                ->whereKey($room->id)
+                ->value('game_uuid'),
+        );
+    }
+
+    private function normalizeGameUuid(mixed $value): ?string
+    {
+        $gameUuid = trim((string) $value);
+        return $gameUuid !== '' ? $gameUuid : null;
     }
 }

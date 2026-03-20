@@ -257,6 +257,8 @@ export function usePlayRoom({
   const roomTimer = ref(createEmptyRoomTimerState())
   const roomNomination = ref(null)
   const roomMarkedSeatIds = ref([])
+  const roomDeadSeatIds = ref([])
+  const roomDeadVoteUsedSeatIds = ref([])
   const roomNightInfoSeatIds = ref([])
   const roomStatus = ref('')
   const roomGameUuid = ref('')
@@ -268,6 +270,7 @@ export function usePlayRoom({
   const roomPresenceRoomId = ref(null)
   const seatUpdating = ref(false)
   const seatReleaseUpdating = ref(false)
+  const seatStateUpdating = ref(false)
   const handUpdating = ref(false)
   const nominationUpdating = ref(false)
   const chairsUpdating = ref(false)
@@ -292,6 +295,7 @@ export function usePlayRoom({
   let roomTimerTickHandle = null
   let roomTimerGongAudio = null
   let lastPlayedGongTimerKey = ''
+  const deadVoteSyncSeatIds = new Set()
 
   const isStorytellerUser = computed(() => {
     const seat = String(authStore.user?.table_seat ?? '').trim().toLowerCase()
@@ -427,6 +431,12 @@ export function usePlayRoom({
       nomination.marked_seat_ids = normalizeRoomMarkedSeatIds(nomination.marked_seat_ids)
     }
 
+    if (Array.isArray(nomination.dead_vote_used_seat_ids_snapshot)) {
+      nomination.dead_vote_used_seat_ids_snapshot = normalizeRoomNightInfoSeatIds(
+        nomination.dead_vote_used_seat_ids_snapshot,
+      )
+    }
+
     if (nomination.process && typeof nomination.process === 'object') {
       nomination.process = { ...nomination.process }
       if (Array.isArray(nomination.process.token_flip_seat_ids)) {
@@ -495,6 +505,7 @@ export function usePlayRoom({
           role_id: roleId || null,
           is_marked: Boolean(item.is_marked ?? item.marked ?? false),
           is_dead: Boolean(item.is_dead ?? item.dead ?? false),
+          is_vote_used: Boolean(item.is_vote_used ?? item.vote_used ?? item.isVoteUsed ?? false),
         })
         return
       }
@@ -509,6 +520,7 @@ export function usePlayRoom({
         role_id: null,
         is_marked: false,
         is_dead: false,
+        is_vote_used: false,
       })
     })
 
@@ -543,6 +555,8 @@ export function usePlayRoom({
     const seatIds = normalizedState.map((seat) => seat.id)
     const seatRoleIds = {}
     const markedSeatIds = []
+    const deadSeatIds = []
+    const deadVoteUsedSeatIds = []
 
     normalizedState.forEach((seat) => {
       const seatId = Number(seat.id)
@@ -558,10 +572,20 @@ export function usePlayRoom({
       if (seat.is_marked) {
         markedSeatIds.push(seatId)
       }
+
+      if (seat.is_dead) {
+        deadSeatIds.push(seatId)
+      }
+
+      if (seat.is_vote_used) {
+        deadVoteUsedSeatIds.push(seatId)
+      }
     })
 
     applyRoomSeatIds(seatIds)
     applyRoomSeatTokenRoleIds(seatRoleIds)
+    roomDeadSeatIds.value = deadSeatIds
+    roomDeadVoteUsedSeatIds.value = deadVoteUsedSeatIds
 
     if (options.applyMarked !== false) {
       applyRoomMarkedSeatIds(markedSeatIds)
@@ -1794,7 +1818,7 @@ export function usePlayRoom({
     }
   }
 
-  async function updateHandRaisedOnServer(nextHandRaised) {
+  async function updateHandRaisedOnServer(nextHandRaised, options = {}) {
     if (handUpdating.value || !authStore.isAuthenticated) {
       return false
     }
@@ -1814,6 +1838,7 @@ export function usePlayRoom({
     try {
       const { data } = await apiClient.patch(`/rooms/${encodeURIComponent(identifier)}/hand`, {
         hand_raised: Boolean(nextHandRaised),
+        from_nomination: Boolean(options?.fromNomination),
       })
 
       const nextUser = data?.data ?? null
@@ -1838,6 +1863,88 @@ export function usePlayRoom({
       return false
     } finally {
       handUpdating.value = false
+    }
+  }
+
+  async function useDeadVoteOnServer(seatId) {
+    if (!authStore.isAuthenticated || !isStorytellerUser.value) {
+      return null
+    }
+
+    const identifier = roomIdentifier.value
+    if (!identifier) {
+      return null
+    }
+
+    const targetSeatId = Number(seatId)
+    if (!Number.isInteger(targetSeatId) || targetSeatId < 1 || targetSeatId > MAX_TABLE_SEAT_ID) {
+      return null
+    }
+
+    if (deadVoteSyncSeatIds.has(targetSeatId)) {
+      return null
+    }
+
+    deadVoteSyncSeatIds.add(targetSeatId)
+
+    try {
+      const { data } = await apiClient.patch(`/rooms/${encodeURIComponent(identifier)}/dead-vote`, {
+        seat_id: targetSeatId,
+      })
+
+      const tableStateApplied = applyRoomTableState(data?.data?.table_state)
+      if (!tableStateApplied) {
+        await loadRoomPresence({ silent: true })
+      }
+
+      return data?.data ?? null
+    } catch {
+      await loadRoomPresence({ silent: true })
+      return null
+    } finally {
+      deadVoteSyncSeatIds.delete(targetSeatId)
+    }
+  }
+
+  async function toggleDeadVoteOnServer(seatId) {
+    if (seatStateUpdating.value || !authStore.isAuthenticated || !isStorytellerUser.value) {
+      return null
+    }
+
+    const identifier = roomIdentifier.value
+    if (!identifier) {
+      return null
+    }
+
+    const targetSeatId = Number(seatId)
+    if (!Number.isInteger(targetSeatId) || targetSeatId < 1 || targetSeatId > MAX_TABLE_SEAT_ID) {
+      return null
+    }
+
+    if (deadVoteSyncSeatIds.has(targetSeatId)) {
+      return null
+    }
+
+    deadVoteSyncSeatIds.add(targetSeatId)
+    seatStateUpdating.value = true
+
+    try {
+      const { data } = await apiClient.patch(`/rooms/${encodeURIComponent(identifier)}/dead-vote/toggle`, {
+        seat_id: targetSeatId,
+      })
+
+      const tableStateApplied = applyRoomTableState(data?.data?.table_state)
+      if (!tableStateApplied) {
+        await loadRoomPresence({ silent: true })
+      }
+
+      return data?.data ?? null
+    } catch {
+      await loadRoomPresence({ silent: true })
+      return null
+    } finally {
+      seatStateUpdating.value = false
+      deadVoteSyncSeatIds.delete(targetSeatId)
     }
   }
 
@@ -1981,6 +2088,42 @@ export function usePlayRoom({
       return null
     } finally {
       nominationUpdating.value = false
+    }
+  }
+
+  async function toggleRoomSeatDeadOnServer(seatId) {
+    if (seatStateUpdating.value || !authStore.isAuthenticated || !isStorytellerUser.value) {
+      return null
+    }
+
+    const identifier = roomIdentifier.value
+    if (!identifier) {
+      return null
+    }
+
+    const targetSeatId = Number(seatId)
+    if (!Number.isInteger(targetSeatId) || targetSeatId < 1 || targetSeatId > MAX_TABLE_SEAT_ID) {
+      return null
+    }
+
+    seatStateUpdating.value = true
+
+    try {
+      const { data } = await apiClient.patch(`/rooms/${encodeURIComponent(identifier)}/dead-seat`, {
+        seat_id: targetSeatId,
+      })
+
+      const tableStateApplied = applyRoomTableState(data?.data?.table_state)
+      if (!tableStateApplied) {
+        await loadRoomPresence({ silent: true })
+      }
+
+      return data?.data ?? null
+    } catch {
+      await loadRoomPresence({ silent: true })
+      return null
+    } finally {
+      seatStateUpdating.value = false
     }
   }
 
@@ -2164,6 +2307,8 @@ export function usePlayRoom({
       applyRoomNomination(null)
       applyRoomMembers([])
       roomPresenceRoomId.value = null
+      roomDeadSeatIds.value = []
+      roomDeadVoteUsedSeatIds.value = []
     }
   }
 
@@ -2181,6 +2326,7 @@ export function usePlayRoom({
     roomSeatTokenRoleIds,
     seatUpdating,
     seatReleaseUpdating,
+    seatStateUpdating,
     handUpdating,
     nominationUpdating,
     chairsUpdating,
@@ -2198,6 +2344,8 @@ export function usePlayRoom({
     roomTimer,
     roomNomination,
     roomMarkedSeatIds,
+    roomDeadSeatIds,
+    roomDeadVoteUsedSeatIds,
     roomNightInfoSeatIds,
     roomStatus,
     roomGameUuid,
@@ -2224,9 +2372,12 @@ export function usePlayRoom({
     startRoomNominationProcessOnServer,
     toggleRoomNominationMarkOnServer,
     toggleRoomSeatMarkOnServer,
+    toggleRoomSeatDeadOnServer,
     clearRoomNominationOnServer,
     clearRoomGrimoireOnServer,
     updateHandRaisedOnServer,
+    useDeadVoteOnServer,
+    toggleDeadVoteOnServer,
     updateRoomSeatIdsOnServer,
     updateRoomSeatTokenRolesOnServer,
     markRoomNightInfoSeatId,

@@ -23,6 +23,7 @@ class UpdateRoomHandRaisedRequest extends FormRequest
     {
         return [
             'hand_raised' => ['required', 'boolean'],
+            'from_nomination' => ['sometimes', 'boolean'],
         ];
     }
 
@@ -36,6 +37,7 @@ class UpdateRoomHandRaisedRequest extends FormRequest
         return [
             'hand_raised.required' => 'Поле :attribute обязательно для заполнения.',
             'hand_raised.boolean' => 'Поле :attribute должно быть логическим значением.',
+            'from_nomination.boolean' => 'Поле :attribute должно быть логическим значением.',
         ];
     }
 
@@ -48,6 +50,7 @@ class UpdateRoomHandRaisedRequest extends FormRequest
     {
         return [
             'hand_raised' => 'состояние поднятой руки',
+            'from_nomination' => 'флаг номинации',
         ];
     }
 }

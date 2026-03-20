@@ -1,4 +1,4 @@
-<script setup>
+﻿<script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import HandRaiseIcon from '@/components/HandRaiseIcon.vue'
 import NightInfoEyeSlashIcon from '@/components/NightInfoEyeSlashIcon.vue'
@@ -10,6 +10,7 @@ import defaultAvatarImage from '@/assets/image/avatar.png'
 import nominationArrowMainImage from '@/assets/image/arrow-main.png'
 import nominationArrowNominateImage from '@/assets/image/arrow-nomination.png'
 import nominationArrowSecondaryImage from '@/assets/image/arrow-secondary.png'
+import seatTokenShroudImage from '@/assets/image/shroud.png'
 import { playAudioElementWithVolume } from '@/lib/sound'
 import { useSettingsStore } from '@/stores/settings'
 
@@ -76,6 +77,14 @@ const props = defineProps({
     type: Object,
     default: () => ({}),
   },
+  deadSeatIds: {
+    type: Array,
+    default: () => [],
+  },
+  deadVoteUsedSeatIds: {
+    type: Array,
+    default: () => [],
+  },
   raisedHandUserIds: {
     type: Array,
     default: () => [],
@@ -109,6 +118,7 @@ const emit = defineEmits([
   'nomination-mark',
   'nomination-close',
   'toggle-raised-hand',
+  'dead-vote-used',
 ])
 const settingsStore = useSettingsStore()
 
@@ -129,6 +139,7 @@ const nominationMarkedSeatIds = ref([])
 const nominationSweepSeatVoteMarkers = ref({})
 const nominationSweepVoteCounter = ref(0)
 const nominationSyncSweepMarkerStepIndex = ref(null)
+const nominationDeadVoteUsedSeatIdsSnapshot = ref([])
 let nominationCountdownIntervalId = null
 let nominationSweepIntervalId = null
 let nominationTokenFlipTimeoutId = null
@@ -266,6 +277,8 @@ const normalizedCurrentUserId = computed(() => {
 })
 const currentUserSeatNumber = computed(() => extractSeatNumber(props.currentUserTableSeat))
 const neighborSeatIdSet = computed(() => new Set(normalizeSeatIds(props.neighborSeatIds)))
+const deadSeatIdSet = computed(() => new Set(normalizeSeatIds(props.deadSeatIds)))
+const deadVoteUsedSeatIdSet = computed(() => new Set(normalizeSeatIds(props.deadVoteUsedSeatIds)))
 const raisedHandUserIdSet = computed(() => new Set(normalizeUserIds(props.raisedHandUserIds)))
 const nightInfoSeatStateMap = computed(() => {
   const source = props.nightInfoSeatStates && typeof props.nightInfoSeatStates === 'object'
@@ -351,6 +364,12 @@ const nominationRequiredVotes = computed(() => Math.max(0, Math.ceil(Number(rend
 const currentUserCanToggleNominationHand = computed(
   () => nominationActive.value && currentUserSeatNumber.value !== null,
 )
+const currentUserNominationHandDisabled = computed(() => {
+  const currentSeatId = currentUserSeatNumber.value
+  return Number.isInteger(currentSeatId) && currentSeatId > 0
+    ? isSeatDead(currentSeatId) && isSeatDeadVoteUsed(currentSeatId)
+    : false
+})
 const currentUserNominationHandRaised = computed(() => {
   const currentUserId = normalizedCurrentUserId.value
   if (currentUserId !== null) {
@@ -362,7 +381,13 @@ const currentUserNominationHandRaised = computed(() => {
     ? isSeatRaisedHandVisible(currentSeatId)
     : false
 })
-const nominationHandActionLabel = computed(() => (currentUserNominationHandRaised.value ? 'Опустить руку' : 'Поднять руку'))
+const nominationHandActionLabel = computed(() => {
+  if (currentUserNominationHandDisabled.value) {
+    return 'Голос потрачен'
+  }
+
+  return currentUserNominationHandRaised.value ? 'Опустить руку' : 'Поднять руку'
+})
 
 const nominationMarkActionLabel = computed(() => {
   const nomineeSeatId = Number(activeNomination.value?.nomineeSeatId ?? 0)
@@ -531,10 +556,14 @@ function recordNominationSweepSeatVoteMarker(seatId) {
   }
 
   const nextMarkers = { ...(nominationSweepSeatVoteMarkers.value ?? {}) }
-  if (isSeatRaisedHandVisible(normalizedSeatId)) {
+  const canCountDeadVote = !isSeatDead(normalizedSeatId) || !isSeatDeadVoteUsedForCurrentNomination(normalizedSeatId)
+  if (isSeatRaisedHandVisible(normalizedSeatId) && canCountDeadVote) {
     const nextOrder = Number(nominationSweepVoteCounter.value ?? 0) + 1
     nominationSweepVoteCounter.value = nextOrder
     nextMarkers[normalizedSeatId] = { type: 'vote', order: nextOrder }
+    if (props.canManageSeats && isSeatDead(normalizedSeatId) && !isSeatDeadVoteUsed(normalizedSeatId)) {
+      emit('dead-vote-used', normalizedSeatId)
+    }
   } else {
     nextMarkers[normalizedSeatId] = { type: 'miss' }
   }
@@ -593,7 +622,8 @@ function rebuildNominationSweepSeatVoteMarkersFromSequence(sweepSequence, proces
       continue
     }
 
-    if (isSeatRaisedHandVisible(stepSeatId)) {
+    const canCountDeadVote = !isSeatDead(stepSeatId) || !isSeatDeadVoteUsedForCurrentNomination(stepSeatId)
+    if (isSeatRaisedHandVisible(stepSeatId) && canCountDeadVote) {
       voteOrder += 1
       nextMarkers[stepSeatId] = { type: 'vote', order: voteOrder }
     } else {
@@ -642,6 +672,23 @@ function seatLabel(seatId) {
 
 function isSeatOccupied(seatId) {
   return Boolean(seatMember(seatId))
+}
+
+function isSeatDead(seatId) {
+  return deadSeatIdSet.value.has(Number(seatId))
+}
+
+function isSeatDeadVoteUsed(seatId) {
+  return deadVoteUsedSeatIdSet.value.has(Number(seatId))
+}
+
+function isSeatDeadVoteUsedForCurrentNomination(seatId) {
+  const normalizedSeatId = normalizeSeatId(seatId)
+  if (normalizedSeatId === null) {
+    return false
+  }
+
+  return nominationDeadVoteUsedSeatIdsSnapshot.value.includes(normalizedSeatId)
 }
 
 function canStartNominationFromSeat(seatId) {
@@ -965,9 +1012,12 @@ function occupiedSeatContextMenuItems(seatId) {
 
   if (props.canManageSeats) {
     const toggleMarkLabel = isNominationMarkedSeat(seatId) ? 'Снять метку' : 'Поставить метку'
+    const toggleDeadLabel = isSeatDead(seatId) ? 'Воскресить' : 'Убить'
+    const toggleDeadVoteLabel = isSeatDeadVoteUsed(seatId) ? 'Вернуть голос' : 'Забрать голос'
     const actions = [
       { key: 'set-seat-role', label: 'Установить роль', icon: 'ri-shield-user-line' },
       { key: 'toggle-mark', label: toggleMarkLabel, icon: 'ri-skull-line' },
+      { key: 'toggle-dead', label: toggleDeadLabel, icon: 'ri-ghost-2-line' },
       { key: 'message', label: 'Написать сообщение', icon: 'ri-chat-1-line' },
       { key: 'call', label: 'Позвонить', icon: 'ri-phone-line' },
       { key: 'release-seat', label: 'Освободить место', icon: 'ri-user-unfollow-line', variant: 'danger' },
@@ -975,6 +1025,14 @@ function occupiedSeatContextMenuItems(seatId) {
 
     if (props.isNightPhase) {
       actions.unshift({ key: 'wake-seat', label: 'Разбудить', icon: 'ri-moon-clear-line' })
+    }
+
+    if (isSeatDead(seatId)) {
+      actions.splice(3, 0, {
+        key: 'toggle-dead-vote',
+        label: toggleDeadVoteLabel,
+        icon: 'ri-thumb-up-line',
+      })
     }
 
     return actions
@@ -1003,14 +1061,25 @@ function seatContextMenuItems(seatId) {
   }
 
   const toggleMarkLabel = isNominationMarkedSeat(seatId) ? 'Снять метку' : 'Поставить метку'
+  const toggleDeadLabel = isSeatDead(seatId) ? 'Воскресить' : 'Убить'
+  const toggleDeadVoteLabel = isSeatDeadVoteUsed(seatId) ? 'Вернуть голос' : 'Забрать голос'
   const actions = [
     { key: 'set-seat-role', label: 'Установить роль', icon: 'ri-shield-user-line' },
     { key: 'toggle-mark', label: toggleMarkLabel, icon: 'ri-skull-line' },
+    { key: 'toggle-dead', label: toggleDeadLabel, icon: 'ri-ghost-2-line' },
     { key: 'remove-seat', label: 'Удалить место', icon: 'ri-delete-bin-6-line', variant: 'danger' },
   ]
 
   if (props.isNightPhase) {
     actions.unshift({ key: 'wake-seat', label: 'Разбудить', icon: 'ri-moon-clear-line' })
+  }
+
+  if (isSeatDead(seatId)) {
+    actions.splice(3, 0, {
+      key: 'toggle-dead-vote',
+      label: toggleDeadVoteLabel,
+      icon: 'ri-thumb-up-line',
+    })
   }
 
   return actions
@@ -1158,6 +1227,7 @@ function applyNominationRuntimeFromSyncedState(options = {}) {
     nominationSelectionSourceSeatId.value = null
     activeNomination.value = null
     nominationMarkedSeatIds.value = []
+    nominationDeadVoteUsedSeatIdsSnapshot.value = []
     clearNominationRuntimeTimers()
     clearNominationRuntimeStateOnly()
     return
@@ -1169,6 +1239,7 @@ function applyNominationRuntimeFromSyncedState(options = {}) {
     nominationSelectionSourceSeatId.value = null
     activeNomination.value = null
     nominationMarkedSeatIds.value = []
+    nominationDeadVoteUsedSeatIdsSnapshot.value = []
     clearNominationRuntimeTimers()
     clearNominationRuntimeStateOnly()
     return
@@ -1180,6 +1251,11 @@ function applyNominationRuntimeFromSyncedState(options = {}) {
   }
   nominationSelectionSourceSeatId.value = null
   nominationMarkedSeatIds.value = normalizeSeatIds(syncedNomination.marked_seat_ids)
+  nominationDeadVoteUsedSeatIdsSnapshot.value = normalizeSeatIds(
+    Array.isArray(syncedNomination.dead_vote_used_seat_ids_snapshot)
+      ? syncedNomination.dead_vote_used_seat_ids_snapshot
+      : props.deadVoteUsedSeatIds,
+  )
 
   if (resyncClock) {
     nominationSyncServerNowMs.value = parseIsoTimeMs(syncedNomination.server_now) ?? Date.now()
@@ -1611,17 +1687,18 @@ function handleNominationClose() {
 }
 
 function handleNominationHandToggle() {
-  if (!currentUserCanToggleNominationHand.value || props.handUpdating) {
+  if (!currentUserCanToggleNominationHand.value || props.handUpdating || currentUserNominationHandDisabled.value) {
     return
   }
 
-  emit('toggle-raised-hand')
+  emit('toggle-raised-hand', { source: 'nomination' })
 }
 
 function resetNominationState() {
   clearNominationRuntimeTimers()
   nominationSelectionSourceSeatId.value = null
   activeNomination.value = null
+  nominationDeadVoteUsedSeatIdsSnapshot.value = []
   nominationCountdownSeconds.value = 0
   nominationSweepSeatId.value = null
   nominationSweepRunning.value = false
@@ -1809,6 +1886,24 @@ function handleSeatContextAction(actionKey) {
     return
   }
 
+  if (action === 'toggle-dead') {
+    emit('occupied-seat-action', {
+      action,
+      seatId,
+      member,
+    })
+    return
+  }
+
+  if (action === 'toggle-dead-vote') {
+    emit('occupied-seat-action', {
+      action,
+      seatId,
+      member,
+    })
+    return
+  }
+
   if (action === 'set-seat-role') {
     emit('occupied-seat-action', {
       action,
@@ -1986,9 +2081,17 @@ function tableSeatStyle(seat) {
     const avatarImage = cssImageUrl(member.avatar) || cssImageUrl(defaultAvatarImage)
     background = avatarImage
     transform = 'none'
-    if (member.isOnline === false) {
-      seatFilter = 'grayscale(0.95) saturate(0.55) brightness(0.75)'
-    }
+  }
+
+  const seatFilterParts = []
+  if (isSeatDead(seat.id)) {
+    seatFilterParts.push('grayscale(1)', 'saturate(0)', 'contrast(1.04)', 'brightness(0.72)')
+  }
+  if (member?.isOnline === false) {
+    seatFilterParts.push('grayscale(0.95)', 'saturate(0.55)', 'brightness(0.75)')
+  }
+  if (seatFilterParts.length > 0) {
+    seatFilter = seatFilterParts.join(' ')
   }
 
   if (tableSeats.value.length < 11) {
@@ -2037,6 +2140,7 @@ function tableSeatStyle(seat) {
         <Token
           class="table-seat-token"
           :class="{
+            'is-dead': isSeatDead(seat.id),
             'is-nomination-token-hidden': isNominationTokenMasked(seat.id),
             'is-nomination-token-flipping': isNominationTokenFlipping(seat.id),
             'is-nomination-token-marked': isNominationMarkedSeat(seat.id),
@@ -2053,6 +2157,14 @@ function tableSeatStyle(seat) {
           :tooltip="isNominationTokenMasked(seat.id) ? '' : (seatTokenRole(seat.id)?.ability ?? '')"
           @animationend="handleSeatTokenAnimationEnd(seat.id, $event)"
           @click="handleSeatTokenClick(seat.id)"
+        />
+        <img
+          v-if="isSeatDead(seat.id)"
+          class="table-seat-token-shroud"
+          :class="{ 'is-vote-used': isSeatDeadVoteUsed(seat.id) }"
+          :src="seatTokenShroudImage"
+          alt=""
+          aria-hidden="true"
         />
         <div v-if="isNominationMarkedSeat(seat.id)" class="table-seat-token-mark" aria-hidden="true">
           <NominationSkullIcon class="table-seat-token-mark-icon" />
@@ -2079,6 +2191,7 @@ function tableSeatStyle(seat) {
           'is-clickable': isSeatClickable(seat.id),
           'is-seat-manageable': canOpenSeatContextMenu(seat.id),
           'is-seat-menu-open': seatContextMenu?.seatId === seat.id,
+          'is-dead': isSeatDead(seat.id),
           'is-occupied': isSeatOccupied(seat.id),
           'is-offline': seatMember(seat.id)?.isOnline === false,
           'is-dimmed-by-nomination': isNominationDimmedSeat(seat.id),
@@ -2258,7 +2371,7 @@ function tableSeatStyle(seat) {
         <button
           type="button"
           class="table-nomination-control-button is-hand"
-          :disabled="props.handUpdating"
+          :disabled="props.handUpdating || currentUserNominationHandDisabled"
           @click="handleNominationHandToggle"
         >
           <HandRaiseIcon class="table-nomination-control-hand-icon" aria-hidden="true" />
@@ -2303,3 +2416,4 @@ function tableSeatStyle(seat) {
 </template>
 
 <style scoped lang="scss" src="@/assets/scss/components/game-table.scss"></style>
+

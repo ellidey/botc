@@ -242,6 +242,7 @@ class RoomController extends Controller
                     'role_id' => null,
                     'is_marked' => false,
                     'is_dead' => false,
+                    'is_vote_used' => false,
                 ],
                 self::DEFAULT_TABLE_SEAT_IDS,
             ),
@@ -700,11 +701,13 @@ class RoomController extends Controller
         $tokenFlipSeatIds = $visibleSeatIds;
         $tokenFlipTotalDurationMs = $this->computeNominationTokenFlipTotalDurationMs($tokenFlipSeatIds);
         $sweepSeatIds = $this->buildNominationSweepSeatIds($visibleSeatIds, $nomineeSeatId);
+        $deadVoteUsedSeatIdsSnapshot = $this->extractDeadVoteUsedSeatIdsFromTableState($room->table_state);
         $sweepStartsAt = $withCountdown
             ? (clone $now)->addSeconds(self::NOMINATION_COUNTDOWN_SECONDS)
             : (clone $now)->addMilliseconds($tokenFlipTotalDurationMs);
 
         $nominationState['marked_seat_ids'] = $this->normalizeStoredMarkedSeatIds($room->marked_seat_ids, $room->marked_seat_id);
+        $nominationState['dead_vote_used_seat_ids_snapshot'] = $deadVoteUsedSeatIdsSnapshot;
         $nominationState['process'] = [
             'started_at' => $this->formatIso8601Milliseconds($now),
             'with_countdown' => $withCountdown,
@@ -842,6 +845,278 @@ class RoomController extends Controller
             'message' => 'Метка обновлена.',
         ]);
     }
+    /**
+     * Toggle dead/alive state for selected seat (storyteller only).
+     */
+    public function toggleDeadSeat(Request $request, string $identifier): JsonResponse
+    {
+        $room = Room::query()
+            ->select(['id', 'identifier', 'creator_id', 'table_state'])
+            ->where('identifier', $identifier)
+            ->firstOrFail();
+
+        $user = $request->user();
+        if ((int) $user->room_id !== (int) $room->id) {
+            return response()->json([
+                'message' => 'Вы не находитесь в этой комнате.',
+            ], Response::HTTP_FORBIDDEN);
+        }
+
+        if (trim((string) $user->table_seat) !== 'storyteller') {
+            return response()->json([
+                'message' => 'Только ведущий может менять состояние жизни места.',
+            ], Response::HTTP_FORBIDDEN);
+        }
+
+        $seatId = $this->extractSeatNumber($request->input('seat_id', $request->input('seatId')));
+        if ($seatId === null) {
+            return response()->json([
+                'message' => 'Некорректное место.',
+            ], Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+
+        $tableState = is_array($room->table_state) ? $room->table_state : [];
+        $seatFound = false;
+        $seatDead = true;
+
+        foreach ($tableState as &$seatPayload) {
+            if (! is_array($seatPayload)) {
+                continue;
+            }
+
+            $currentSeatId = $this->extractSeatNumber($seatPayload['id'] ?? $seatPayload['seat_id'] ?? null);
+            if ($currentSeatId !== $seatId) {
+                continue;
+            }
+
+            $currentIsDead = (bool) ($seatPayload['is_dead'] ?? $seatPayload['dead'] ?? false);
+            $currentIsVoteUsed = (bool) ($seatPayload['is_vote_used'] ?? $seatPayload['vote_used'] ?? false);
+            $seatDead = ! $currentIsDead;
+            $seatPayload = [
+                'id' => $seatId,
+                'role_id' => trim((string) ($seatPayload['role_id'] ?? $seatPayload['role'] ?? '')) ?: null,
+                'is_marked' => (bool) ($seatPayload['is_marked'] ?? $seatPayload['marked'] ?? false),
+                'is_dead' => $seatDead,
+                'is_vote_used' => $seatDead ? $currentIsVoteUsed : false,
+            ];
+            $seatFound = true;
+            break;
+        }
+        unset($seatPayload);
+
+        if (! $seatFound) {
+            $tableState[] = [
+                'id' => $seatId,
+                'role_id' => null,
+                'is_marked' => false,
+                'is_dead' => true,
+                'is_vote_used' => false,
+            ];
+            $seatDead = true;
+        }
+
+        $room->forceFill([
+            'table_state' => $tableState,
+        ])->save();
+
+        $freshRoom = $room->fresh() ?? $room;
+        $this->roomPresenceBroadcaster->broadcastSync($freshRoom, $user->fresh() ?? $user);
+
+        return response()->json([
+            'data' => [
+                'seat_id' => $seatId,
+                'is_dead' => $seatDead,
+                'table_state' => is_array($freshRoom->table_state) ? $freshRoom->table_state : [],
+            ],
+            'message' => $seatDead ? 'Место убито.' : 'Место воскрешено.',
+        ]);
+    }
+    /**
+     * Mark dead seat vote as used (storyteller only).
+     */
+    public function useDeadVote(Request $request, string $identifier): JsonResponse
+    {
+        $room = Room::query()
+            ->select(['id', 'identifier', 'table_state'])
+            ->where('identifier', $identifier)
+            ->firstOrFail();
+
+        $user = $request->user();
+        if ((int) $user->room_id !== (int) $room->id) {
+            return response()->json([
+                'message' => 'Вы не находитесь в этой комнате.',
+            ], Response::HTTP_FORBIDDEN);
+        }
+
+        if (trim((string) $user->table_seat) !== 'storyteller') {
+            return response()->json([
+                'message' => 'Только ведущий может отмечать потраченный голос мертвого игрока.',
+            ], Response::HTTP_FORBIDDEN);
+        }
+
+        $validated = $request->validate([
+            'seat_id' => ['required', 'integer', 'min:1', 'max:20'],
+        ]);
+
+        $seatId = $this->extractSeatNumber($validated['seat_id'] ?? null);
+        if ($seatId === null) {
+            return response()->json([
+                'message' => 'Некорректное место.',
+            ], Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+
+        $tableState = is_array($room->table_state) ? $room->table_state : [];
+        $seatFound = false;
+        $seatUpdated = false;
+
+        foreach ($tableState as &$seatPayload) {
+            if (! is_array($seatPayload)) {
+                continue;
+            }
+
+            $currentSeatId = $this->extractSeatNumber($seatPayload['id'] ?? $seatPayload['seat_id'] ?? null);
+            if ($currentSeatId !== $seatId) {
+                continue;
+            }
+
+            $seatFound = true;
+            $isDead = (bool) ($seatPayload['is_dead'] ?? $seatPayload['dead'] ?? false);
+            if (! $isDead) {
+                return response()->json([
+                    'message' => 'Голос можно потратить только у мертвого места.',
+                ], Response::HTTP_UNPROCESSABLE_ENTITY);
+            }
+
+            $isVoteUsed = (bool) ($seatPayload['is_vote_used'] ?? $seatPayload['vote_used'] ?? false);
+            $seatPayload = [
+                'id' => $seatId,
+                'role_id' => trim((string) ($seatPayload['role_id'] ?? $seatPayload['role'] ?? '')) ?: null,
+                'is_marked' => (bool) ($seatPayload['is_marked'] ?? $seatPayload['marked'] ?? false),
+                'is_dead' => true,
+                'is_vote_used' => true,
+            ];
+            $seatUpdated = ! $isVoteUsed;
+            break;
+        }
+        unset($seatPayload);
+
+        if (! $seatFound) {
+            return response()->json([
+                'message' => 'Место не найдено на столе.',
+            ], Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+
+        if ($seatUpdated) {
+            $room->forceFill([
+                'table_state' => $tableState,
+            ])->save();
+        }
+
+        $freshRoom = $room->fresh() ?? $room;
+        $this->roomPresenceBroadcaster->broadcastSync($freshRoom, $user->fresh() ?? $user);
+
+        return response()->json([
+            'data' => [
+                'seat_id' => $seatId,
+                'table_state' => is_array($freshRoom->table_state) ? $freshRoom->table_state : [],
+            ],
+            'message' => 'Голос мертвого места отмечен как использованный.',
+        ]);
+    }
+
+    /**
+     * Toggle manual dead vote availability for selected dead seat (storyteller only).
+     */
+    public function toggleDeadVote(Request $request, string $identifier): JsonResponse
+    {
+        $room = Room::query()
+            ->select(['id', 'identifier', 'table_state'])
+            ->where('identifier', $identifier)
+            ->firstOrFail();
+
+        $user = $request->user();
+        if ((int) $user->room_id !== (int) $room->id) {
+            return response()->json([
+                'message' => 'Вы не находитесь в этой комнате.',
+            ], Response::HTTP_FORBIDDEN);
+        }
+
+        if (trim((string) $user->table_seat) !== 'storyteller') {
+            return response()->json([
+                'message' => 'Только ведущий может забирать и возвращать мертвый голос.',
+            ], Response::HTTP_FORBIDDEN);
+        }
+
+        $validated = $request->validate([
+            'seat_id' => ['required', 'integer', 'min:1', 'max:20'],
+        ]);
+
+        $seatId = $this->extractSeatNumber($validated['seat_id'] ?? null);
+        if ($seatId === null) {
+            return response()->json([
+                'message' => 'Некорректное место.',
+            ], Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+
+        $tableState = is_array($room->table_state) ? $room->table_state : [];
+        $seatFound = false;
+        $nextIsVoteUsed = false;
+
+        foreach ($tableState as &$seatPayload) {
+            if (! is_array($seatPayload)) {
+                continue;
+            }
+
+            $currentSeatId = $this->extractSeatNumber($seatPayload['id'] ?? $seatPayload['seat_id'] ?? null);
+            if ($currentSeatId !== $seatId) {
+                continue;
+            }
+
+            $seatFound = true;
+            $isDead = (bool) ($seatPayload['is_dead'] ?? $seatPayload['dead'] ?? false);
+            if (! $isDead) {
+                return response()->json([
+                    'message' => 'Управлять мертвым голосом можно только у мертвого места.',
+                ], Response::HTTP_UNPROCESSABLE_ENTITY);
+            }
+
+            $currentIsVoteUsed = (bool) ($seatPayload['is_vote_used'] ?? $seatPayload['vote_used'] ?? false);
+            $nextIsVoteUsed = ! $currentIsVoteUsed;
+            $seatPayload = [
+                'id' => $seatId,
+                'role_id' => trim((string) ($seatPayload['role_id'] ?? $seatPayload['role'] ?? '')) ?: null,
+                'is_marked' => (bool) ($seatPayload['is_marked'] ?? $seatPayload['marked'] ?? false),
+                'is_dead' => true,
+                'is_vote_used' => $nextIsVoteUsed,
+            ];
+            break;
+        }
+        unset($seatPayload);
+
+        if (! $seatFound) {
+            return response()->json([
+                'message' => 'Место не найдено на столе.',
+            ], Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+
+        $room->forceFill([
+            'table_state' => $tableState,
+        ])->save();
+
+        $freshRoom = $room->fresh() ?? $room;
+        $this->roomPresenceBroadcaster->broadcastSync($freshRoom, $user->fresh() ?? $user);
+
+        return response()->json([
+            'data' => [
+                'seat_id' => $seatId,
+                'is_vote_used' => $nextIsVoteUsed,
+                'table_state' => is_array($freshRoom->table_state) ? $freshRoom->table_state : [],
+            ],
+            'message' => $nextIsVoteUsed
+                ? 'Мертвый голос забран.'
+                : 'Мертвый голос возвращен.',
+        ]);
+    }
 
     /**
      * Clear current nomination (storyteller only).
@@ -884,6 +1159,8 @@ class RoomController extends Controller
         if ($timerPayload !== null) {
             $this->roomPresenceBroadcaster->broadcastTimerUpdated($room, $timerPayload);
         }
+
+        $this->resetRaisedHandsForRoom($room);
 
         $this->roomPresenceBroadcaster->broadcastNominationUpdated($room, null);
 
@@ -933,9 +1210,23 @@ class RoomController extends Controller
             ], Response::HTTP_FORBIDDEN);
         }
 
+        $nextTableState = array_map(
+            static function (array $seatPayload): array {
+                return [
+                    'id' => (int) ($seatPayload['id'] ?? 0),
+                    'role_id' => null,
+                    'is_marked' => false,
+                    'is_dead' => false,
+                    'is_vote_used' => false,
+                ];
+            },
+            is_array($room->table_state) ? $room->table_state : [],
+        );
+
         $room->forceFill([
             'status' => Room::STATUS_WAIT_START,
             'game_uuid' => $this->createNewGameUuid(),
+            'table_state' => $nextTableState,
             'seat_token_roles' => [],
             'nomination_state' => null,
             'marked_seat_id' => null,
@@ -974,7 +1265,7 @@ class RoomController extends Controller
         string $identifier,
     ): JsonResponse {
         $room = Room::query()
-            ->select(['id', 'identifier'])
+            ->select(['id', 'identifier', 'table_state'])
             ->where('identifier', $identifier)
             ->firstOrFail();
 
@@ -992,7 +1283,32 @@ class RoomController extends Controller
         }
 
         $nextHandRaised = (bool) $request->validated('hand_raised');
+        $fromNomination = (bool) ($request->validated('from_nomination') ?? false);
         $currentHandRaised = (bool) ($user->hand_raised ?? false);
+        $seatId = $this->extractSeatNumber($user->table_seat);
+
+        if ($nextHandRaised && $fromNomination && $seatId !== null) {
+            foreach (is_array($room->table_state) ? $room->table_state : [] as $seatPayload) {
+                if (! is_array($seatPayload)) {
+                    continue;
+                }
+
+                $currentSeatId = $this->extractSeatNumber($seatPayload['id'] ?? $seatPayload['seat_id'] ?? null);
+                if ($currentSeatId !== $seatId) {
+                    continue;
+                }
+
+                $isDead = (bool) ($seatPayload['is_dead'] ?? $seatPayload['dead'] ?? false);
+                $isVoteUsed = (bool) ($seatPayload['is_vote_used'] ?? $seatPayload['vote_used'] ?? false);
+                if ($isDead && $isVoteUsed) {
+                    return response()->json([
+                        'message' => 'Голос этого мертвого игрока уже использован.',
+                    ], Response::HTTP_UNPROCESSABLE_ENTITY);
+                }
+
+                break;
+            }
+        }
 
         if ($currentHandRaised !== $nextHandRaised) {
             $user->forceFill([
@@ -2235,6 +2551,49 @@ class RoomController extends Controller
 
     /**
      * @param  mixed  $value
+     * @return array<int, int>
+     */
+    private function extractDeadVoteUsedSeatIdsFromTableState(mixed $value): array
+    {
+        if (is_string($value)) {
+            $decoded = json_decode($value, true);
+            if (json_last_error() === JSON_ERROR_NONE) {
+                $value = $decoded;
+            }
+        }
+
+        if (! is_array($value)) {
+            return [];
+        }
+
+        $usedSeatIds = [];
+        foreach ($value as $seatPayload) {
+            if (! is_array($seatPayload)) {
+                continue;
+            }
+
+            $seatId = $this->extractSeatNumber($seatPayload['id'] ?? $seatPayload['seat_id'] ?? null);
+            if ($seatId === null) {
+                continue;
+            }
+
+            $isDead = (bool) ($seatPayload['is_dead'] ?? $seatPayload['dead'] ?? false);
+            $isVoteUsed = (bool) ($seatPayload['is_vote_used'] ?? $seatPayload['vote_used'] ?? false);
+            if ($isDead && $isVoteUsed) {
+                $usedSeatIds[$seatId] = $seatId;
+            }
+        }
+
+        if ($usedSeatIds === []) {
+            return [];
+        }
+
+        ksort($usedSeatIds);
+        return array_values($usedSeatIds);
+    }
+
+    /**
+     * @param  mixed  $value
      * @return array<string, mixed>|null
      */
     private function normalizeStoredNominationState(mixed $value): ?array
@@ -2261,6 +2620,7 @@ class RoomController extends Controller
             'nominator_seat_id' => $nominatorSeatId,
             'nominee_seat_id' => $nomineeSeatId,
             'marked_seat_ids' => $this->normalizeRoomSeatIds($value['marked_seat_ids'] ?? []),
+            'dead_vote_used_seat_ids_snapshot' => $this->normalizeRoomSeatIds($value['dead_vote_used_seat_ids_snapshot'] ?? []),
             'process' => null,
         ];
 
@@ -2689,5 +3049,11 @@ class RoomController extends Controller
         return $this->serializeRoomTimerPayload($room->fresh() ?? $room);
     }
 }
+
+
+
+
+
+
 
 

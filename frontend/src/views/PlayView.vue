@@ -117,6 +117,7 @@ const {
   roomSeatTokenRoleIds,
   seatUpdating,
   seatReleaseUpdating,
+  seatStateUpdating,
   handUpdating,
   chairsUpdating,
   scriptsLoading,
@@ -134,6 +135,8 @@ const {
   roomTimer,
   roomNomination,
   roomMarkedSeatIds,
+  roomDeadSeatIds,
+  roomDeadVoteUsedSeatIds,
   roomNightInfoSeatIds,
   roomStatus,
   roomGameUuid,
@@ -160,9 +163,12 @@ const {
   startRoomNominationProcessOnServer,
   toggleRoomNominationMarkOnServer,
   toggleRoomSeatMarkOnServer,
+  toggleRoomSeatDeadOnServer,
   clearRoomNominationOnServer,
   clearRoomGrimoireOnServer,
   updateHandRaisedOnServer,
+  useDeadVoteOnServer,
+  toggleDeadVoteOnServer,
   updateRoomSeatIdsOnServer,
   updateRoomSeatTokenRolesOnServer,
   markRoomNightInfoSeatId,
@@ -558,6 +564,18 @@ function extractTableSeatNumber(tableSeat) {
 }
 
 const currentUserTableSeatNumber = computed(() => extractTableSeatNumber(authStore.user?.table_seat))
+const isCurrentUserDeadSeat = computed(() => {
+  const seatId = Number(currentUserTableSeatNumber.value ?? 0)
+  return Number.isInteger(seatId) && seatId > 0
+    ? roomDeadSeatIds.value.includes(seatId)
+    : false
+})
+const isCurrentUserDeadVoteUsed = computed(() => {
+  const seatId = Number(currentUserTableSeatNumber.value ?? 0)
+  return Number.isInteger(seatId) && seatId > 0
+    ? roomDeadVoteUsedSeatIds.value.includes(seatId)
+    : false
+})
 const isCurrentUserDemon = computed(() => {
   const seatId = currentUserTableSeatNumber.value
   if (!Number.isInteger(seatId) || seatId < 1) {
@@ -784,7 +802,7 @@ watch(
   },
   { immediate: true },
 )
-const tableSeatMenuBusy = computed(() => chairsUpdating.value || seatReleaseUpdating.value)
+const tableSeatMenuBusy = computed(() => chairsUpdating.value || seatReleaseUpdating.value || seatStateUpdating.value)
 watch(
   roomSeatIds,
   (nextSeatIds) => {
@@ -1102,13 +1120,22 @@ watch(
   { immediate: true },
 )
 const canDealRolesNow = computed(() => String(roomStatus.value ?? '').trim().toLowerCase() === 'wait:start')
+const isNominationActive = computed(() => {
+  const nominatorSeatId = Number(roomNomination.value?.nominator_seat_id ?? 0)
+  const nomineeSeatId = Number(roomNomination.value?.nominee_seat_id ?? 0)
+  return Number.isInteger(nominatorSeatId)
+    && Number.isInteger(nomineeSeatId)
+    && nominatorSeatId > 0
+    && nomineeSeatId > 0
+    && nominatorSeatId !== nomineeSeatId
+})
 
 function leaveGame() {
   playNavOpen.value = false
   leaveConfirmOpen.value = true
 }
 
-async function toggleRaisedHand() {
+async function toggleRaisedHand(options = {}) {
   if (!hasUserTableSeat.value) {
     return
   }
@@ -1122,8 +1149,31 @@ async function toggleRaisedHand() {
     return
   }
 
+  const nextHandRaised = !isCurrentUserHandRaised.value
+  const fromNomination = Boolean(options?.fromNomination || options?.source === 'nomination')
+  if (nextHandRaised && fromNomination && isCurrentUserDeadSeat.value && isCurrentUserDeadVoteUsed.value) {
+    return
+  }
+
   playNavOpen.value = false
-  await updateHandRaisedOnServer(!isCurrentUserHandRaised.value)
+  await updateHandRaisedOnServer(nextHandRaised, { fromNomination })
+}
+
+async function handleDeadVoteUsed(seatId) {
+  if (!isStorytellerUser.value) {
+    return
+  }
+
+  const normalizedSeatId = Number(seatId)
+  if (!Number.isInteger(normalizedSeatId) || normalizedSeatId < 1) {
+    return
+  }
+
+  if (roomDeadVoteUsedSeatIds.value.includes(normalizedSeatId)) {
+    return
+  }
+
+  await useDeadVoteOnServer(normalizedSeatId)
 }
 
 function closeLeaveConfirmModal() {
@@ -1962,6 +2012,16 @@ async function handleOccupiedSeatAction(payload) {
     return
   }
 
+  if (action === 'toggle-dead') {
+    await toggleRoomSeatDeadOnServer(seatId)
+    return
+  }
+
+  if (action === 'toggle-dead-vote') {
+    await toggleDeadVoteOnServer(seatId)
+    return
+  }
+
   if (action === 'set-seat-role') {
     openStorytellerSeatRoleModal(seatId)
     return
@@ -2085,7 +2145,7 @@ function handlePlayHotkeys(event) {
   }
 
   if (actionId === HOTKEY_ACTION_IDS.raiseHand) {
-    toggleRaisedHand()
+    toggleRaisedHand({ fromNomination: isNominationActive.value })
     return
   }
 
@@ -2339,6 +2399,8 @@ onBeforeUnmount(() => {
         :seat-token-roles="seatTokenRolesBySeatId"
         :seat-token-orders="tableSeatTokenOrders"
         :night-info-seat-states="visibleNightInfoSeatStates"
+        :dead-seat-ids="roomDeadSeatIds"
+        :dead-vote-used-seat-ids="roomDeadVoteUsedSeatIds"
         :is-night-phase="isNightPhase"
         :can-take-seat="isSpectatorUser"
         :taking-seat="seatUpdating"
@@ -2363,6 +2425,7 @@ onBeforeUnmount(() => {
         @nomination-mark="handleNominationMark"
         @nomination-close="handleNominationClose"
         @toggle-raised-hand="toggleRaisedHand"
+        @dead-vote-used="handleDeadVoteUsed"
       />
       <div v-else class="play-table-loader" role="status" aria-live="polite" aria-busy="true">
         <div class="play-table-loader-card">

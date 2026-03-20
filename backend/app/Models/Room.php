@@ -129,6 +129,7 @@ class Room extends Model
                 'role_id' => null,
                 'is_marked' => false,
                 'is_dead' => false,
+                'is_vote_used' => false,
             ];
         }
 
@@ -242,6 +243,7 @@ class Room extends Model
                 'role_id' => null,
                 'is_marked' => true,
                 'is_dead' => false,
+                'is_vote_used' => false,
             ];
         }
 
@@ -307,6 +309,7 @@ class Room extends Model
                     'role_id' => $this->normalizeRoleId($payload['role_id'] ?? $payload['role'] ?? null),
                     'is_marked' => (bool) ($payload['is_marked'] ?? $payload['marked'] ?? $payload['isMarked'] ?? false),
                     'is_dead' => (bool) ($payload['is_dead'] ?? $payload['dead'] ?? $payload['isDead'] ?? false),
+                    'is_vote_used' => (bool) ($payload['is_vote_used'] ?? $payload['vote_used'] ?? $payload['isVoteUsed'] ?? false),
                 ];
             }
         }
@@ -318,6 +321,7 @@ class Room extends Model
                     'role_id' => null,
                     'is_marked' => false,
                     'is_dead' => false,
+                    'is_vote_used' => false,
                 ];
             }
         }

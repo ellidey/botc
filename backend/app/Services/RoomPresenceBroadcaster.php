@@ -551,11 +551,13 @@ class RoomPresenceBroadcaster
                 $roleId = trim((string) ($seatPayload['role_id'] ?? $seatPayload['role'] ?? ''));
                 $isMarked = (bool) ($seatPayload['is_marked'] ?? $seatPayload['marked'] ?? false);
                 $isDead = (bool) ($seatPayload['is_dead'] ?? $seatPayload['dead'] ?? false);
+                $isVoteUsed = (bool) ($seatPayload['is_vote_used'] ?? $seatPayload['vote_used'] ?? false);
             } else {
                 $seatId = is_numeric($seatPayload) ? (int) $seatPayload : 0;
                 $roleId = '';
                 $isMarked = false;
                 $isDead = false;
+                $isVoteUsed = false;
             }
 
             if ($seatId < 1 || $seatId > 20) {
@@ -567,6 +569,7 @@ class RoomPresenceBroadcaster
                 'role_id' => $roleId !== '' ? $roleId : null,
                 'is_marked' => $isMarked,
                 'is_dead' => $isDead,
+                'is_vote_used' => $isVoteUsed,
             ];
         }
 

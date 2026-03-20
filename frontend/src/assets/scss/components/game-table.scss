@@ -110,6 +110,13 @@
     color: rgba(var(--color-text-rgb), 0.78);
   }
 
+  &.is-dead .table-player-avatar {
+    border-color: rgba(var(--color-border-rgb), 0.78);
+    box-shadow:
+      inset 0 0 0 1px rgba(0, 0, 0, 0.18),
+      0 0 0 1px rgba(255, 255, 255, 0.03);
+  }
+
   &.is-dimmed-by-nomination {
     opacity: 1;
     filter: none;
@@ -341,6 +348,33 @@
     drop-shadow(0 1px 2px rgba(0, 0, 0, 0.72))
     drop-shadow(0 0 10px rgba(var(--color-accent-rgb), 0.26));
   animation: table-seat-token-mark-in 0.22s ease-out;
+}
+
+.table-seat-token-shroud {
+  position: absolute;
+  left: 50%;
+  top: 25%;
+  width: 50%;
+  opacity: 0.8;
+  height: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 3;
+  pointer-events: none;
+  object-fit: contain;
+  filter:
+    drop-shadow(0 2px 6px rgba(0, 0, 0, 0.56))
+    drop-shadow(0 0 10px rgba(0, 0, 0, 0.26));
+  animation: table-seat-token-mark-in 0.22s ease-out;
+
+  &.is-vote-used {
+    filter:
+      grayscale(1)
+      saturate(0)
+      brightness(0.78)
+      contrast(1.06)
+      drop-shadow(0 2px 6px rgba(0, 0, 0, 0.56))
+      drop-shadow(0 0 10px rgba(0, 0, 0, 0.26));
+  }
 }
 
 .table-seat-token-mark-icon {

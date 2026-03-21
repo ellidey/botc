@@ -1,0 +1,227 @@
+.side-spoiler {
+  position: relative;
+  width: 100%;
+  min-height: 50px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-m);
+  background: var(--play-card-bg-strong, rgba(var(--color-surface-2-rgb), 0.94));
+  box-shadow: var(--shadow-soft);
+  overflow: hidden;
+  z-index: 70;
+  display: flex;
+  flex-direction: column;
+}
+
+.legends-spoiler {
+  flex: 0 0 auto;
+  min-height: 50px;
+  height: auto;
+  max-height: none;
+
+  &.is-open {
+    overflow: visible;
+    z-index: 78;
+  }
+}
+
+.spoiler-head {
+  min-height: 50px;
+  padding: 9px 8px;
+  border-bottom: 1px solid var(--color-border);
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+}
+
+.spoiler-head-button {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--color-text);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.22s ease;
+
+  &:hover {
+    background: var(--play-card-bg-soft, rgba(var(--color-accent-rgb), 0.12));
+  }
+
+  &:focus-visible {
+    outline: 1px solid rgba(var(--color-accent-rgb), 0.7);
+    outline-offset: -1px;
+  }
+}
+
+.spoiler-title {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: opacity 0.26s ease, transform 0.32s ease;
+
+  i {
+    color: var(--color-accent);
+  }
+}
+
+.spoiler-body {
+  flex: 0 0 auto;
+  min-height: 0;
+  overflow: hidden;
+  padding: 8px;
+  opacity: 1;
+  transform: translateX(0);
+  max-height: none;
+  transition:
+    max-height 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.26s ease,
+    transform 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    padding 0.26s ease;
+}
+
+.legends-spoiler.is-open .spoiler-body {
+  overflow: visible;
+}
+
+.legends-spoiler:not(.is-open) .spoiler-body {
+  max-height: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+  opacity: 0;
+  transform: translateY(-6px);
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.legends-spoiler:not(.is-open) .spoiler-head {
+  border-bottom-color: transparent;
+}
+
+.legends-spoiler:not(.is-open) {
+  height: 50px;
+  max-height: 50px;
+}
+
+.legends-grid {
+  --token-size: clamp(86px, 8vw, 108px);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 12px;
+
+  &.is-centered {
+    justify-content: center;
+  }
+}
+
+.legend-token-button,
+.legend-add-button {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.legend-token-button {
+  cursor: pointer;
+}
+
+.legend-token-item {
+  position: relative;
+  display: inline-flex;
+}
+
+.legend-add-button {
+  flex: 0 0 auto;
+  width: var(--token-size);
+  height: var(--token-size);
+  border: 1px dashed rgba(var(--color-accent-rgb), 0.34);
+  border-radius: 50%;
+  background: rgba(var(--color-accent-rgb), 0.08);
+  color: var(--color-text-muted);
+  cursor: pointer;
+  transition: border-color 0.2s ease, background-color 0.2s ease, color 0.2s ease, transform 0.2s ease;
+
+  i {
+    font-size: 28px;
+    line-height: 1;
+  }
+
+  &:hover {
+    color: var(--color-text);
+    border-color: rgba(var(--color-accent-rgb), 0.6);
+    background: rgba(var(--color-accent-rgb), 0.14);
+    transform: translateY(-1px);
+  }
+}
+
+.legend-context-menu {
+  position: fixed;
+  min-width: max-content;
+  padding: 6px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: rgba(var(--color-surface-2-rgb), 0.98);
+  box-shadow: var(--shadow-soft);
+  z-index: 120;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+}
+
+.legend-context-action {
+  width: 100%;
+  min-height: 34px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--color-text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.2s ease, color 0.2s ease;
+
+  &:disabled {
+    opacity: 0.6;
+    cursor: default;
+  }
+}
+
+.legend-context-action--deal {
+  i {
+    font-size: 15px;
+    color: rgba(var(--color-accent-rgb), 0.92);
+  }
+
+  &:hover:not(:disabled) {
+    background: rgba(var(--color-accent-rgb), 0.12);
+    color: var(--color-text);
+  }
+}
+
+.legend-context-action--remove {
+  i {
+    font-size: 15px;
+    color: rgba(217, 97, 97, 0.92);
+  }
+
+  &:hover:not(:disabled) {
+    background: rgba(217, 97, 97, 0.12);
+    color: var(--color-text);
+  }
+}

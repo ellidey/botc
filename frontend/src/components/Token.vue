@@ -1,5 +1,5 @@
-﻿<script setup>
-import { computed, onBeforeUnmount, onMounted, ref, useAttrs } from 'vue'
+<script setup>
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useAttrs } from 'vue'
 import tokenImage from '@/assets/image/token.png'
 
 const props = defineProps({
@@ -9,7 +9,7 @@ const props = defineProps({
   },
   team: {
     type: String,
-    default: 'townsfolk'
+    default: 'townsfolk',
   },
   imageSrc: {
     type: String,
@@ -38,12 +38,14 @@ const attrs = useAttrs()
 const arcPathId = `token-arc-${Math.random().toString(36).slice(2, 10)}`
 const tooltipId = `token-tooltip-${Math.random().toString(36).slice(2, 10)}`
 const tokenElement = ref(null)
+const tooltipElement = ref(null)
 const tooltipVisible = ref(false)
 const tooltipPosition = ref({
   left: 0,
   top: 0,
   maxWidth: 320,
   placement: 'top',
+  arrowLeft: 0,
 })
 const hasTooltip = computed(() => Boolean(props.tooltip && props.tooltip.trim().length))
 const normalizedOrderLabel = computed(() => String(props.orderLabel ?? '').trim())
@@ -51,34 +53,60 @@ const hasOrderLabel = computed(() => normalizedOrderLabel.value.length > 0)
 
 function updateTooltipPosition() {
   const element = tokenElement.value
-  if (!element) return
+  const tooltip = tooltipElement.value
+  if (!(element instanceof HTMLElement) || !(tooltip instanceof HTMLElement)) {
+    return
+  }
 
   const rect = element.getBoundingClientRect()
   const viewportWidth = window.innerWidth
   const viewportHeight = window.innerHeight
   const margin = 12
   const maxWidth = Math.min(340, viewportWidth - margin * 2)
+  const tooltipRect = tooltip.getBoundingClientRect()
+  const tooltipWidth = Math.min(tooltipRect.width || maxWidth, maxWidth)
+  const tooltipHeight = tooltipRect.height || 0
+  const centerX = rect.left + (rect.width / 2)
 
-  let placement = 'top'
-  if (rect.top < 150 && rect.bottom + 150 < viewportHeight) {
+  const canFitTop = rect.top - tooltipHeight - margin >= margin
+  const canFitBottom = rect.bottom + tooltipHeight + margin <= viewportHeight - margin
+
+  let placement = canFitTop || !canFitBottom ? 'top' : 'bottom'
+  let left = centerX - (tooltipWidth / 2)
+  left = Math.max(margin, Math.min(left, viewportWidth - tooltipWidth - margin))
+
+  let top = placement === 'top'
+    ? rect.top - tooltipHeight - 12
+    : rect.bottom + 12
+
+  if (placement === 'top' && top < margin) {
     placement = 'bottom'
+    top = Math.min(rect.bottom + 12, viewportHeight - tooltipHeight - margin)
+  } else if (placement === 'bottom' && top + tooltipHeight > viewportHeight - margin) {
+    placement = 'top'
+    top = Math.max(margin, rect.top - tooltipHeight - 12)
   }
 
-  const left = Math.min(Math.max(rect.left + rect.width / 2, margin + 20), viewportWidth - margin - 20)
-  const top = placement === 'top' ? rect.top - 10 : rect.bottom + 10
+  const arrowLeft = Math.max(18, Math.min(centerX - left, tooltipWidth - 18))
 
   tooltipPosition.value = {
     left,
     top,
     maxWidth,
     placement,
+    arrowLeft,
   }
 }
 
 function showTooltip() {
-  if (!hasTooltip.value) return
-  updateTooltipPosition()
+  if (!hasTooltip.value) {
+    return
+  }
+
   tooltipVisible.value = true
+  void nextTick(() => {
+    updateTooltipPosition()
+  })
 }
 
 function hideTooltip() {
@@ -91,7 +119,10 @@ function handleClick() {
 }
 
 function handleViewportChange() {
-  if (!tooltipVisible.value) return
+  if (!tooltipVisible.value) {
+    return
+  }
+
   updateTooltipPosition()
 }
 
@@ -137,6 +168,7 @@ onBeforeUnmount(() => {
     <transition name="token-tooltip-fade">
       <div
         v-if="tooltipVisible && hasTooltip"
+        ref="tooltipElement"
         :id="tooltipId"
         class="token-tooltip"
         :class="`is-${tooltipPosition.placement}`"
@@ -144,6 +176,7 @@ onBeforeUnmount(() => {
           left: `${tooltipPosition.left}px`,
           top: `${tooltipPosition.top}px`,
           maxWidth: `${tooltipPosition.maxWidth}px`,
+          '--token-tooltip-arrow-left': `${tooltipPosition.arrowLeft}px`,
         }"
         role="tooltip"
       >
@@ -154,9 +187,3 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped lang="scss" src="@/assets/scss/components/token.scss"></style>
-
-
-
-
-
-

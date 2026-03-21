@@ -68,6 +68,12 @@ const hotkeyActions = [
     storytellerOnly: true,
   },
   {
+    id: HOTKEY_ACTION_IDS.legends,
+    label: 'Открыть легенды',
+    note: 'Только ведущий',
+    storytellerOnly: true,
+  },
+  {
     id: HOTKEY_ACTION_IDS.dealRoles,
     label: 'Открыть раздачу ролей',
     note: 'Только ведущий',
@@ -154,6 +160,8 @@ function getDefaultHotkeyByActionId(actionId) {
       return 'KeyZ'
     case HOTKEY_ACTION_IDS.script:
       return 'Digit0'
+    case HOTKEY_ACTION_IDS.legends:
+      return 'Digit4'
     case HOTKEY_ACTION_IDS.dealRoles:
       return 'Digit3'
     case HOTKEY_ACTION_IDS.timeOfDay:

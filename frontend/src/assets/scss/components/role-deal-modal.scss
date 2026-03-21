@@ -173,23 +173,85 @@
   justify-content: center;
 }
 
+.role-deal-token-shell {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
 .role-deal-token {
   --token-size: 100px;
   flex: 0 0 auto;
+}
+
+.role-deal-token-counter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 6px;
+  border: 1px solid rgba(var(--color-border-rgb), 0.74);
+  border-radius: 999px;
+  background: rgba(var(--color-surface-rgb), 0.84);
+}
+
+.role-deal-token-counter-button {
+  width: 24px;
+  height: 24px;
+  border: 1px solid rgba(var(--color-border-rgb), 0.76);
+  border-radius: 999px;
+  background: rgba(var(--color-accent-rgb), 0.1);
+  color: var(--color-text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: border-color 0.2s ease, background-color 0.2s ease, color 0.2s ease;
+
+  &:hover:not(:disabled) {
+    border-color: rgba(var(--color-accent-rgb), 0.56);
+    background: rgba(var(--color-accent-rgb), 0.18);
+  }
+
+  &:disabled {
+    opacity: 0.42;
+    cursor: default;
+  }
+}
+
+.role-deal-token-counter-value {
+  min-width: 12px;
+  text-align: center;
+  font-size: 12px;
+  line-height: 1;
+  font-weight: 700;
+  color: var(--color-text);
 }
 
 .role-deal-actions {
   border-top: 1px solid var(--color-border);
   padding: 10px 12px;
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.role-deal-warning-stack {
+  min-width: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
   gap: 8px;
 }
 
 .role-deal-warning {
   margin: 0;
   min-width: 0;
-  flex: 1 1 auto;
+  width: 100%;
+  max-width: none;
   padding: 8px 10px;
   border: 1px solid rgba(var(--color-danger-rgb), 0.45);
   border-radius: 7px;
@@ -201,10 +263,10 @@
 }
 
 .role-deal-actions-buttons {
-  margin-left: auto;
   flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
+  justify-content: flex-start;
   gap: 8px;
 }
 
@@ -243,17 +305,8 @@
 }
 
 @media (max-width: 1140px) {
-  .role-deal-actions {
-    flex-wrap: wrap;
-  }
-
-  .role-deal-warning {
-    flex: 1 1 100%;
-  }
-
   .role-deal-actions-buttons {
-    margin-left: 0;
-    width: 100%;
-    justify-content: flex-end;
+    width: auto;
+    justify-content: flex-start;
   }
 }

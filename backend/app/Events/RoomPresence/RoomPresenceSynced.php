@@ -20,6 +20,7 @@ class RoomPresenceSynced implements ShouldBroadcastNow
      * @param  array<string, mixed>|null  $updatedMember
      * @param  array<int, int>  $tableSeatIds
      * @param  array<int|string, string>  $seatTokenRoles
+     * @param  array<int, array<string, mixed>>  $fabled
      */
     public function __construct(
         public int $roomId,
@@ -30,6 +31,7 @@ class RoomPresenceSynced implements ShouldBroadcastNow
         public array $tableState,
         public array $tableSeatIds,
         public array $seatTokenRoles = [],
+        public array $fabled = [],
         public ?array $updatedMember = null,
     ) {
     }
@@ -68,6 +70,7 @@ class RoomPresenceSynced implements ShouldBroadcastNow
             'table_state' => $this->tableState,
             'table_seat_ids' => $this->tableSeatIds,
             'seat_token_roles' => $this->seatTokenRoles,
+            'fabled' => $this->fabled,
             'updated_member' => $this->updatedMember,
             'timestamp' => now()->toIso8601String(),
         ];

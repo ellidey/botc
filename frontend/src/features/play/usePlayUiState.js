@@ -4,6 +4,7 @@ export function usePlayUiState() {
   const voiceOpen = ref(true)
   const chatOpen = ref(false)
   const bluffsOpen = ref(false)
+  const legendsOpen = ref(false)
   const playNavOpen = ref(false)
 
   const speakerEnabled = ref(true)
@@ -23,10 +24,12 @@ export function usePlayUiState() {
     const nextVoiceState = target === 'voice' ? !voiceOpen.value : false
     const nextChatState = target === 'chat' ? !chatOpen.value : false
     const nextBluffsState = target === 'bluffs' ? !bluffsOpen.value : false
+    const nextLegendsState = target === 'legends' ? !legendsOpen.value : false
 
     voiceOpen.value = nextVoiceState
     chatOpen.value = nextChatState
     bluffsOpen.value = nextBluffsState
+    legendsOpen.value = nextLegendsState
   }
 
   function openSettingsModal() {
@@ -84,6 +87,7 @@ export function usePlayUiState() {
     voiceOpen,
     chatOpen,
     bluffsOpen,
+    legendsOpen,
     playNavOpen,
     speakerEnabled,
     microphoneEnabled,

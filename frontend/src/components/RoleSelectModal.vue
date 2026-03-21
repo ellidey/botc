@@ -15,6 +15,10 @@ const props = defineProps({
     type: [String, Number],
     default: null,
   },
+  dimmedRoleIds: {
+    type: Array,
+    default: () => [],
+  },
   modalTitle: {
     type: String,
     default: 'Выбрать роль для блефа',
@@ -36,10 +40,22 @@ function normalizeSelectableRoleId(value) {
 
 const selectedRoleIdNormalized = computed(() => normalizeSelectableRoleId(props.selectedRoleId))
 const isClearSelected = computed(() => selectedRoleIdNormalized.value === null)
+const dimmedRoleIdsSet = computed(() =>
+  new Set(
+    (Array.isArray(props.dimmedRoleIds) ? props.dimmedRoleIds : [])
+      .map((value) => normalizeSelectableRoleId(value))
+      .filter((value) => value !== null),
+  ),
+)
 
 function isSelectedRole(roleId) {
   const normalizedRoleId = normalizeSelectableRoleId(roleId)
   return normalizedRoleId !== null && selectedRoleIdNormalized.value === normalizedRoleId
+}
+
+function isDimmedRole(roleId) {
+  const normalizedRoleId = normalizeSelectableRoleId(roleId)
+  return normalizedRoleId !== null && dimmedRoleIdsSet.value.has(normalizedRoleId)
 }
 
 const groupedCharacters = computed(() =>
@@ -131,7 +147,10 @@ watch(
             <section v-for="group in groupedCharacters" :key="group.team" class="role-group">
               <ul class="role-token-grid">
                 <li v-for="character in group.characters" :key="character.id">
-                  <div class="role-token-item" :class="{ active: isSelectedRole(character.id), [group.team]: true }">
+                  <div
+                    class="role-token-item"
+                    :class="{ active: isSelectedRole(character.id), 'is-dimmed': isDimmedRole(character.id), [group.team]: true }"
+                  >
                     <Token
                       :team="character.team"
                       :aria-label="`Выбрать роль ${character.name}`"
@@ -151,7 +170,10 @@ watch(
             <section class="role-group">
               <ul class="role-token-grid">
                 <li v-for="traveler in travelerCharacters" :key="traveler.tokenRoleId">
-                  <div class="role-token-item traveler" :class="{ active: isSelectedRole(traveler.tokenRoleId) }">
+                  <div
+                    class="role-token-item traveler"
+                    :class="{ active: isSelectedRole(traveler.tokenRoleId), 'is-dimmed': isDimmedRole(traveler.tokenRoleId) }"
+                  >
                     <Token
                       team="traveler"
                       :aria-label="`Выбрать роль ${traveler.name}`"

@@ -21,6 +21,7 @@ import SettingsModal from '@/components/SettingsModal.vue'
 import VoiceSpoiler from '@/components/VoiceSpoiler.vue'
 import ChatSpoiler from '@/components/ChatSpoiler.vue'
 import BluffsSpoiler from '@/components/BluffsSpoiler.vue'
+import LegendsSpoiler from '@/components/LegendsSpoiler.vue'
 import GameTable from '@/components/GameTable.vue'
 import HandRaiseIcon from '@/components/HandRaiseIcon.vue'
 import ParticipantsModal from '@/components/ParticipantsModal.vue'
@@ -33,9 +34,11 @@ import LeaveGameConfirmModal from '@/components/LeaveGameConfirmModal.vue'
 import TimeOfDayModal from '@/components/TimeOfDayModal.vue'
 import WakeInfoModal from '@/components/WakeInfoModal.vue'
 import NightInfoExchangeModal from '@/components/NightInfoExchangeModal.vue'
+import FabledSelectModal from '@/components/FabledSelectModal.vue'
 import { usePlayUiState } from '@/features/play/usePlayUiState'
 import { usePlayChat } from '@/features/play/usePlayChat'
 import { usePlayBluffs } from '@/features/play/usePlayBluffs'
+import { usePlayLegends } from '@/features/play/usePlayLegends'
 import { usePlayRoom } from '@/features/play/usePlayRoom'
 import { useSeatTokenRoles } from '@/features/play/useSeatTokenRoles'
 
@@ -85,6 +88,7 @@ const {
   voiceOpen,
   chatOpen,
   bluffsOpen,
+  legendsOpen,
   playNavOpen,
   speakerEnabled,
   microphoneEnabled,
@@ -144,6 +148,7 @@ const {
   roomTimerFormatted,
   availableScripts,
   availableTravelers,
+  availableFabled,
   isStorytellerUser,
   isSpectatorUser,
   handleStorytellerAvatarError,
@@ -155,7 +160,9 @@ const {
   clearRoomPresenceChannel,
   loadAvailableScripts,
   loadAvailableTravelers,
+  loadAvailableFabled,
   updateRoomScriptOnServer,
+  updateRoomFabledOnServer,
   updateRoomStatusOnServer,
   updateRoomTimerOnServer,
   clearRoomTimerOnServer,
@@ -176,6 +183,7 @@ const {
   leaveSeatOnServer,
   releaseSeatForUserOnServer,
   leaveRoomOnServer,
+  roomFabled,
 } = usePlayRoom({
   authStore,
   roomIdentifier,
@@ -284,8 +292,72 @@ const {
 clearAllBluffsHandler = clearBluffs
 
 const {
+  legendsModalOpen,
+  legendsUpdating,
+  selectedLegendIds,
+  selectedLegends,
+  legendDisplaySlots,
+  openLegendsModal,
+  closeLegendsModal,
+  toggleLegendSelection,
+  removeLegendSelection,
+} = usePlayLegends(availableFabled, roomFabled, {
+  updateLegendIds: updateRoomFabledOnServer,
+})
+
+function isGardenerLegend(legend) {
+  if (!legend || typeof legend !== 'object') {
+    return false
+  }
+
+  const normalizedName = String(legend.name ?? '').trim().toLowerCase()
+  const normalizedImage = String(legend.image ?? '').trim().toLowerCase()
+  return normalizedName === 'садовник'
+    || normalizedName === 'gardener'
+    || normalizedImage.includes('/gardener.')
+    || normalizedImage.endsWith('gardener.webp')
+}
+
+function isPopeLegend(legend) {
+  if (!legend || typeof legend !== 'object') {
+    return false
+  }
+
+  const normalizedName = String(legend.name ?? '').trim().toLowerCase()
+  const normalizedImage = String(legend.image ?? '').trim().toLowerCase()
+  return normalizedName === 'папа'
+    || normalizedName === 'pope'
+    || normalizedImage.includes('/pope.')
+    || normalizedImage.endsWith('pope.webp')
+}
+
+function isTorLegend(legend) {
+  if (!legend || typeof legend !== 'object') {
+    return false
+  }
+
+  const normalizedName = String(legend.name ?? '').trim().toLowerCase()
+  const normalizedImage = String(legend.image ?? '').trim().toLowerCase()
+  return normalizedName === 'тор'
+    || normalizedName === 'tor'
+    || normalizedImage.includes('/tor.')
+    || normalizedImage.endsWith('tor.webp')
+}
+
+const isGardenerLegendActive = computed(() => roomFabled.value.some((legend) => isGardenerLegend(legend)))
+const isPopeLegendActive = computed(() => roomFabled.value.some((legend) => isPopeLegend(legend)))
+const isTorLegendActive = computed(() => roomFabled.value.some((legend) => isTorLegend(legend)))
+const gardenerLegendIds = computed(() =>
+  roomFabled.value
+    .filter((legend) => isGardenerLegend(legend))
+    .map((legend) => Number(legend.id))
+    .filter((legendId) => Number.isInteger(legendId) && legendId > 0),
+)
+
+const {
   seatTokenRolesBySeatId,
   seatTokenRoleModalOpen,
+  activeSeatTokenSeatId,
   selectedSeatTokenRoleId,
   seatTokenRoleModalTitle,
   openSeatTokenRoleModal,
@@ -300,6 +372,29 @@ const {
   fallbackSeatRoleIds: roomSeatTokenRoleIds,
 })
 clearAllSeatTokenRolesHandler = clearAllSeatTokenRoles
+
+function buildDimmedSeatRoleIds(activeSeatId) {
+  const normalizedActiveSeatId = Number(activeSeatId)
+
+  return Object.entries(roomSeatTokenRoleIds.value ?? {})
+    .filter(([seatKey, roleId]) => {
+      const seatId = Number(seatKey)
+      if (!Number.isInteger(seatId) || seatId < 1) {
+        return false
+      }
+
+      if (Number.isInteger(normalizedActiveSeatId) && seatId === normalizedActiveSeatId) {
+        return false
+      }
+
+      return String(roleId ?? '').trim().length > 0
+    })
+    .map(([, roleId]) => String(roleId ?? '').trim())
+    .filter((roleId) => roleId.length > 0)
+}
+
+const seatTokenRoleModalDimmedRoleIds = computed(() => buildDimmedSeatRoleIds(activeSeatTokenSeatId.value))
+const storytellerSeatRoleModalDimmedRoleIds = computed(() => buildDimmedSeatRoleIds(storytellerSeatRoleSeatId.value))
 
 const storytellerSeatRoleModalOpen = ref(false)
 const storytellerSeatRoleSeatId = ref(null)
@@ -365,7 +460,13 @@ async function assignStorytellerSeatRole(roleId) {
   const nextSeatRoleMap = { ...(roomSeatTokenRoleIds.value ?? {}) }
   nextSeatRoleMap[seatId] = normalizedRoleId
 
-  const updatedSeatRoleMap = await updateRoomSeatTokenRolesOnServer(nextSeatRoleMap)
+  const shouldKeepAssignedRoleHidden = isTorLegendActive.value
+    || (isGardenerLegendActive.value && isWaitStartStatus.value)
+
+  const updatedSeatRoleMap = await updateRoomSeatTokenRolesOnServer(nextSeatRoleMap, {
+    revealSeatIds: shouldKeepAssignedRoleHidden ? [] : [seatId],
+    hiddenSeatIds: shouldKeepAssignedRoleHidden ? [seatId] : [],
+  })
   if (updatedSeatRoleMap && typeof updatedSeatRoleMap === 'object') {
     closeStorytellerSeatRoleModal()
   }
@@ -612,6 +713,60 @@ const bluffSelectableRoles = computed(() => {
   })
 })
 const canSeeBluffsSpoiler = computed(() => isStorytellerUser.value || isCurrentUserDemon.value)
+const canSeeLegendsSpoiler = computed(() => isStorytellerUser.value || selectedLegends.value.length > 0)
+const selectedLegendIdsKey = computed(() => selectedLegendIds.value.join(','))
+const legendsSelectionInitialized = ref(false)
+const roleDealAnimationKey = ref(0)
+const roleDealAnimationReady = ref(false)
+const lastAnimatedRoleDealGameUuid = ref('')
+
+function openLegendsSpoilerPanel() {
+  voiceOpen.value = false
+  chatOpen.value = false
+  bluffsOpen.value = false
+  legendsOpen.value = true
+}
+
+watch(
+  selectedLegendIdsKey,
+  (nextValue, previousValue) => {
+    if (!legendsSelectionInitialized.value) {
+      legendsSelectionInitialized.value = true
+      return
+    }
+
+    if (nextValue === previousValue) {
+      return
+    }
+
+    openLegendsSpoilerPanel()
+  },
+)
+watch(
+  () => [roomGameUuid.value, roomStatus.value],
+  ([nextGameUuid, nextStatus]) => {
+    const normalizedGameUuid = String(nextGameUuid ?? '').trim()
+    const normalizedStatus = String(nextStatus ?? '').trim().toLowerCase()
+
+    if (!roleDealAnimationReady.value) {
+      if (normalizedStatus || normalizedGameUuid) {
+        roleDealAnimationReady.value = true
+      }
+      return
+    }
+
+    if (!normalizedGameUuid || normalizedStatus !== 'wait:first_night') {
+      return
+    }
+
+    if (lastAnimatedRoleDealGameUuid.value === normalizedGameUuid) {
+      return
+    }
+
+    lastAnimatedRoleDealGameUuid.value = normalizedGameUuid
+    roleDealAnimationKey.value += 1
+  },
+)
 const storytellerNightInfoSeatIds = computed(() =>
   roomNightInfoSeatIds.value
     .map((seatId) => Number(seatId))
@@ -982,12 +1137,40 @@ const roomStatusLabel = computed(() => {
 })
 
 const isWaitStartStatus = computed(() => roomStatusMeta.value.type === 'wait-start')
-const timeOfDayBlockedMessage = 'Вы должны раздать роли игрокам для перехода в ночную фазу.'
+const hasDistributedRolesForAllSeats = computed(() => {
+  const seatCount = tableSeatIds.value.length
+  if (seatCount < 1) {
+    return false
+  }
+
+  return Object.keys(roomSeatTokenRoleIds.value ?? {}).length >= seatCount
+})
+const canStartFirstNightFromWaitStart = computed(() =>
+  isGardenerLegendActive.value && hasDistributedRolesForAllSeats.value,
+)
+const timeOfDayBlockedMessage = computed(() => {
+  if (isWaitStartStatus.value && isGardenerLegendActive.value) {
+    return 'При активной легенде «Садовник» сначала выполните скрытую раздачу ролей. После этого можно перейти в первую ночь вручную.'
+  }
+
+  return 'Вы должны раздать роли игрокам для перехода в ночную фазу.'
+})
 
 const timeOfDayModalActions = computed(() => {
   const meta = roomStatusMeta.value
   if (meta.type === 'wait-start') {
-    return []
+    if (!canStartFirstNightFromWaitStart.value) {
+      return []
+    }
+
+    return [
+      {
+        id: 'to-night-1',
+        status: 'night:1',
+        label: 'Перейти в ночь 1',
+        kind: 'primary',
+      },
+    ]
   }
 
   if (meta.type === 'wait-first-night') {
@@ -1059,7 +1242,9 @@ const timeOfDayModalDescription = computed(() => {
   }
 
   if (isWaitStartStatus.value) {
-    return timeOfDayBlockedMessage
+    return canStartFirstNightFromWaitStart.value
+      ? 'Скрытая раздача ролей завершена. Можно начать первую ночь, не раскрывая роли игрокам.'
+      : timeOfDayBlockedMessage.value
   }
 
   if (roomStatusMeta.value.type === 'wait-first-night') {
@@ -1118,6 +1303,14 @@ watch(
     void preloadStorytellerNightInfoHistories()
   },
   { immediate: true },
+)
+watch(
+  roomIdentifier,
+  () => {
+    roleDealAnimationReady.value = false
+    roleDealAnimationKey.value = 0
+    lastAnimatedRoleDealGameUuid.value = ''
+  },
 )
 const canDealRolesNow = computed(() => String(roomStatus.value ?? '').trim().toLowerCase() === 'wait:start')
 const isNominationActive = computed(() => {
@@ -1214,6 +1407,42 @@ function handleBluffSlotSelect(slotIndex) {
   }
 
   openRoleSelect(slotIndex)
+}
+
+async function handleLegendDealRoles(legendId) {
+  if (!isStorytellerUser.value || seatTokenRolesUpdating.value) {
+    return
+  }
+
+  const normalizedLegendId = Number(legendId)
+  if (!gardenerLegendIds.value.includes(normalizedLegendId)) {
+    return
+  }
+
+  const seatIds = [...tableSeatIds.value]
+    .map((value) => Number(value))
+    .filter((value) => Number.isInteger(value) && value > 0)
+    .sort((left, right) => left - right)
+  if (seatIds.length === 0) {
+    return
+  }
+
+  const nextSeatRoleMap = {}
+  seatIds.forEach((seatId) => {
+    const roleId = String(roomSeatTokenRoleIds.value?.[seatId] ?? '').trim()
+    if (roleId) {
+      nextSeatRoleMap[seatId] = roleId
+    }
+  })
+
+  if (Object.keys(nextSeatRoleMap).length !== seatIds.length) {
+    return
+  }
+
+  await updateRoomSeatTokenRolesOnServer(nextSeatRoleMap, {
+    setStatusFirstNight: true,
+    revealSeatIds: seatIds,
+  })
 }
 
 function normalizeNightInfoPayload(nightInfo) {
@@ -1701,8 +1930,8 @@ async function handleTimeOfDayAction(nextStatus) {
     return
   }
 
-  if (isWaitStartStatus.value || timeOfDayModalActions.value.length === 0) {
-    timeOfDayStatusMessage.value = timeOfDayBlockedMessage
+  if ((isWaitStartStatus.value && !canStartFirstNightFromWaitStart.value) || timeOfDayModalActions.value.length === 0) {
+    timeOfDayStatusMessage.value = timeOfDayBlockedMessage.value
     return
   }
 
@@ -1842,7 +2071,9 @@ async function handleDistributeRoles(payload) {
   })
 
   const updatedSeatRoleMap = await updateRoomSeatTokenRolesOnServer(nextSeatRoleMap, {
-    setStatusFirstNight: true,
+    setStatusFirstNight: !isGardenerLegendActive.value,
+    revealSeatIds: isGardenerLegendActive.value || isTorLegendActive.value ? [] : seatIds,
+    hiddenSeatIds: isGardenerLegendActive.value || isTorLegendActive.value ? seatIds : [],
   })
   if (updatedSeatRoleMap && typeof updatedSeatRoleMap === 'object') {
     roleDealModalOpen.value = false
@@ -2168,6 +2399,11 @@ function handlePlayHotkeys(event) {
     return
   }
 
+  if (actionId === HOTKEY_ACTION_IDS.legends) {
+    openLegendsModal()
+    return
+  }
+
   if (actionId === HOTKEY_ACTION_IDS.dealRoles) {
     handleOpenRoleDealModal()
     return
@@ -2182,6 +2418,7 @@ onMounted(async () => {
   window.addEventListener('keydown', handlePlayHotkeys)
   await loadStorytellerInfo()
   await loadRoomPresence()
+  await loadAvailableFabled()
   await loadAvailableTravelers()
 })
 
@@ -2197,7 +2434,13 @@ onBeforeUnmount(() => {
 <template>
   <section
     class="play-page"
-    :class="{ 'voice-open': voiceOpen, 'chat-open': chatOpen, 'bluffs-open': canSeeBluffsSpoiler && bluffsOpen, 'is-night-phase': isNightPhase }"
+    :class="{
+      'voice-open': voiceOpen,
+      'chat-open': chatOpen,
+      'bluffs-open': canSeeBluffsSpoiler && bluffsOpen,
+      'legends-open': canSeeLegendsSpoiler && legendsOpen,
+      'is-night-phase': isNightPhase,
+    }"
   >
     <aside class="left-rail">
       <div class="storyteller-seat" :class="{ 'is-offline': storytellerIsOffline }" aria-label="Место ведущего">
@@ -2248,6 +2491,20 @@ onBeforeUnmount(() => {
         :slots="bluffDisplaySlots"
         @toggle="toggleLeftSpoiler('bluffs')"
         @select-slot="handleBluffSlotSelect"
+      />
+
+      <LegendsSpoiler
+        v-if="canSeeLegendsSpoiler"
+        :open="legendsOpen"
+        :legends="legendDisplaySlots"
+        :can-manage="isStorytellerUser"
+        :submitting="legendsUpdating || seatTokenRolesUpdating"
+        :dealable-legend-ids="gardenerLegendIds"
+        :can-deal-roles="isWaitStartStatus && hasDistributedRolesForAllSeats"
+        @toggle="toggleLeftSpoiler('legends')"
+        @open-picker="openLegendsModal"
+        @remove-legend="removeLegendSelection"
+        @deal-roles="handleLegendDealRoles"
       />
     </aside>
 
@@ -2414,6 +2671,7 @@ onBeforeUnmount(() => {
         :persistent-marked-seat-ids="roomMarkedSeatIds"
         :nomination-syncing="nominationUpdating"
         :hand-updating="handUpdating"
+        :role-deal-animation-key="roleDealAnimationKey"
         :wake-seat-pick-active="isNightInfoSeatPickerActive"
         @take-seat="takeSeat"
         @remove-seat="handleRemoveSeatFromTable"
@@ -2472,6 +2730,7 @@ onBeforeUnmount(() => {
       :characters="roomScriptRoles"
       :travelers="availableTravelers"
       :selected-role-id="selectedSeatTokenRoleId"
+      :dimmed-role-ids="seatTokenRoleModalDimmedRoleIds"
       :modal-title="seatTokenRoleModalTitle"
       @close="closeSeatTokenRoleModal"
       @select-role="setSeatTokenRoleForActiveSeat"
@@ -2482,10 +2741,19 @@ onBeforeUnmount(() => {
       :characters="roomScriptRoles"
       :travelers="availableTravelers"
       :selected-role-id="storytellerSeatRoleSelectedId"
+      :dimmed-role-ids="storytellerSeatRoleModalDimmedRoleIds"
       :modal-title="storytellerSeatRoleModalTitle"
       @close="closeStorytellerSeatRoleModal"
       @select-role="assignStorytellerSeatRole"
       @clear-role="clearStorytellerSeatRole"
+    />
+    <FabledSelectModal
+      v-if="legendsModalOpen && isStorytellerUser"
+      :legends="availableFabled"
+      :selected-legend-ids="selectedLegendIds"
+      :submitting="legendsUpdating"
+      @close="closeLegendsModal"
+      @toggle-legend="toggleLegendSelection"
     />
 
     <SettingsModal v-if="settingsModalOpen" @close="settingsModalOpen = false" />
@@ -2510,6 +2778,9 @@ onBeforeUnmount(() => {
       v-if="roleDealModalOpen && isStorytellerUser"
       :roles="roomScriptRoles"
       :is-available="canDealRolesNow"
+      :gardener-active="isGardenerLegendActive"
+      :tor-active="isTorLegendActive"
+      :pope-active="isPopeLegendActive"
       :required-townsfolk="roleDealRequirements.townsfolk"
       :required-outsider="roleDealRequirements.outsider"
       :required-minion="roleDealRequirements.minion"

@@ -91,6 +91,35 @@ function mapAvailableTraveler(traveler) {
   }
 }
 
+function mapAvailableFabled(fabled) {
+  if (!fabled || typeof fabled !== 'object') {
+    return null
+  }
+
+  const id = Number(fabled.id ?? 0)
+  if (!Number.isInteger(id) || id < 1) {
+    return null
+  }
+
+  const name = String(fabled.name ?? '').trim()
+  if (!name) {
+    return null
+  }
+
+  const type = String(fabled.type ?? '').trim()
+  if (type !== 'storyteller' && type !== 'chronicler') {
+    return null
+  }
+
+  return {
+    id,
+    name,
+    image: typeof fabled.image === 'string' && fabled.image.trim().length > 0 ? fabled.image.trim() : null,
+    description: typeof fabled.description === 'string' ? fabled.description.trim() : '',
+    type,
+  }
+}
+
 function mapScriptRoles(script) {
   const roles = Array.isArray(script?.json) ? script.json : []
 
@@ -254,12 +283,15 @@ export function usePlayRoom({
   const roomScriptImageFailed = ref(false)
   const availableScripts = ref([])
   const availableTravelers = ref([])
+  const availableFabled = ref([])
   const roomTimer = ref(createEmptyRoomTimerState())
   const roomNomination = ref(null)
   const roomMarkedSeatIds = ref([])
   const roomDeadSeatIds = ref([])
   const roomDeadVoteUsedSeatIds = ref([])
+  const roomSeatRoleRevealMap = ref({})
   const roomNightInfoSeatIds = ref([])
+  const roomFabled = ref([])
   const roomStatus = ref('')
   const roomGameUuid = ref('')
 
@@ -276,6 +308,7 @@ export function usePlayRoom({
   const chairsUpdating = ref(false)
   const scriptsLoading = ref(false)
   const travelersLoading = ref(false)
+  const fabledLoading = ref(false)
   const scriptUpdating = ref(false)
   const firstNightUpdating = ref(false)
   const seatTokenRolesUpdating = ref(false)
@@ -503,6 +536,7 @@ export function usePlayRoom({
         stateBySeatId.set(seatId, {
           id: seatId,
           role_id: roleId || null,
+          is_role_revealed: Boolean(item.is_role_revealed ?? item.role_revealed ?? item.isRoleRevealed ?? roleId),
           is_marked: Boolean(item.is_marked ?? item.marked ?? false),
           is_dead: Boolean(item.is_dead ?? item.dead ?? false),
           is_vote_used: Boolean(item.is_vote_used ?? item.vote_used ?? item.isVoteUsed ?? false),
@@ -518,6 +552,7 @@ export function usePlayRoom({
       stateBySeatId.set(seatId, {
         id: seatId,
         role_id: null,
+        is_role_revealed: false,
         is_marked: false,
         is_dead: false,
         is_vote_used: false,
@@ -554,6 +589,7 @@ export function usePlayRoom({
 
     const seatIds = normalizedState.map((seat) => seat.id)
     const seatRoleIds = {}
+    const roleRevealMap = {}
     const markedSeatIds = []
     const deadSeatIds = []
     const deadVoteUsedSeatIds = []
@@ -565,6 +601,7 @@ export function usePlayRoom({
       }
 
       const roleId = String(seat.role_id ?? '').trim()
+      roleRevealMap[seatId] = Boolean(seat.is_role_revealed ?? roleId)
       if (roleId) {
         seatRoleIds[seatId] = roleId
       }
@@ -583,6 +620,7 @@ export function usePlayRoom({
     })
 
     applyRoomSeatIds(seatIds)
+    roomSeatRoleRevealMap.value = roleRevealMap
     applyRoomSeatTokenRoleIds(seatRoleIds)
     roomDeadSeatIds.value = deadSeatIds
     roomDeadVoteUsedSeatIds.value = deadVoteUsedSeatIds
@@ -614,6 +652,31 @@ export function usePlayRoom({
 
   function applyRoomNightInfoSeatIds(values) {
     roomNightInfoSeatIds.value = normalizeRoomNightInfoSeatIds(values)
+  }
+
+  function normalizeRoomFabled(values) {
+    if (!Array.isArray(values)) {
+      return []
+    }
+
+    const normalized = []
+    const seenIds = new Set()
+
+    values.forEach((value) => {
+      const legend = mapAvailableFabled(value)
+      if (!legend || seenIds.has(legend.id)) {
+        return
+      }
+
+      seenIds.add(legend.id)
+      normalized.push(legend)
+    })
+
+    return normalized
+  }
+
+  function applyRoomFabled(values) {
+    roomFabled.value = normalizeRoomFabled(values)
   }
 
   function markRoomNightInfoSeatId(seatId) {
@@ -815,7 +878,8 @@ export function usePlayRoom({
     }
 
     const ownSeatRoleId = normalizedMap[seatId]
-    if (typeof ownSeatRoleId === 'string' && ownSeatRoleId.trim().length > 0) {
+    const ownSeatRoleRevealed = roomSeatRoleRevealMap.value?.[seatId] !== false
+    if (typeof ownSeatRoleId === 'string' && ownSeatRoleId.trim().length > 0 && ownSeatRoleRevealed) {
       travelerRoleMap[seatId] = ownSeatRoleId.trim()
     }
 
@@ -1076,6 +1140,8 @@ export function usePlayRoom({
     userChatRealtimeChannelName = leaveUserChatChannel(userChatRealtimeChannelName)
     userNightInfoRealtimeChannelName = leaveUserNightInfoChannel(userNightInfoRealtimeChannelName)
     applyRoomNightInfoSeatIds([])
+    applyRoomFabled([])
+    roomSeatRoleRevealMap.value = {}
     connectedMemberIds = new Set()
     hasPresenceRoster = false
     stopRoomTimerTicker()
@@ -1124,6 +1190,7 @@ export function usePlayRoom({
     if (eventName === '.room.presence.synced') {
       applyRoomStatus(event?.status)
       applyRoomGameUuid(event?.game_uuid)
+      applyRoomFabled(event?.fabled)
 
       const tableStateApplied = applyRoomTableState(event?.table_state, { applyMarked: false })
       if (!tableStateApplied) {
@@ -1387,6 +1454,7 @@ export function usePlayRoom({
       applyRoomNomination(null)
       applyRoomTimer(null)
       applyRoomGameUuid('', { notify: false })
+      applyRoomFabled([])
       roomPresenceRoomId.value = null
       clearRoomPresenceChannel()
       stopRoomPresencePolling()
@@ -1424,6 +1492,7 @@ export function usePlayRoom({
       applyRoomStatus(data?.data?.room?.status)
       applyRoomGameUuid(data?.data?.room?.game_uuid)
       applyRoomNightInfoSeatIds(data?.data?.room?.night_info_seat_ids)
+      applyRoomFabled(data?.data?.room?.fabled)
       const tableStateApplied = applyRoomTableState(data?.data?.room?.table_state)
       if (!tableStateApplied) {
         applyRoomSeatIds(data?.data?.room?.table_seat_ids)
@@ -1571,12 +1640,16 @@ export function usePlayRoom({
     }
 
     const setStatusFirstNight = Boolean(options?.setStatusFirstNight)
+    const revealSeatIds = normalizeRoomSeatIds(options?.revealSeatIds)
+    const hiddenSeatIds = normalizeRoomSeatIds(options?.hiddenSeatIds)
     seatTokenRolesUpdating.value = true
 
     try {
       const { data } = await apiClient.patch(`/rooms/${encodeURIComponent(identifier)}/seat-token-roles`, {
         seat_token_roles: normalizeRoomSeatTokenRoleIds(nextSeatRoleMap),
         set_status_first_night: setStatusFirstNight,
+        revealed_seat_ids: revealSeatIds,
+        hidden_seat_ids: hiddenSeatIds,
       })
 
       applyRoomStatus(data?.data?.status)
@@ -1670,6 +1743,41 @@ export function usePlayRoom({
     }
   }
 
+  async function loadAvailableFabled(options = {}) {
+    const { force = false } = options
+
+    if (fabledLoading.value) {
+      return availableFabled.value
+    }
+
+    if (!force && availableFabled.value.length > 0) {
+      return availableFabled.value
+    }
+
+    fabledLoading.value = true
+
+    try {
+      const { data } = await apiClient.get('/fabled', {
+        params: { _t: Date.now() },
+      })
+
+      const nextFabled = Array.isArray(data?.data) ? data.data : []
+      availableFabled.value = nextFabled
+        .map((legend) => mapAvailableFabled(legend))
+        .filter((legend) => legend && typeof legend === 'object')
+
+      return availableFabled.value
+    } catch {
+      if (force) {
+        availableFabled.value = []
+      }
+
+      return availableFabled.value
+    } finally {
+      fabledLoading.value = false
+    }
+  }
+
   async function updateRoomScriptOnServer(scriptId) {
     if (scriptUpdating.value || !authStore.isAuthenticated || !isStorytellerUser.value) {
       return null
@@ -1706,6 +1814,35 @@ export function usePlayRoom({
     }
   }
 
+  async function updateRoomFabledOnServer(fabledIds) {
+    if (!authStore.isAuthenticated || !isStorytellerUser.value) {
+      return null
+    }
+
+    const identifier = roomIdentifier.value
+    if (!identifier) {
+      return null
+    }
+
+    const normalizedFabledIds = [...new Set(
+      (Array.isArray(fabledIds) ? fabledIds : [])
+        .map((value) => Number(value))
+        .filter((value) => Number.isInteger(value) && value > 0),
+    )]
+
+    try {
+      const { data } = await apiClient.patch(`/rooms/${encodeURIComponent(identifier)}/fabled`, {
+        fabled_ids: normalizedFabledIds,
+      })
+
+      applyRoomFabled(data?.data?.fabled)
+      return roomFabled.value
+    } catch {
+      await loadRoomPresence({ silent: true })
+      return null
+    }
+  }
+
   async function updateRoomStatusOnServer(nextStatus) {
     if (firstNightUpdating.value || !authStore.isAuthenticated || !isStorytellerUser.value) {
       return {
@@ -1733,10 +1870,14 @@ export function usePlayRoom({
     firstNightUpdating.value = true
 
     try {
-      const { data } = await apiClient.patch(`/rooms/${encodeURIComponent(identifier)}/status`, {
-        status: normalizedStatus,
-      })
+      const shouldStartFirstNightDirectly = roomStatus.value === 'wait:start' && normalizedStatus === 'night:1'
+      const { data } = shouldStartFirstNightDirectly
+        ? await apiClient.post(`/rooms/${encodeURIComponent(identifier)}/first-night`)
+        : await apiClient.patch(`/rooms/${encodeURIComponent(identifier)}/status`, {
+            status: normalizedStatus,
+          })
       applyRoomStatus(data?.data?.status ?? normalizedStatus)
+      applyRoomGameUuid(data?.data?.game_uuid)
 
       return {
         ok: true,
@@ -2302,6 +2443,7 @@ export function usePlayRoom({
       leftRoomSynced.value = true
       applyRoomTimer(null)
       applyRoomGameUuid('', { notify: false })
+      applyRoomFabled([])
       roomSeatTokenRoleIdsRaw.value = {}
       applyRoomSeatTokenRoleIds({})
       applyRoomNomination(null)
@@ -2347,12 +2489,14 @@ export function usePlayRoom({
     roomDeadSeatIds,
     roomDeadVoteUsedSeatIds,
     roomNightInfoSeatIds,
+    roomFabled,
     roomStatus,
     roomGameUuid,
     roomTimerDisplaySeconds,
     roomTimerFormatted,
     availableScripts,
     availableTravelers,
+    availableFabled,
     isStorytellerUser,
     isSpectatorUser,
     handleStorytellerAvatarError,
@@ -2364,7 +2508,9 @@ export function usePlayRoom({
     clearRoomPresenceChannel,
     loadAvailableScripts,
     loadAvailableTravelers,
+    loadAvailableFabled,
     updateRoomScriptOnServer,
+    updateRoomFabledOnServer,
     updateRoomStatusOnServer,
     updateRoomTimerOnServer,
     clearRoomTimerOnServer,

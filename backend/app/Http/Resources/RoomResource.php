@@ -8,6 +8,27 @@ use Illuminate\Http\Resources\Json\JsonResource;
 class RoomResource extends JsonResource
 {
     /**
+     * @return array<int, array<string, mixed>>
+     */
+    private function serializeFabledPayload(): array
+    {
+        if (! $this->relationLoaded('fabled')) {
+            return [];
+        }
+
+        return $this->fabled
+            ->map(static fn ($fabled): array => [
+                'id' => (int) $fabled->id,
+                'name' => trim((string) $fabled->name),
+                'image' => is_string($fabled->image) && trim($fabled->image) !== '' ? trim($fabled->image) : null,
+                'description' => trim((string) ($fabled->description ?? '')),
+                'type' => trim((string) $fabled->type),
+            ])
+            ->values()
+            ->all();
+    }
+
+    /**
      * Normalize room table_state payload.
      *
      * @param  mixed  $value
@@ -36,11 +57,13 @@ class RoomResource extends JsonResource
             if (is_array($seatPayload)) {
                 $seatId = is_numeric($seatPayload['id'] ?? null) ? (int) $seatPayload['id'] : 0;
                 $roleId = trim((string) ($seatPayload['role_id'] ?? $seatPayload['role'] ?? ''));
+                $isRoleRevealed = (bool) ($seatPayload['is_role_revealed'] ?? $seatPayload['role_revealed'] ?? ($roleId !== ''));
                 $isMarked = (bool) ($seatPayload['is_marked'] ?? $seatPayload['marked'] ?? false);
                 $isDead = (bool) ($seatPayload['is_dead'] ?? $seatPayload['dead'] ?? false);
             } else {
                 $seatId = is_numeric($seatPayload) ? (int) $seatPayload : 0;
                 $roleId = '';
+                $isRoleRevealed = false;
                 $isMarked = false;
                 $isDead = false;
             }
@@ -52,6 +75,7 @@ class RoomResource extends JsonResource
             $seatsById[$seatId] = [
                 'id' => $seatId,
                 'role_id' => $roleId !== '' ? $roleId : null,
+                'is_role_revealed' => $isRoleRevealed,
                 'is_marked' => $isMarked,
                 'is_dead' => $isDead,
             ];
@@ -244,6 +268,7 @@ class RoomResource extends JsonResource
             'marked_seat_ids' => $markedSeatIds,
             'script_id' => $this->script_id,
             'script' => $scriptPayload,
+            'fabled' => $this->serializeFabledPayload(),
             'timer' => $this->serializeTimerPayload(),
             'creator' => [
                 'id' => $this->creator?->id,

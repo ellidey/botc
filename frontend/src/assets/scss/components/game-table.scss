@@ -50,6 +50,12 @@
     opacity: 1;
     filter: none;
   }
+
+  &.is-role-deal-animating {
+    animation: table-seat-role-deal-flight 940ms linear both;
+    animation-delay: var(--role-deal-delay, 0ms);
+    will-change: transform;
+  }
 }
 
 .table-player {
@@ -330,6 +336,12 @@
   &.is-nomination-token-marked {
     filter: drop-shadow(0 0 10px rgba(122, 235, 178, 0.22));
   }
+
+  &.is-role-deal-animating {
+    animation: table-seat-role-deal-flip 940ms linear both;
+    animation-delay: var(--role-deal-delay, 0ms);
+    will-change: transform;
+  }
 }
 
 .table-seat-token-mark {
@@ -432,6 +444,77 @@
   100% {
     opacity: 1;
     transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+@keyframes table-seat-role-deal-flight {
+  0% {
+    transform: translate(-50%, -50%) scale(0.22);
+  }
+
+  24% {
+    transform: translate(
+      calc(var(--seat-x) * var(--seat-orbit) * 0.3 - 50%),
+      calc(var(--seat-y) * var(--seat-orbit) * 0.3 - 50%)
+    ) scale(0.48);
+  }
+
+  46% {
+    transform: translate(
+      calc(var(--seat-x) * var(--seat-orbit) * 0.72 - 50%),
+      calc(var(--seat-y) * var(--seat-orbit) * 0.72 - 50%)
+    ) scale(1.12);
+  }
+
+  68% {
+    transform: translate(
+      calc(var(--seat-x) * var(--seat-orbit) * 1.04 - 50%),
+      calc(var(--seat-y) * var(--seat-orbit) * 1.04 - 50%)
+    ) scale(1.04);
+  }
+
+  86% {
+    transform: translate(
+      calc(var(--seat-x) * var(--seat-orbit) * 0.995 - 50%),
+      calc(var(--seat-y) * var(--seat-orbit) * 0.995 - 50%)
+    ) scale(0.98);
+  }
+
+  100% {
+    transform: translate(
+      calc(var(--seat-x) * var(--seat-orbit) - 50%),
+      calc(var(--seat-y) * var(--seat-orbit) - 50%)
+    ) scale(1);
+  }
+}
+
+@keyframes table-seat-role-deal-flip {
+  0% {
+    transform: translate(-50%, -50%) rotateY(0deg) scale(0.82);
+  }
+
+  18% {
+    transform: translate(-50%, -50%) rotateY(0deg) scale(0.96);
+  }
+
+  36% {
+    transform: translate(-50%, -50%) rotateY(72deg) scale(1.08);
+  }
+
+  50% {
+    transform: translate(-50%, -50%) rotateY(180deg) scale(1.04);
+  }
+
+  66% {
+    transform: translate(-50%, -50%) rotateY(258deg) scale(1.02);
+  }
+
+  84% {
+    transform: translate(-50%, -50%) rotateY(332deg) scale(0.97);
+  }
+
+  100% {
+    transform: translate(-50%, -50%) rotateY(360deg) scale(1);
   }
 }
 

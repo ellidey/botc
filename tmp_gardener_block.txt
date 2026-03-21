@@ -1,0 +1,20 @@
+function isGardenerLegend(legend) {
+  if (!legend || typeof legend !== 'object') {
+    return false
+  }
+
+  const normalizedName = String(legend.name ?? '').trim().toLowerCase()
+  const normalizedImage = String(legend.image ?? '').trim().toLowerCase()
+  return normalizedName === 'садовник'
+    || normalizedName === 'gardener'
+    || normalizedImage.includes('/gardener.')
+    || normalizedImage.endsWith('gardener.webp')
+}
+
+const isGardenerLegendActive = computed(() => roomFabled.value.some((legend) => isGardenerLegend(legend)))
+const gardenerLegendIds = computed(() =>
+  roomFabled.value
+    .filter((legend) => isGardenerLegend(legend))
+    .map((legend) => Number(legend.id))
+    .filter((legendId) => Number.isInteger(legendId) && legendId > 0),
+)

@@ -18,6 +18,7 @@ use App\Events\RoomPresence\RoomSeatLeft;
 use App\Events\RoomPresence\RoomTableJoined;
 use App\Events\RoomPresence\RoomTableLeft;
 use App\Events\RoomPresence\RoomTimerUpdated;
+use App\Models\Fabled;
 use App\Models\Room;
 use App\Models\User;
 
@@ -196,6 +197,7 @@ class RoomPresenceBroadcaster
     public function broadcastGrimoireCleared(Room $room, string $status): void
     {
         $freshRoom = Room::query()
+            ->with(['fabled:id,name,image,description,type'])
             ->select(['id', 'identifier', 'status', 'game_uuid', 'table_state'])
             ->find($room->id);
 
@@ -404,6 +406,7 @@ class RoomPresenceBroadcaster
                 tableState: $this->normalizeRoomTableState($freshRoom->table_state),
                 tableSeatIds: $this->normalizeRoomSeatIds($freshRoom->table_seat_ids),
                 seatTokenRoles: $this->normalizeRoomSeatTokenRoles($freshRoom->seat_token_roles),
+                fabled: $this->serializeRoomFabledPayload($freshRoom),
                 updatedMember: $member,
             ),
         };
@@ -549,12 +552,14 @@ class RoomPresenceBroadcaster
             if (is_array($seatPayload)) {
                 $seatId = is_numeric($seatPayload['id'] ?? null) ? (int) $seatPayload['id'] : 0;
                 $roleId = trim((string) ($seatPayload['role_id'] ?? $seatPayload['role'] ?? ''));
+                $isRoleRevealed = (bool) ($seatPayload['is_role_revealed'] ?? $seatPayload['role_revealed'] ?? ($roleId !== ''));
                 $isMarked = (bool) ($seatPayload['is_marked'] ?? $seatPayload['marked'] ?? false);
                 $isDead = (bool) ($seatPayload['is_dead'] ?? $seatPayload['dead'] ?? false);
                 $isVoteUsed = (bool) ($seatPayload['is_vote_used'] ?? $seatPayload['vote_used'] ?? false);
             } else {
                 $seatId = is_numeric($seatPayload) ? (int) $seatPayload : 0;
                 $roleId = '';
+                $isRoleRevealed = false;
                 $isMarked = false;
                 $isDead = false;
                 $isVoteUsed = false;
@@ -567,6 +572,7 @@ class RoomPresenceBroadcaster
             $normalizedBySeatId[$seatId] = [
                 'id' => $seatId,
                 'role_id' => $roleId !== '' ? $roleId : null,
+                'is_role_revealed' => $isRoleRevealed,
                 'is_marked' => $isMarked,
                 'is_dead' => $isDead,
                 'is_vote_used' => $isVoteUsed,
@@ -647,5 +653,24 @@ class RoomPresenceBroadcaster
     {
         $gameUuid = trim((string) $value);
         return $gameUuid !== '' ? $gameUuid : null;
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    private function serializeRoomFabledPayload(Room $room): array
+    {
+        $room->loadMissing('fabled');
+
+        return $room->fabled
+            ->map(static fn (Fabled $fabled): array => [
+                'id' => (int) $fabled->id,
+                'name' => trim((string) $fabled->name),
+                'image' => is_string($fabled->image) && trim($fabled->image) !== '' ? trim($fabled->image) : null,
+                'description' => trim((string) ($fabled->description ?? '')),
+                'type' => trim((string) $fabled->type),
+            ])
+            ->values()
+            ->all();
     }
 }

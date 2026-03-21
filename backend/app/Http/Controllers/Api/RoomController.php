@@ -10,6 +10,7 @@ use App\Http\Requests\Room\StoreRoomSeatReleaseRequest;
 use App\Http\Requests\Room\StoreRoomStorytellerMessageRequest;
 use App\Http\Requests\Room\StoreRoomRequest;
 use App\Http\Requests\Room\UpdateRoomCloseRequest;
+use App\Http\Requests\Room\UpdateRoomFabledRequest;
 use App\Http\Requests\Room\UpdateRoomHandRaisedRequest;
 use App\Http\Requests\Room\UpdateRoomSeatRequest;
 use App\Http\Requests\Room\UpdateRoomSeatsConfigRequest;
@@ -19,6 +20,7 @@ use App\Http\Requests\Room\UpdateRoomTimerRequest;
 use App\Http\Resources\NightInfoResource;
 use App\Http\Resources\RoomResource;
 use App\Http\Resources\UserResource;
+use App\Models\Fabled;
 use App\Models\NightInfo;
 use App\Models\Room;
 use App\Models\Script;
@@ -53,7 +55,7 @@ class RoomController extends Controller
     public function index(): AnonymousResourceCollection
     {
         $rooms = Room::query()
-            ->with(['creator:id,name,avatar', 'script:id,name,image,description,color'])
+            ->with(['creator:id,name,avatar', 'script:id,name,image,description,color', 'fabled:id,name,image,description,type'])
             ->where('type', Room::TYPE_PUBLIC)
             ->latest('id')
             ->get();
@@ -75,7 +77,7 @@ class RoomController extends Controller
         }
 
         $room = Room::query()
-            ->with(['creator:id,name,avatar', 'script:id,name,image,description,color'])
+            ->with(['creator:id,name,avatar', 'script:id,name,image,description,color', 'fabled:id,name,image,description,type'])
             ->find($user->room_id);
 
         if ($room === null) {
@@ -99,7 +101,7 @@ class RoomController extends Controller
     public function show(string $identifier): RoomResource
     {
         $room = Room::query()
-            ->with(['creator:id,name,avatar', 'script:id,name,image,description,color,json'])
+            ->with(['creator:id,name,avatar', 'script:id,name,image,description,color,json', 'fabled:id,name,image,description,type'])
             ->where('identifier', $identifier)
             ->firstOrFail();
 
@@ -151,11 +153,31 @@ class RoomController extends Controller
     }
 
     /**
+     * Display available fabled legends from database.
+     */
+    public function fabled(): JsonResponse
+    {
+        $fabled = Fabled::query()
+            ->select(['id', 'name', 'image', 'description', 'type'])
+            ->orderByRaw("CASE WHEN type = ? THEN 0 ELSE 1 END", [Fabled::TYPE_STORYTELLER])
+            ->orderBy('id')
+            ->get()
+            ->map(fn (Fabled $legend): array => $this->serializeFabledPayload($legend))
+            ->values()
+            ->all();
+
+        return response()->json([
+            'data' => $fabled,
+        ]);
+    }
+
+    /**
      * Return current presence snapshot for the room.
      */
     public function presence(Request $request, string $identifier): JsonResponse
     {
         $room = Room::query()
+            ->with(['fabled:id,name,image,description,type'])
             ->select([
                 'id',
                 'identifier',
@@ -204,6 +226,7 @@ class RoomController extends Controller
                     'table_state' => $viewerTableState,
                     'table_seat_ids' => $this->normalizeRoomSeatIds($room->table_seat_ids),
                     'seat_token_roles' => $viewerSeatTokenRoles,
+                    'fabled' => $this->serializeRoomFabledPayload($room),
                     'nomination' => $this->serializeRoomNominationPayload($room),
                     'marked_seat_id' => $this->extractSeatNumber($room->marked_seat_id),
                     'marked_seat_ids' => $this->normalizeStoredMarkedSeatIds($room->marked_seat_ids, $room->marked_seat_id),
@@ -342,12 +365,78 @@ class RoomController extends Controller
     }
 
     /**
+     * Change selected room fabled legends (storyteller only).
+     */
+    public function updateFabled(UpdateRoomFabledRequest $request, string $identifier): JsonResponse
+    {
+        $room = Room::query()
+            ->with(['fabled:id,name,image,description,type'])
+            ->select(['id', 'identifier'])
+            ->where('identifier', $identifier)
+            ->firstOrFail();
+
+        $user = $request->user();
+
+        if ((int) $user->room_id !== (int) $room->id) {
+            return response()->json([
+                'message' => 'Вы не находитесь в этой комнате.',
+            ], Response::HTTP_FORBIDDEN);
+        }
+
+        if (trim((string) $user->table_seat) !== 'storyteller') {
+            return response()->json([
+                'message' => 'Только ведущий может изменять легенды комнаты.',
+            ], Response::HTTP_FORBIDDEN);
+        }
+
+        $requestedFabledIds = array_values(array_unique(array_map(
+            static fn (mixed $value): int => (int) $value,
+            $request->validated('fabled_ids', []),
+        )));
+
+        $availableFabledIds = Fabled::query()
+            ->select(['id'])
+            ->whereIn('id', $requestedFabledIds)
+            ->get()
+            ->pluck('id')
+            ->map(static fn (mixed $value): int => (int) $value)
+            ->all();
+
+        $availableFabledLookup = array_flip($availableFabledIds);
+        $syncPayload = [];
+
+        foreach ($requestedFabledIds as $index => $fabledId) {
+            if (! isset($availableFabledLookup[$fabledId])) {
+                continue;
+            }
+
+            $syncPayload[$fabledId] = [
+                'position' => $index + 1,
+            ];
+        }
+
+        $room->fabled()->sync($syncPayload);
+
+        $freshRoom = $room->fresh(['fabled:id,name,image,description,type']) ?? $room;
+        $freshUser = $user->fresh() ?? $user;
+        $this->roomPresenceBroadcaster->broadcastSync($freshRoom, $freshUser);
+
+        return response()->json([
+            'data' => [
+                'fabled' => $this->serializeRoomFabledPayload($freshRoom),
+            ],
+            'message' => 'Легенды комнаты обновлены.',
+        ]);
+    }
+
+    /**
      * Change room time-of-day phase (storyteller only).
      */
     public function updateStatus(UpdateRoomStatusRequest $request, string $identifier): JsonResponse
     {
         $room = Room::query()
-            ->select(['id', 'identifier', 'status'])
+            ->with(['fabled:id,name,image'])
+            ->select(['id', 'identifier', 'status', 'game_uuid', 'table_state'])
             ->where('identifier', $identifier)
             ->firstOrFail();
 
@@ -403,7 +492,8 @@ class RoomController extends Controller
     public function startFirstNight(Request $request, string $identifier): JsonResponse
     {
         $room = Room::query()
-            ->select(['id', 'identifier', 'status'])
+            ->with(['fabled:id,name,image'])
+            ->select(['id', 'identifier', 'status', 'game_uuid', 'table_state'])
             ->where('identifier', $identifier)
             ->firstOrFail();
 
@@ -423,14 +513,22 @@ class RoomController extends Controller
 
         $currentStatus = trim((string) $room->status);
         if ($currentStatus === Room::STATUS_WAIT_START) {
-            return response()->json([
-                'message' => 'Вы должны раздать роли игрокам для перехода в ночную фазу.',
-            ], Response::HTTP_UNPROCESSABLE_ENTITY);
+            $canStartFromWaitStart = $this->roomHasGardenerFabled($room)
+                && $this->roomHasDistributedRoles($room);
+
+            if (! $canStartFromWaitStart) {
+                return response()->json([
+                    'message' => 'Вы должны раздать роли игрокам для перехода в ночную фазу.',
+                ], Response::HTTP_UNPROCESSABLE_ENTITY);
+            }
         }
 
         if ($currentStatus !== Room::STATUS_FIRST_NIGHT) {
             $room->forceFill([
                 'status' => Room::STATUS_FIRST_NIGHT,
+                'game_uuid' => $currentStatus === Room::STATUS_WAIT_START
+                    ? $this->createNewGameUuid()
+                    : $this->normalizeGameUuid($room->game_uuid),
             ])->save();
         }
 
@@ -441,6 +539,7 @@ class RoomController extends Controller
         return response()->json([
             'data' => [
                 'status' => (string) ($freshRoom->status ?? Room::STATUS_FIRST_NIGHT),
+                'game_uuid' => $this->normalizeGameUuid($freshRoom->game_uuid),
             ],
             'message' => 'Комната переведена в фазу первой ночи.',
         ]);
@@ -1925,10 +2024,13 @@ class RoomController extends Controller
         $validated = $request->validate([
             'seat_token_roles' => ['nullable', 'array'],
             'set_status_first_night' => ['sometimes', 'boolean'],
+            'revealed_seat_ids' => ['sometimes', 'array'],
+            'hidden_seat_ids' => ['sometimes', 'array'],
         ]);
 
         $room = Room::query()
-            ->select(['id', 'identifier', 'creator_id', 'status', 'table_state'])
+            ->with(['fabled:id,name,image'])
+            ->select(['id', 'identifier', 'creator_id', 'status', 'game_uuid', 'table_state'])
             ->where('identifier', $identifier)
             ->firstOrFail();
 
@@ -1949,6 +2051,8 @@ class RoomController extends Controller
 
         $seatTokenRoles = $this->normalizeRoomSeatTokenRoles($validated['seat_token_roles'] ?? []);
         $setStatusFirstNight = (bool) ($validated['set_status_first_night'] ?? false);
+        $revealedSeatIds = $this->normalizeRoomSeatIds($validated['revealed_seat_ids'] ?? []);
+        $hiddenSeatIds = $this->normalizeRoomSeatIds($validated['hidden_seat_ids'] ?? []);
         $visibleSeatIds = $this->visibleRoomSeatIds($room);
         if ($visibleSeatIds !== []) {
             $visibleSeatLookup = array_flip($visibleSeatIds);
@@ -1957,17 +2061,70 @@ class RoomController extends Controller
                 static fn (int $seatId): bool => isset($visibleSeatLookup[$seatId]),
                 ARRAY_FILTER_USE_KEY
             );
+            $revealedSeatIds = array_values(array_filter(
+                $revealedSeatIds,
+                static fn (int $seatId): bool => isset($visibleSeatLookup[$seatId])
+            ));
+            $hiddenSeatIds = array_values(array_filter(
+                $hiddenSeatIds,
+                static fn (int $seatId): bool => isset($visibleSeatLookup[$seatId])
+            ));
         }
+
+        $gardenerActive = $this->roomHasGardenerFabled($room);
+        $keepRolesHiddenForGardener = $setStatusFirstNight && $gardenerActive && $revealedSeatIds === [];
+        if ($keepRolesHiddenForGardener) {
+            $hiddenSeatIds = array_values(array_unique([
+                ...$hiddenSeatIds,
+                ...array_keys($seatTokenRoles),
+            ]));
+            $revealedSeatIds = [];
+        }
+
+        $tableState = is_array($room->table_state) ? $room->table_state : [];
+        $revealedSeatLookup = array_flip($revealedSeatIds);
+        $hiddenSeatLookup = array_flip($hiddenSeatIds);
+        foreach ($tableState as &$seatPayload) {
+            if (! is_array($seatPayload)) {
+                continue;
+            }
+
+            $seatId = $this->extractSeatNumber($seatPayload['id'] ?? null);
+            if ($seatId === null) {
+                continue;
+            }
+
+            if (array_key_exists($seatId, $seatTokenRoles)) {
+                $seatPayload['role_id'] = $seatTokenRoles[$seatId];
+            } else {
+                $seatPayload['role_id'] = null;
+                $seatPayload['is_role_revealed'] = false;
+                continue;
+            }
+
+            if (isset($revealedSeatLookup[$seatId])) {
+                $seatPayload['is_role_revealed'] = true;
+                continue;
+            }
+
+            if (isset($hiddenSeatLookup[$seatId])) {
+                $seatPayload['is_role_revealed'] = false;
+                continue;
+            }
+
+            $seatPayload['is_role_revealed'] = (bool) ($seatPayload['is_role_revealed'] ?? false);
+        }
+        unset($seatPayload);
 
         $nextStatus = $room->status;
         $nextGameUuid = $this->normalizeGameUuid($room->game_uuid);
-        if ($setStatusFirstNight && $seatTokenRoles !== []) {
+        if ($setStatusFirstNight && $seatTokenRoles !== [] && ! $keepRolesHiddenForGardener) {
             $nextStatus = Room::STATUS_WAIT_FIRST_NIGHT;
             $nextGameUuid = $this->createNewGameUuid();
         }
 
         $room->forceFill([
-            'seat_token_roles' => $seatTokenRoles,
+            'table_state' => $tableState,
             'status' => $nextStatus,
             'game_uuid' => $nextGameUuid,
         ])->save();
@@ -2358,7 +2515,9 @@ class RoomController extends Controller
             static function (array $seat) use ($viewerSeatId, $isTravelerRoleId): array {
                 $nextSeat = $seat;
                 $seatId = is_numeric($nextSeat['id'] ?? null) ? (int) $nextSeat['id'] : 0;
-                if ($seatId !== $viewerSeatId && ! $isTravelerRoleId($nextSeat['role_id'] ?? null)) {
+                $isTraveler = $isTravelerRoleId($nextSeat['role_id'] ?? null);
+                $isRoleRevealed = (bool) ($nextSeat['is_role_revealed'] ?? $nextSeat['role_revealed'] ?? false);
+                if (($seatId !== $viewerSeatId || ! $isRoleRevealed) && ! $isTraveler) {
                     $nextSeat['role_id'] = null;
                 }
 
@@ -2788,6 +2947,73 @@ class RoomController extends Controller
         return $payload;
     }
 
+    private function roomHasGardenerFabled(Room $room): bool
+    {
+        $room->loadMissing('fabled:id,name,image');
+
+        foreach ($room->fabled as $fabled) {
+            if (! $fabled instanceof Fabled) {
+                continue;
+            }
+
+            $normalizedName = Str::lower(trim((string) $fabled->name));
+            $normalizedImage = Str::lower(trim((string) ($fabled->image ?? '')));
+
+            if (
+                $normalizedName === 'садовник'
+                || $normalizedName === 'gardener'
+                || str_contains($normalizedImage, '/gardener.')
+                || str_ends_with($normalizedImage, 'gardener.webp')
+            ) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function roomHasDistributedRoles(Room $room): bool
+    {
+        $seatTokenRoles = $this->normalizeRoomSeatTokenRoles($room->seat_token_roles);
+        if ($seatTokenRoles === []) {
+            return false;
+        }
+
+        $visibleSeatIds = $this->visibleRoomSeatIds($room);
+        if ($visibleSeatIds === []) {
+            return false;
+        }
+
+        return count($seatTokenRoles) >= count($visibleSeatIds);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function serializeFabledPayload(Fabled $fabled): array
+    {
+        return [
+            'id' => (int) $fabled->id,
+            'name' => trim((string) $fabled->name),
+            'image' => is_string($fabled->image) && trim($fabled->image) !== '' ? trim($fabled->image) : null,
+            'description' => trim((string) ($fabled->description ?? '')),
+            'type' => trim((string) $fabled->type),
+        ];
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    private function serializeRoomFabledPayload(Room $room): array
+    {
+        $room->loadMissing('fabled');
+
+        return $room->fabled
+            ->map(fn (Fabled $fabled): array => $this->serializeFabledPayload($fabled))
+            ->values()
+            ->all();
+    }
+
     /**
      * @return array<string, mixed>
      */
@@ -3049,6 +3275,8 @@ class RoomController extends Controller
         return $this->serializeRoomTimerPayload($room->fresh() ?? $room);
     }
 }
+
+
 
 
 

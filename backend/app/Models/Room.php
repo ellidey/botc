@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
@@ -127,6 +128,7 @@ class Room extends Model
             $nextState[] = [
                 'id' => $seatId,
                 'role_id' => null,
+                'is_role_revealed' => false,
                 'is_marked' => false,
                 'is_dead' => false,
                 'is_vote_used' => false,
@@ -177,6 +179,7 @@ class Room extends Model
             }
 
             $seat['role_id'] = $roleMap[$seatId] ?? null;
+            $seat['is_role_revealed'] = array_key_exists($seatId, $roleMap);
         }
         unset($seat);
 
@@ -241,6 +244,7 @@ class Room extends Model
             $state[] = [
                 'id' => $markSeatId,
                 'role_id' => null,
+                'is_role_revealed' => false,
                 'is_marked' => true,
                 'is_dead' => false,
                 'is_vote_used' => false,
@@ -304,9 +308,12 @@ class Room extends Model
                     continue;
                 }
 
+                $normalizedRoleId = $this->normalizeRoleId($payload['role_id'] ?? $payload['role'] ?? null);
+
                 $normalizedSeatsById[$seatId] = [
                     'id' => $seatId,
-                    'role_id' => $this->normalizeRoleId($payload['role_id'] ?? $payload['role'] ?? null),
+                    'role_id' => $normalizedRoleId,
+                    'is_role_revealed' => (bool) ($payload['is_role_revealed'] ?? $payload['role_revealed'] ?? $payload['isRoleRevealed'] ?? ($normalizedRoleId !== null)),
                     'is_marked' => (bool) ($payload['is_marked'] ?? $payload['marked'] ?? $payload['isMarked'] ?? false),
                     'is_dead' => (bool) ($payload['is_dead'] ?? $payload['dead'] ?? $payload['isDead'] ?? false),
                     'is_vote_used' => (bool) ($payload['is_vote_used'] ?? $payload['vote_used'] ?? $payload['isVoteUsed'] ?? false),
@@ -319,6 +326,7 @@ class Room extends Model
                 $normalizedSeatsById[$seatId] = [
                     'id' => $seatId,
                     'role_id' => null,
+                    'is_role_revealed' => false,
                     'is_marked' => false,
                     'is_dead' => false,
                     'is_vote_used' => false,
@@ -500,6 +508,16 @@ class Room extends Model
     public function script(): BelongsTo
     {
         return $this->belongsTo(Script::class, 'script_id');
+    }
+
+    /**
+     * Selected fabled legends for this room.
+     */
+    public function fabled(): BelongsToMany
+    {
+        return $this->belongsToMany(Fabled::class, 'fabled_room')
+            ->withPivot('position')
+            ->orderBy('fabled_room.position');
     }
 
     /**

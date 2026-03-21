@@ -19,6 +19,8 @@ const MAX_VISIBLE_TABLE_SEAT_COUNT = 20
 const MAX_SELECTABLE_TABLE_SEAT_COUNT = 12
 const NOMINATION_TOKEN_FLIP_ANIMATION_MS = 500
 const NOMINATION_TOKEN_FLIP_STAGGER_MS = 50
+const ROLE_DEAL_ANIMATION_MS = 940
+const ROLE_DEAL_ANIMATION_STAGGER_MS = 54
 
 const props = defineProps({
   members: {
@@ -105,6 +107,10 @@ const props = defineProps({
     type: Boolean,
     default: false,
   },
+  roleDealAnimationKey: {
+    type: Number,
+    default: 0,
+  },
 })
 
 const emit = defineEmits([
@@ -140,6 +146,8 @@ const nominationSweepSeatVoteMarkers = ref({})
 const nominationSweepVoteCounter = ref(0)
 const nominationSyncSweepMarkerStepIndex = ref(null)
 const nominationDeadVoteUsedSeatIdsSnapshot = ref([])
+const roleDealAnimatingSeatIds = ref([])
+const roleDealDelayBySeatId = ref({})
 let nominationCountdownIntervalId = null
 let nominationSweepIntervalId = null
 let nominationTokenFlipTimeoutId = null
@@ -147,6 +155,7 @@ let nominationDeferredSweepTimeoutId = null
 let nominationTokenMaskTimeoutIds = []
 let nominationSweepMarkerTimeoutIds = []
 let nominationSyncTickIntervalId = null
+let roleDealAnimationTimeoutId = null
 const nominationClockAudio = typeof Audio !== 'undefined' ? new Audio(clockSoundUrl) : null
 const nominationSyncServerNowMs = ref(null)
 const nominationSyncClientAtMs = ref(0)
@@ -237,6 +246,16 @@ function parseIsoTimeMs(value) {
 
 function clampNumber(value, min, max) {
   return Math.min(Math.max(value, min), max)
+}
+
+function clearRoleDealAnimation() {
+  roleDealAnimatingSeatIds.value = []
+  roleDealDelayBySeatId.value = {}
+
+  if (typeof window !== 'undefined' && roleDealAnimationTimeoutId !== null) {
+    window.clearTimeout(roleDealAnimationTimeoutId)
+    roleDealAnimationTimeoutId = null
+  }
 }
 
 const configuredSeatIds = computed(() => normalizeSeatIds(props.seatIds))
@@ -645,6 +664,15 @@ function nominationSweepMarkerTriggerOffsetMs(stepMs, transitionMs) {
 function seatTokenRole(seatId) {
   const role = props.seatTokenRoles?.[seatId]
   return role && typeof role === 'object' ? role : null
+}
+
+function isRoleDealAnimating(seatId) {
+  return roleDealAnimatingSeatIds.value.includes(Number(seatId))
+}
+
+function seatRoleDealDelayMs(seatId) {
+  const normalizedSeatId = Number(seatId)
+  return roleDealDelayBySeatId.value?.[normalizedSeatId] ?? '0ms'
 }
 
 function seatTokenOrderLabel(seatId) {
@@ -2024,12 +2052,44 @@ watch(
   },
 )
 
+watch(
+  () => Number(props.roleDealAnimationKey ?? 0),
+  (nextKey) => {
+    if (!Number.isInteger(nextKey) || nextKey < 1) {
+      return
+    }
+
+    const seatIds = [...renderedSeatIds.value]
+    if (seatIds.length === 0) {
+      return
+    }
+
+    clearRoleDealAnimation()
+
+    const delayMap = {}
+    seatIds.forEach((seatId, index) => {
+      delayMap[seatId] = `${index * ROLE_DEAL_ANIMATION_STAGGER_MS}ms`
+    })
+
+    roleDealDelayBySeatId.value = delayMap
+    roleDealAnimatingSeatIds.value = seatIds
+
+    if (typeof window !== 'undefined') {
+      const totalDurationMs = ROLE_DEAL_ANIMATION_MS + ((seatIds.length - 1) * ROLE_DEAL_ANIMATION_STAGGER_MS) + 120
+      roleDealAnimationTimeoutId = window.setTimeout(() => {
+        clearRoleDealAnimation()
+      }, totalDurationMs)
+    }
+  },
+)
+
 onMounted(() => {
   window.addEventListener('pointerdown', handleGlobalPointerDown)
   window.addEventListener('keydown', handleGlobalKeyDown)
 })
 
 onBeforeUnmount(() => {
+  clearRoleDealAnimation()
   clearNominationRuntimeTimers()
   window.removeEventListener('pointerdown', handleGlobalPointerDown)
   window.removeEventListener('keydown', handleGlobalKeyDown)
@@ -2131,6 +2191,7 @@ function tableSeatStyle(seat) {
         :key="`table-token-${seat.id}`"
         class="table-token"
         :class="{
+          'is-role-deal-animating': isRoleDealAnimating(seat.id),
           'is-dimmed-by-nomination': isNominationDimmedSeat(seat.id),
           'is-nomination-source': isNominationSourceSeat(seat.id),
           'is-nomination-target': isNominationTargetSeat(seat.id),
@@ -2141,13 +2202,15 @@ function tableSeatStyle(seat) {
           class="table-seat-token"
           :class="{
             'is-dead': isSeatDead(seat.id),
+            'is-role-deal-animating': isRoleDealAnimating(seat.id),
             'is-nomination-token-hidden': isNominationTokenMasked(seat.id),
             'is-nomination-token-flipping': isNominationTokenFlipping(seat.id),
             'is-nomination-token-marked': isNominationMarkedSeat(seat.id),
           }"
           :style="{
             '--nomination-token-flip-delay': seatTokenFlipDelayMs(seat.id),
-            '--token-order-right': seat.x > 0 ? '-20%' : '87%'
+            '--token-order-right': seat.x > 0 ? '-20%' : '87%',
+            '--role-deal-delay': seatRoleDealDelayMs(seat.id),
           }"
           :aria-label="seatTokenAriaLabel(seat.id)"
           :team="seatTokenRole(seat.id)?.team ?? 'townsfolk'"

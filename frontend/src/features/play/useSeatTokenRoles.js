@@ -327,6 +327,7 @@ export function useSeatTokenRoles({
     seatTokenRoleIds,
     seatTokenRolesBySeatId,
     seatTokenRoleModalOpen,
+    activeSeatTokenSeatId,
     selectedSeatTokenRoleId,
     seatTokenRoleModalTitle,
     openSeatTokenRoleModal,

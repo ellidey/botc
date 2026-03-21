@@ -185,6 +185,11 @@
     border-color: rgba(var(--color-accent-rgb), 0.78);
     background: rgba(var(--color-accent-rgb), 0.14);
   }
+
+  &.is-dimmed:not(.active) {
+    opacity: 0.48;
+    filter: saturate(0.72) brightness(0.78);
+  }
 }
 
 .role-token-item-empty {

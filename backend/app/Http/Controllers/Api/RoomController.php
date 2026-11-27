@@ -56,6 +56,14 @@ class RoomController extends Controller
     {
         $rooms = Room::query()
             ->with(['creator:id,name,avatar', 'script:id,name,image,description,color', 'fabled:id,name,image,description,type'])
+            ->withCount([
+                'users as players_count' => static fn ($query) => $query
+                    ->whereNotNull('table_seat')
+                    ->where('table_seat', '!=', 'storyteller'),
+                'users as spectators_count' => static fn ($query) => $query
+                    ->whereNull('table_seat')
+                    ->whereColumn('users.id', '!=', 'rooms.creator_id'),
+            ])
             ->where('type', Room::TYPE_PUBLIC)
             ->latest('id')
             ->get();
@@ -2941,7 +2949,7 @@ class RoomController extends Controller
         ];
 
         if ($includeJson) {
-            $payload['json'] = is_array($script->json) ? $script->json : [];
+            $payload['json'] = $script->expandedJson();
         }
 
         return $payload;
@@ -3150,6 +3158,7 @@ class RoomController extends Controller
                 'icon' => trim((string) ($message['icon'] ?? '')) ?: null,
                 'imageSrc' => trim((string) ($message['imageSrc'] ?? '')) ?: null,
                 'tone' => trim((string) ($message['tone'] ?? '')) ?: null,
+                'lineBreak' => isset($message['lineBreak']) ? (bool) $message['lineBreak'] : null,
             ];
         }
 

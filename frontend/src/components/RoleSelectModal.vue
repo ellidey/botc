@@ -1,4 +1,5 @@
 <script setup>
+import AnimatedContent from '@/components/AnimatedContent.vue'
 import { computed, ref, watch } from 'vue'
 import Token from '@/components/Token.vue'
 
@@ -119,9 +120,9 @@ watch(
       </header>
 
       <div class="role-modal-body">
-        <div v-if="hasTravelerTab" class="role-modal-tabs" role="tablist" aria-label="Типы ролей">
+        <div v-if="hasTravelerTab" class="role-modal-tabs ui-tabs" role="tablist" aria-label="Типы ролей">
           <button
-            class="role-modal-tab"
+            class="role-modal-tab ui-tab"
             type="button"
             role="tab"
             :class="{ 'is-active': activeRoleTab === 'scenario' }"
@@ -131,79 +132,81 @@ watch(
             Роли сценария
           </button>
           <button
-            class="role-modal-tab"
+            class="role-modal-tab ui-tab"
             type="button"
             role="tab"
             :class="{ 'is-active': activeRoleTab === 'travelers' }"
             :aria-selected="activeRoleTab === 'travelers'"
             @click="activeRoleTab = 'travelers'"
           >
-            Прочие страники
+            Путешественники
           </button>
         </div>
 
-        <div class="role-groups">
-          <template v-if="activeRoleTab === 'scenario'">
-            <section v-for="group in groupedCharacters" :key="group.team" class="role-group">
+        <AnimatedContent :content-key="activeRoleTab">
+          <div class="role-groups">
+            <template v-if="activeRoleTab === 'scenario'">
+              <section v-for="group in groupedCharacters" :key="group.team" class="role-group">
+                <ul class="role-token-grid">
+                  <li v-for="character in group.characters" :key="character.id">
+                    <div
+                      class="role-token-item"
+                      :class="{ active: isSelectedRole(character.id), 'is-dimmed': isDimmedRole(character.id), [group.team]: true }"
+                    >
+                      <Token
+                        :team="character.team"
+                        :aria-label="`Выбрать роль ${character.name}`"
+                        :image-src="character.image"
+                        :arc-label="character.name"
+                        :tooltip="character.ability"
+                        :selected="isSelectedRole(character.id)"
+                        @click="emit('select-role', character.id)"
+                      />
+                    </div>
+                  </li>
+                </ul>
+              </section>
+            </template>
+
+            <template v-else>
+              <section class="role-group">
+                <ul class="role-token-grid">
+                  <li v-for="traveler in travelerCharacters" :key="traveler.tokenRoleId">
+                    <div
+                      class="role-token-item traveler"
+                      :class="{ active: isSelectedRole(traveler.tokenRoleId), 'is-dimmed': isDimmedRole(traveler.tokenRoleId) }"
+                    >
+                      <Token
+                        team="traveler"
+                        :aria-label="`Выбрать роль ${traveler.name}`"
+                        :image-src="traveler.image"
+                        :arc-label="traveler.name"
+                        :tooltip="traveler.description"
+                        :selected="isSelectedRole(traveler.tokenRoleId)"
+                        @click="emit('select-role', traveler.tokenRoleId)"
+                      />
+                    </div>
+                  </li>
+                </ul>
+              </section>
+            </template>
+
+            <section class="role-group role-group-reset">
               <ul class="role-token-grid">
-                <li v-for="character in group.characters" :key="character.id">
-                  <div
-                    class="role-token-item"
-                    :class="{ active: isSelectedRole(character.id), 'is-dimmed': isDimmedRole(character.id), [group.team]: true }"
-                  >
+                <li>
+                  <div class="role-token-item role-token-item-empty" :class="{ active: isClearSelected }">
                     <Token
-                      :team="character.team"
-                      :aria-label="`Выбрать роль ${character.name}`"
-                      :image-src="character.image"
-                      :arc-label="character.name"
-                      :tooltip="character.ability"
-                      :selected="isSelectedRole(character.id)"
-                      @click="emit('select-role', character.id)"
+                      class="role-token"
+                      aria-label="Очистить слот роли"
+                      :selected="isClearSelected"
+                      @click="emit('clear-role')"
                     />
                   </div>
                 </li>
               </ul>
             </section>
-          </template>
-
-          <template v-else>
-            <section class="role-group">
-              <ul class="role-token-grid">
-                <li v-for="traveler in travelerCharacters" :key="traveler.tokenRoleId">
-                  <div
-                    class="role-token-item traveler"
-                    :class="{ active: isSelectedRole(traveler.tokenRoleId), 'is-dimmed': isDimmedRole(traveler.tokenRoleId) }"
-                  >
-                    <Token
-                      team="traveler"
-                      :aria-label="`Выбрать роль ${traveler.name}`"
-                      :image-src="traveler.image"
-                      :arc-label="traveler.name"
-                      :tooltip="traveler.description"
-                      :selected="isSelectedRole(traveler.tokenRoleId)"
-                      @click="emit('select-role', traveler.tokenRoleId)"
-                    />
-                  </div>
-                </li>
-              </ul>
-            </section>
-          </template>
-
-          <section class="role-group role-group-reset">
-            <ul class="role-token-grid">
-              <li>
-                <div class="role-token-item role-token-item-empty" :class="{ active: isClearSelected }">
-                  <Token
-                    class="role-token"
-                    aria-label="Очистить слот роли"
-                    :selected="isClearSelected"
-                    @click="emit('clear-role')"
-                  />
-                </div>
-              </li>
-            </ul>
-          </section>
-        </div>
+          </div>
+        </AnimatedContent>
       </div>
     </section>
   </div>

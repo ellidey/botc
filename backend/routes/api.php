@@ -2,6 +2,8 @@
 
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\RoomController;
+use App\Http\Controllers\Api\RoleController;
+use App\Http\Controllers\Api\ScriptController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/ping', function () {
@@ -27,13 +29,18 @@ Route::prefix('auth')->group(function (): void {
 });
 
 Route::get('/rooms', [RoomController::class, 'index']);
-Route::get('/scripts', [RoomController::class, 'scripts']);
+Route::get('/scripts', [ScriptController::class, 'index']);
+Route::get('/scripts/{script}', [ScriptController::class, 'show']);
+Route::get('/roles', [RoleController::class, 'index']);
 Route::get('/travelers', [RoomController::class, 'travelers']);
 Route::get('/fabled', [RoomController::class, 'fabled']);
 
 Route::middleware(['auth:sanctum', 'sanctum.sliding'])->group(function (): void {
     Route::get('/rooms/current', [RoomController::class, 'current']);
     Route::post('/rooms', [RoomController::class, 'store']);
+    Route::post('/scripts', [ScriptController::class, 'store']);
+    Route::put('/scripts/{script}', [ScriptController::class, 'update']);
+    Route::delete('/scripts/{script}', [ScriptController::class, 'destroy']);
     Route::get('/rooms/{identifier}', [RoomController::class, 'show']);
     Route::get('/rooms/{identifier}/presence', [RoomController::class, 'presence']);
     Route::post('/rooms/{identifier}/join', [RoomController::class, 'join']);

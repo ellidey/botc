@@ -53,6 +53,14 @@ return new class extends Migration
 
         return [
             [
+                'name' => 'Контрабандист',
+                'image' => '/images/fabled/bootlegger.webp',
+                'description' => 'В этом сценарии есть авторские персонажи или правила.',
+                'type' => Fabled::TYPE_STORYTELLER,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ],
+            [
                 'name' => 'Ангел',
                 'image' => '/images/fabled/angel.webp',
                 'description' => 'Что-то плохое может случиться с тем, кто в наибольшей степени виновен в смерти нового игрока.',

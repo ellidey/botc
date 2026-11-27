@@ -1,8 +1,13 @@
-﻿<script setup>
+<script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import Token from '@/components/Token.vue'
+import AnimatedContent from '@/components/AnimatedContent.vue'
+import InfoTooltip from '@/components/InfoTooltip.vue'
 
 const props = defineProps({
+  initialBluffRoleIds: { type: Array, default: () => [] },
+  submitting: { type: Boolean, default: false },
+  errorMessage: { type: String, default: '' },
   roles: {
     type: Array,
     default: () => [],
@@ -51,6 +56,51 @@ const selectedTownsfolkRoleIds = ref([])
 const selectedOutsiderRoleIds = ref([])
 const selectedMinionRoleIds = ref([])
 const selectedDemonRoleIds = ref([])
+const selectedBluffRoleIds = ref([])
+const stepIndex = ref(0)
+const steps = computed(() => [
+  { id: 'demon', title: 'Демон', icon: 'ri-skull-line', roles: demonRoles.value, required: props.requiredDemon, hint: 'Выберите демона, который будет в этой партии.' },
+  { id: 'minion', title: 'Приспешники', icon: 'ri-sword-line', roles: minionRoles.value, required: props.requiredMinion, hint: 'Соберите команду зла. Некоторые роли меняют состав игры.' },
+  { id: 'outsider', title: 'Изгои', icon: 'ri-user-unfollow-line', roles: outsiderRoles.value, required: props.requiredOutsider, hint: 'Выберите изгоев с учётом способностей выбранных персонажей.' },
+  { id: 'townsfolk', title: 'Горожане', icon: 'ri-group-line', roles: townsfolkRoles.value, required: props.requiredTownsfolk, hint: 'Дополните состав горожанами до нужного числа игроков.' },
+  { id: 'bluffs', title: 'Блефы', icon: 'ri-ghost-line', roles: bluffRoles.value, required: 3, hint: 'Выберите три хорошие роли, которых нет в игре. Они станут блефами демона.' },
+])
+const currentStep = computed(() => steps.value[stepIndex.value])
+const isBluffStep = computed(() => currentStep.value.id === 'bluffs')
+const selectedGameRoleIds = computed(() => [
+  ...selectedTownsfolkRoleIds.value, ...selectedOutsiderRoleIds.value,
+  ...selectedMinionRoleIds.value, ...selectedDemonRoleIds.value,
+])
+const bluffRoles = computed(() => {
+  const inPlay = new Set(selectedGameRoleIds.value)
+  return props.roles.filter(role => ['townsfolk', 'outsider'].includes(role.team) && !inPlay.has(normalizeRoleId(role.id)))
+})
+const selectedOnStep = computed(() => isBluffStep.value ? selectedBluffRoleIds.value.length : selectionListRef(currentStep.value.id).value.length)
+const totalSelected = computed(() => selectedGameRoleIds.value.length)
+const remainingSeats = computed(() => Math.max(0, Number(props.seatsCount) || 0) - totalSelected.value)
+const roleById = computed(() => new Map(props.roles.map(role => [normalizeRoleId(role.id), role])))
+const selectedBluffs = computed(() => selectedBluffRoleIds.value.map(id => roleById.value.get(id)).filter(Boolean))
+
+function selectCurrentRole(roleId) {
+  if (props.submitting) return
+  if (!isBluffStep.value) { handleRoleSelect(currentStep.value.id, roleId); return }
+  const id = normalizeRoleId(roleId)
+  if (selectedBluffRoleIds.value.includes(id)) selectedBluffRoleIds.value = selectedBluffRoleIds.value.filter(value => value !== id)
+  else if (selectedBluffRoleIds.value.length < 3) selectedBluffRoleIds.value = [...selectedBluffRoleIds.value, id]
+}
+
+function isCurrentRoleSelected(roleId) {
+  return isBluffStep.value ? selectedBluffRoleIds.value.includes(normalizeRoleId(roleId)) : isSelected(currentStep.value.id, roleId)
+}
+
+function changeStep(index) {
+  if (!props.submitting) stepIndex.value = Math.max(0, Math.min(4, index))
+}
+
+watch(bluffRoles, roles => {
+  const available = new Set(roles.map(role => normalizeRoleId(role.id)))
+  selectedBluffRoleIds.value = selectedBluffRoleIds.value.filter(id => available.has(id))
+})
 
 function normalizeRoleId(value) {
   if (value === null || value === undefined) {
@@ -110,11 +160,7 @@ function roleSupportsDuplicateSelection(target) {
 }
 
 function showCounterControls(target, roleId) {
-  return props.popeActive && isSelected(target, roleId)
-}
-
-function canIncrementSelection(target) {
-  return roleSupportsDuplicateSelection(target)
+  return roleSupportsDuplicateSelection(target) && isSelected(target, roleId)
 }
 
 const hasSetupSelectedRole = computed(() => {
@@ -135,14 +181,7 @@ const hasSetupSelectedRole = computed(() => {
   })
 })
 
-const isReadyToDistribute = computed(() => {
-  const totalSelected = selectedTownsfolkRoleIds.value.length
-    + selectedOutsiderRoleIds.value.length
-    + selectedMinionRoleIds.value.length
-    + selectedDemonRoleIds.value.length
-
-  return totalSelected === Math.max(0, Number(props.seatsCount) || 0)
-})
+const isReadyToDistribute = computed(() => totalSelected.value > 0 && totalSelected.value === Math.max(0, Number(props.seatsCount) || 0))
 
 const canDistributeRoles = computed(() => props.isAvailable === true)
 
@@ -151,9 +190,14 @@ function resetSelection() {
   selectedOutsiderRoleIds.value = []
   selectedMinionRoleIds.value = []
   selectedDemonRoleIds.value = []
+  selectedBluffRoleIds.value = [...new Set(props.initialBluffRoleIds.map(normalizeRoleId))]
+    .filter(id => props.roles.some(role => normalizeRoleId(role.id) === id && ['townsfolk', 'outsider'].includes(role.team)))
+    .slice(0, 3)
+  stepIndex.value = 0
 }
 
 function closeModal() {
+  if (props.submitting) return
   emit('close')
 }
 
@@ -241,12 +285,13 @@ function isSelected(target, roleId) {
   return selectedCount(target, roleId) > 0
 }
 
-function submitDistribute() {
-  if (!canDistributeRoles.value || !isReadyToDistribute.value) {
+function submitDistribute(deferBluffs = false) {
+  if (props.submitting || !canDistributeRoles.value || !isReadyToDistribute.value || (!deferBluffs && selectedBluffRoleIds.value.length !== 3)) {
     return
   }
 
   emit('distribute', {
+    bluffRoleIds: deferBluffs ? null : [...selectedBluffRoleIds.value],
     townsfolkRoleIds: [...selectedTownsfolkRoleIds.value],
     outsiderRoleIds: [...selectedOutsiderRoleIds.value],
     minionRoleIds: [...selectedMinionRoleIds.value],
@@ -277,7 +322,10 @@ watch(
   },
 )
 
+watch(() => props.roles.map(role => role.id).join(','), resetSelection)
+
 onMounted(() => {
+  resetSelection()
   window.addEventListener('keydown', handleEscape)
 })
 
@@ -288,250 +336,83 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="role-deal-modal-backdrop" @click.self="closeModal">
-    <section class="role-deal-modal" role="dialog" aria-modal="true" aria-label="Раздать роли">
+    <section class="role-deal-modal" role="dialog" aria-modal="true" aria-label="Подготовка партии" :aria-busy="submitting">
       <header class="role-deal-modal-header">
         <div>
-          <h3>Раздать роли</h3>
-          <p>Выберите роли для текущего количества мест за столом.</p>
+          <div class="deal-title">
+            <h3>Подготовка партии</h3>
+            <InfoTooltip v-if="gardenerActive || torActive || popeActive || hasSetupSelectedRole">
+              <template #default="{ tooltipId }"><button type="button" class="deal-notes-trigger" aria-label="Особенности состава" :aria-describedby="tooltipId"><i class="ri-information-line" aria-hidden="true"></i></button></template>
+              <template #content>
+                <strong>Особенности состава</strong>
+                <p v-if="hasSetupSelectedRole">Выбраны роли, меняющие состав. Числа на этапах — базовая рекомендация; итоговое количество должно совпадать с числом мест.</p>
+                <p v-if="popeActive">«Папа»: хорошие роли могут повторяться. Используйте + и − под выбранной ролью.</p>
+                <p v-if="gardenerActive">«Садовник»: роли сохранятся в гримуаре без смены этапа и будут скрыты от игроков до отдельной раздачи.</p>
+                <p v-if="torActive">«Тор»: игроки не увидят роли до дальнейшего решения ведущего.</p>
+              </template>
+            </InfoTooltip>
+          </div>
+          <p>Выберите роли и блефы демона</p>
         </div>
-
-        <button type="button" class="role-deal-modal-close" aria-label="Закрыть" @click="closeModal">
-          <i class="ri-close-line" aria-hidden="true"></i>
-        </button>
+        <button type="button" class="role-deal-modal-close" :disabled="submitting" aria-label="Закрыть" @click="closeModal"><i class="ri-close-line" aria-hidden="true"></i></button>
       </header>
 
-      <div v-if="canDistributeRoles" class="role-deal-grid">
-        <article class="role-deal-card">
-          <header class="role-deal-card-head">
-            <h4>Горожане</h4>
-            <span>{{ selectedTownsfolkRoleIds.length }}/{{ requiredTownsfolk }}</span>
-          </header>
+      <template v-if="canDistributeRoles">
+        <nav class="deal-steps ui-tabs" role="tablist" aria-label="Этапы подготовки">
+          <button v-for="(step, index) in steps" :key="step.id" class="deal-step ui-tab" role="tab" :aria-selected="index === stepIndex" :aria-label="step.title" :disabled="submitting" type="button" @click="changeStep(index)">
+            <i :class="step.icon" aria-hidden="true"></i><span>{{ step.title }}</span>
+          </button>
+        </nav>
 
-          <ul class="role-deal-token-grid">
-            <li v-for="role in townsfolkRoles" :key="`townsfolk-${role.id}`">
-              <div class="role-deal-token-item">
-                <div class="role-deal-token-shell">
-                  <Token
-                    class="role-deal-token"
-                    :selected="isSelected('townsfolk', role.id)"
-                    :team="role.team"
-                    :image-src="role.image || ''"
-                    :arc-label="role.name"
-                    :tooltip="role.ability || ''"
-                    :aria-label="`Выбрать роль ${role.name}`"
-                    @click="handleRoleSelect('townsfolk', role.id)"
-                  />
+        <div class="role-deal-modal-body">
+          <AnimatedContent :content-key="currentStep.id">
+            <section class="deal-stage" :aria-label="currentStep.title">
+              <header class="deal-stage-head">
+                <div><h4>{{ currentStep.title }}</h4><p>{{ currentStep.hint }}</p></div>
+                <span class="deal-count">{{ selectedOnStep }} <span>/ {{ currentStep.required }}</span></span>
+              </header>
 
-                  <div v-if="showCounterControls('townsfolk', role.id)" class="role-deal-token-counter">
-                    <button
-                      type="button"
-                      class="role-deal-token-counter-button"
-                      :disabled="selectedCount('townsfolk', role.id) <= 1"
-                      :aria-label="`Уменьшить количество роли ${role.name}`"
-                      @click.stop="decrementSelection('townsfolk', role.id)"
-                    >
-                      <i class="ri-subtract-line" aria-hidden="true"></i>
-                    </button>
-                    <span class="role-deal-token-counter-value">{{ selectedCount('townsfolk', role.id) }}</span>
-                    <button
-                      type="button"
-                      class="role-deal-token-counter-button"
-                      :aria-label="`Увеличить количество роли ${role.name}`"
-                      @click.stop="incrementSelection('townsfolk', role.id)"
-                    >
-                      <i class="ri-add-line" aria-hidden="true"></i>
-                    </button>
-                  </div>
-                </div>
+              <div v-if="isBluffStep" class="deal-bluff-preview" aria-label="Выбранные блефы">
+                <button v-for="index in 3" :key="index" type="button" :disabled="submitting || !selectedBluffs[index - 1]" :aria-label="selectedBluffs[index - 1] ? `Убрать блеф ${selectedBluffs[index - 1].name}` : `Блеф ${index}`" @click="selectCurrentRole(selectedBluffs[index - 1].id)">
+                  <img v-if="selectedBluffs[index - 1]" :src="selectedBluffs[index - 1].image" alt="" /><i v-else class="ri-add-line" aria-hidden="true"></i>
+                  <span>{{ selectedBluffs[index - 1]?.name || 'Блеф' }}</span>
+                </button>
               </div>
-            </li>
-          </ul>
-        </article>
 
-        <article class="role-deal-card">
-          <header class="role-deal-card-head">
-            <h4>Изгои</h4>
-            <span>{{ selectedOutsiderRoleIds.length }}/{{ requiredOutsider }}</span>
-          </header>
-
-          <ul class="role-deal-token-grid">
-            <li v-for="role in outsiderRoles" :key="`outsider-${role.id}`">
-              <div class="role-deal-token-item">
-                <div class="role-deal-token-shell">
-                  <Token
-                    class="role-deal-token"
-                    :selected="isSelected('outsider', role.id)"
-                    :team="role.team"
-                    :image-src="role.image || ''"
-                    :arc-label="role.name"
-                    :tooltip="role.ability || ''"
-                    :aria-label="`Выбрать роль ${role.name}`"
-                    @click="handleRoleSelect('outsider', role.id)"
-                  />
-
-                  <div v-if="showCounterControls('outsider', role.id)" class="role-deal-token-counter">
-                    <button
-                      type="button"
-                      class="role-deal-token-counter-button"
-                      :disabled="selectedCount('outsider', role.id) <= 1"
-                      :aria-label="`Уменьшить количество роли ${role.name}`"
-                      @click.stop="decrementSelection('outsider', role.id)"
-                    >
-                      <i class="ri-subtract-line" aria-hidden="true"></i>
-                    </button>
-                    <span class="role-deal-token-counter-value">{{ selectedCount('outsider', role.id) }}</span>
-                    <button
-                      type="button"
-                      class="role-deal-token-counter-button"
-                      :aria-label="`Увеличить количество роли ${role.name}`"
-                      @click.stop="incrementSelection('outsider', role.id)"
-                    >
-                      <i class="ri-add-line" aria-hidden="true"></i>
-                    </button>
+              <ul class="role-deal-token-grid" :aria-label="`Выбор: ${currentStep.title}`">
+                <li v-for="role in currentStep.roles" :key="role.id">
+                  <div class="deal-role" :class="{ 'is-selected': isCurrentRoleSelected(role.id) }">
+                    <Token :team="role.team" :selected="isCurrentRoleSelected(role.id)" :image-src="role.image || ''" :arc-label="role.name" :tooltip="role.ability || ''" :aria-label="`Выбрать роль ${role.name}`" :aria-pressed="isCurrentRoleSelected(role.id)" :disabled="submitting || (isBluffStep && selectedBluffRoleIds.length === 3 && !isCurrentRoleSelected(role.id))" @click="selectCurrentRole(role.id)" />
+                    <i v-if="isCurrentRoleSelected(role.id)" class="deal-role-check ri-check-line" aria-hidden="true"></i>
+                    <div v-if="!isBluffStep && showCounterControls(currentStep.id, role.id)" class="role-deal-token-counter">
+                      <button type="button" :disabled="submitting || selectedCount(currentStep.id, role.id) <= 1" :aria-label="`Уменьшить количество роли ${role.name}`" @click="decrementSelection(currentStep.id, role.id)">−</button>
+                      <span>{{ selectedCount(currentStep.id, role.id) }}</span>
+                      <button type="button" :disabled="submitting" :aria-label="`Увеличить количество роли ${role.name}`" @click="incrementSelection(currentStep.id, role.id)">+</button>
+                    </div>
                   </div>
-                </div>
-              </div>
-            </li>
-          </ul>
-        </article>
-
-        <article class="role-deal-card">
-          <header class="role-deal-card-head">
-            <h4>Приспешники</h4>
-            <span>{{ selectedMinionRoleIds.length }}/{{ requiredMinion }}</span>
-          </header>
-
-          <ul class="role-deal-token-grid">
-            <li v-for="role in minionRoles" :key="`minion-${role.id}`">
-              <div class="role-deal-token-item">
-                <div class="role-deal-token-shell">
-                  <Token
-                    class="role-deal-token"
-                    :selected="isSelected('minion', role.id)"
-                    :team="role.team"
-                    :image-src="role.image || ''"
-                    :arc-label="role.name"
-                    :tooltip="role.ability || ''"
-                    :aria-label="`Выбрать роль ${role.name}`"
-                    @click="handleRoleSelect('minion', role.id)"
-                  />
-
-                  <div v-if="showCounterControls('minion', role.id)" class="role-deal-token-counter">
-                    <button
-                      type="button"
-                      class="role-deal-token-counter-button"
-                      :disabled="selectedCount('minion', role.id) <= 1"
-                      :aria-label="`Уменьшить количество роли ${role.name}`"
-                      @click.stop="decrementSelection('minion', role.id)"
-                    >
-                      <i class="ri-subtract-line" aria-hidden="true"></i>
-                    </button>
-                    <span class="role-deal-token-counter-value">{{ selectedCount('minion', role.id) }}</span>
-                    <button
-                      type="button"
-                      class="role-deal-token-counter-button"
-                      :disabled="!canIncrementSelection('minion')"
-                      :aria-label="`Увеличить количество роли ${role.name}`"
-                      @click.stop="incrementSelection('minion', role.id)"
-                    >
-                      <i class="ri-add-line" aria-hidden="true"></i>
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </li>
-          </ul>
-        </article>
-
-        <article class="role-deal-card">
-          <header class="role-deal-card-head">
-            <h4>Демоны</h4>
-            <span>{{ selectedDemonRoleIds.length }}/{{ requiredDemon }}</span>
-          </header>
-
-          <ul class="role-deal-token-grid">
-            <li v-for="role in demonRoles" :key="`demon-${role.id}`">
-              <div class="role-deal-token-item">
-                <div class="role-deal-token-shell">
-                  <Token
-                    class="role-deal-token"
-                    :selected="isSelected('demon', role.id)"
-                    :team="role.team"
-                    :image-src="role.image || ''"
-                    :arc-label="role.name"
-                    :tooltip="role.ability || ''"
-                    :aria-label="`Выбрать роль ${role.name}`"
-                    @click="handleRoleSelect('demon', role.id)"
-                  />
-
-                  <div v-if="showCounterControls('demon', role.id)" class="role-deal-token-counter">
-                    <button
-                      type="button"
-                      class="role-deal-token-counter-button"
-                      :disabled="selectedCount('demon', role.id) <= 1"
-                      :aria-label="`Уменьшить количество роли ${role.name}`"
-                      @click.stop="decrementSelection('demon', role.id)"
-                    >
-                      <i class="ri-subtract-line" aria-hidden="true"></i>
-                    </button>
-                    <span class="role-deal-token-counter-value">{{ selectedCount('demon', role.id) }}</span>
-                    <button
-                      type="button"
-                      class="role-deal-token-counter-button"
-                      :disabled="!canIncrementSelection('demon')"
-                      :aria-label="`Увеличить количество роли ${role.name}`"
-                      @click.stop="incrementSelection('demon', role.id)"
-                    >
-                      <i class="ri-add-line" aria-hidden="true"></i>
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </li>
-          </ul>
-        </article>
-      </div>
-
-      <div v-else class="role-deal-unavailable">
-        <p>
-          Раздача ролей доступна только на этапе «Ожидание начала игры». Сейчас этот этап завершен. Чтобы начать новую
-          раздачу, очистите гримуар перед новой игрой.
-        </p>
-      </div>
-
-      <footer v-if="canDistributeRoles" class="role-deal-actions">
-        <div v-if="gardenerActive || torActive || popeActive || hasSetupSelectedRole" class="role-deal-warning-stack">
-          <p v-if="gardenerActive" class="role-deal-warning" role="status" aria-live="polite">
-            Легенда «Садовник» активна: роли сохранятся в гримуаре, но статус комнаты не изменится, а игроки не увидят
-            свои роли, пока ведущий не раздаст их отдельно.
-          </p>
-          <p v-if="torActive" class="role-deal-warning" role="status" aria-live="polite">
-            Легенда «Тор» активна: раздача ролей пройдет как обычно, но игроки за столом не увидят свои роли до
-            дальнейших решений ведущего.
-          </p>
-          <p v-if="popeActive" class="role-deal-warning" role="status" aria-live="polite">
-            Легенда «Папа» активна: хорошие роли можно повторять. Нажмите на роль, чтобы поставить 1 экземпляр, затем
-            используйте кнопки + и - для изменения количества.
-          </p>
-          <p v-if="hasSetupSelectedRole" class="role-deal-warning" role="status" aria-live="polite">
-            Внимание: выбраны роли, которые изменяют настройки игры. Учтите это при старте партии.
-          </p>
+                </li>
+              </ul>
+              <p v-if="!currentStep.roles.length" class="deal-empty">Для этого этапа нет доступных ролей. Можно перейти дальше.</p>
+            </section>
+          </AnimatedContent>
         </div>
 
-        <div class="role-deal-actions-buttons">
-          <button type="button" class="role-deal-action role-deal-action--ghost" @click="closeModal">
-            Отмена
-          </button>
-          <button
-            type="button"
-            class="role-deal-action role-deal-action--primary"
-            :disabled="!isReadyToDistribute"
-            @click="submitDistribute"
-          >
-            Раздать роли
-          </button>
-        </div>
-      </footer>
+        <footer class="role-deal-actions">
+          <p v-if="isBluffStep && !isReadyToDistribute" class="deal-error" role="status">
+            {{ remainingSeats > 0 ? `Выберите ещё ${remainingSeats} ролей на предыдущих этапах.` : `Уберите ${-remainingSeats} лишних ролей на предыдущих этапах.` }}
+          </p>
+          <p v-if="errorMessage" class="deal-error" role="alert">{{ errorMessage }}</p>
+          <div class="role-deal-actions-buttons">
+            <button type="button" class="role-deal-action" :disabled="submitting" @click="stepIndex ? changeStep(stepIndex - 1) : closeModal()">{{ stepIndex ? 'Назад' : 'Отмена' }}</button>
+            <div class="deal-next-actions">
+              <button v-if="isBluffStep" type="button" class="deal-defer" :disabled="submitting || !isReadyToDistribute" @click="submitDistribute(true)">Блефы позже</button>
+              <button v-if="!isBluffStep" type="button" class="role-deal-action is-primary" :disabled="submitting" @click="changeStep(stepIndex + 1)">Далее</button>
+              <button v-else type="button" class="role-deal-action is-primary" :disabled="submitting || !isReadyToDistribute || selectedBluffRoleIds.length !== 3" @click="submitDistribute(false)">{{ submitting ? 'Раздаём…' : 'Раздать роли' }}</button>
+            </div>
+          </div>
+        </footer>
+      </template>
+      <div v-else class="role-deal-unavailable"><p>Раздача доступна на этапе ожидания начала. Для новой партии сначала очистите гримуар.</p></div>
     </section>
   </div>
 </template>

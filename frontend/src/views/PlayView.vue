@@ -1,4 +1,4 @@
-﻿<script setup>
+<script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { storeToRefs } from 'pinia'
@@ -30,6 +30,7 @@ import ScriptSelectModal from '@/components/ScriptSelectModal.vue'
 import ScriptRolesModal from '@/components/ScriptRolesModal.vue'
 import TimerModal from '@/components/TimerModal.vue'
 import RoleDealModal from '@/components/RoleDealModal.vue'
+import AnimatedContent from '@/components/AnimatedContent.vue'
 import LeaveGameConfirmModal from '@/components/LeaveGameConfirmModal.vue'
 import TimeOfDayModal from '@/components/TimeOfDayModal.vue'
 import WakeInfoModal from '@/components/WakeInfoModal.vue'
@@ -61,6 +62,8 @@ let clearAllSeatTokenRolesHandler = () => {}
 let clearAllBluffsHandler = () => {}
 
 const roomIdentifier = computed(() => String(route.params.identifier ?? '').trim())
+const roleDealError = ref('')
+const playMenuTab = ref('game')
 const leaveConfirmOpen = ref(false)
 const leaveConfirmSubmitting = ref(false)
 const clearGrimoireConfirmOpen = ref(false)
@@ -223,7 +226,6 @@ const {
   chatTabs,
   hasUnreadChats,
   currentChatMessages,
-  chatInputPlaceholder,
   canWriteToActiveChat,
   selectChatTab,
   openPrivateConversation,
@@ -712,6 +714,12 @@ const bluffSelectableRoles = computed(() => {
     return !seatRoleIds.has(roleId)
   })
 })
+const playMenuTabs = computed(() => [
+  ...(isStorytellerUser.value ? [{ id: 'game', label: 'Партия' }] : []),
+  { id: 'room', label: 'Комната' }, { id: 'personal', label: 'Личное' },
+])
+watch(isStorytellerUser, value => { playMenuTab.value = value ? 'game' : 'room' }, { immediate: true })
+
 const canSeeBluffsSpoiler = computed(() => isStorytellerUser.value || isCurrentUserDemon.value)
 const canSeeLegendsSpoiler = computed(() => isStorytellerUser.value || selectedLegends.value.length > 0)
 const selectedLegendIdsKey = computed(() => selectedLegendIds.value.join(','))
@@ -1090,8 +1098,7 @@ const isFirstNightOrderPhase = computed(() => {
   return meta.type === 'night' && Number(meta.value ?? 0) === 1
 })
 const shouldShowSeatTokenOrders = computed(() => {
-  const meta = roomStatusMeta.value
-  return meta.type === 'wait-first-night' || meta.type === 'night'
+  return isNightPhase.value
 })
 const tableSeatTokenOrders = computed(() => {
   if (!isStorytellerUser.value || !shouldShowSeatTokenOrders.value) {
@@ -1390,6 +1397,7 @@ function closeScriptSelectModal() {
 }
 
 function closeRoleDealModal() {
+  if (seatTokenRolesUpdating.value) return
   roleDealModalOpen.value = false
 }
 
@@ -1398,6 +1406,7 @@ function handleOpenRoleDealModal() {
     return
   }
 
+  roleDealError.value = ''
   openRoleDealModal()
 }
 
@@ -1761,6 +1770,12 @@ async function openWakeInfoModal(seatId) {
   openWakeInfoComposer(normalizedSeatId)
 }
 
+function handleScriptRoleWake(seatId) {
+  if (!isStorytellerUser.value || !isNightPhase.value) return
+  scriptRolesModalOpen.value = false
+  openWakeInfoModal(seatId)
+}
+
 function handleWakeInfoPickPlayer() {
   if (!wakeInfoModalOpen.value || !isStorytellerUser.value) {
     return
@@ -1788,20 +1803,16 @@ function handleWakeInfoSeatPicked(payload) {
   }
 
   const label = String(payload?.label ?? '').trim() || `Место ${seatId}`
-  const card = {
-    kind: 'action',
-    label,
-    icon: 'ri-user-3-line',
-  }
+
 
   if (incomingNightInfoModalOpen.value && incomingNightInfoSeatPickerActive.value) {
-    incomingNightInfoModalRef.value?.appendSequenceCard?.(card)
+    incomingNightInfoModalRef.value?.appendPlayerSelection?.({ seatId, label })
     incomingNightInfoSeatPickerActive.value = false
     return
   }
 
   if (storytellerNightReplyModalOpen.value && storytellerNightReplySeatPickerActive.value) {
-    storytellerNightReplyModalRef.value?.appendSequenceCard?.(card)
+    storytellerNightReplyModalRef.value?.appendPlayerSelection?.({ seatId, label })
     storytellerNightReplySeatPickerActive.value = false
     return
   }
@@ -1810,7 +1821,7 @@ function handleWakeInfoSeatPicked(payload) {
     return
   }
 
-  wakeInfoModalRef.value?.appendSequenceCard?.(card)
+  wakeInfoModalRef.value?.appendPlayerSelection?.({ seatId, label })
   wakeInfoSeatPickerActive.value = false
 }
 
@@ -2033,6 +2044,8 @@ async function handleSelectRoomScript(scriptId) {
 }
 
 async function handleDistributeRoles(payload) {
+  if (seatTokenRolesUpdating.value || !canDealRolesNow.value) return
+  roleDealError.value = ''
   if (!isStorytellerUser.value) {
     return
   }
@@ -2076,7 +2089,11 @@ async function handleDistributeRoles(payload) {
     hiddenSeatIds: isGardenerLegendActive.value || isTorLegendActive.value ? seatIds : [],
   })
   if (updatedSeatRoleMap && typeof updatedSeatRoleMap === 'object') {
+    if (Array.isArray(payload?.bluffRoleIds)) setBluffRoles(payload.bluffRoleIds)
+    else clearBluffs()
     roleDealModalOpen.value = false
+  } else {
+    roleDealError.value = 'Не удалось раздать роли. Попробуйте ещё раз.'
   }
 }
 
@@ -2477,7 +2494,6 @@ onBeforeUnmount(() => {
         :active-tab="activeChatTab"
         :messages="currentChatMessages"
         :draft="chatDraft"
-        :input-placeholder="chatInputPlaceholder"
         :show-input="canWriteToActiveChat"
         @toggle="toggleLeftSpoiler('chat')"
         @select-tab="selectChatTab"
@@ -2586,64 +2602,33 @@ onBeforeUnmount(() => {
           </div>
 
           <div class="play-nav" :class="{ open: playNavOpen }">
-            <button class="play-nav-toggle" type="button" @click="playNavOpen = !playNavOpen" aria-label="Открыть меню">
+            <button class="play-nav-toggle" type="button" @click="playNavOpen = !playNavOpen" :aria-expanded="playNavOpen" :aria-label="playNavOpen ? 'Закрыть меню' : 'Открыть меню'">
               <i class="ri-menu-4-line" aria-hidden="true"></i>
             </button>
             <button v-if="playNavOpen" class="play-nav-backdrop" type="button" @click="playNavOpen = false" aria-label="Закрыть меню"></button>
 
-            <nav class="play-nav-links">
-              <button class="play-nav-link play-nav-action" type="button" @click="openParticipantsModal">
-                <i class="ri-team-line" aria-hidden="true"></i>
-                <span>Участники</span>
-              </button>
-              <button v-if="isStorytellerUser" class="play-nav-link play-nav-action" type="button" @click="openChairsModal">
-                <i class="ri-layout-grid-line" aria-hidden="true"></i>
-                <span>Стулья</span>
-              </button>
-              <button v-if="isStorytellerUser" class="play-nav-link play-nav-action" type="button" @click="openTimerSetupModal">
-                <i class="ri-timer-line" aria-hidden="true"></i>
-                <span>Таймер</span>
-              </button>
-              <button v-if="isStorytellerUser" class="play-nav-link play-nav-action" type="button" @click="openTimeOfDaySetupModal">
-                <i class="ri-moon-clear-line" aria-hidden="true"></i>
-                <span>Время суток</span>
-              </button>
-              <button v-if="isStorytellerUser" class="play-nav-link play-nav-action" type="button" @click="handleOpenScriptSelectModal">
-                <i class="ri-book-open-line" aria-hidden="true"></i>
-                <span>Набор</span>
-              </button>
-              <button v-if="isStorytellerUser" class="play-nav-link play-nav-action" type="button" @click="handleOpenRoleDealModal">
-                <i class="ri-shuffle-line" aria-hidden="true"></i>
-                <span>Раздать роли</span>
-              </button>
-              <button
-                v-if="isStorytellerUser"
-                class="play-nav-link play-nav-action"
-                type="button"
-                :disabled="nominationUpdating"
-                @click="handleClearGrimoire"
-              >
-                <i class="ri-eraser-line" aria-hidden="true"></i>
-                <span>Очистить Гримуар</span>
-              </button>
-              <button
-                v-if="hasUserTableSeat"
-                class="play-nav-link play-nav-action"
-                type="button"
-                :disabled="handUpdating"
-                @click="toggleRaisedHand"
-              >
-                <HandRaiseIcon class="play-nav-hand-icon" aria-hidden="true" />
-                <span>{{ handActionLabel }}</span>
-              </button>
-              <button class="play-nav-link play-nav-action" type="button" @click="openSettingsModal">
-                <i class="ri-settings-3-line" aria-hidden="true"></i>
-                <span>Настройки</span>
-              </button>
-              <button class="play-nav-link play-nav-action play-nav-leave" type="button" @click="leaveGame">
-                <i :class="leaveActionIconClass" aria-hidden="true"></i>
-                <span>{{ leaveActionLabel }}</span>
-              </button>
+            <nav class="play-nav-links" :inert="!playNavOpen" aria-label="Меню игры">
+              <div class="play-menu-tabs ui-tabs" role="tablist" aria-label="Разделы меню">
+                <button v-for="tab in playMenuTabs" :key="tab.id" type="button" class="ui-tab" role="tab" :aria-selected="playMenuTab === tab.id" :class="{ 'is-active': playMenuTab === tab.id }" @click="playMenuTab = tab.id">{{ tab.label }}</button>
+              </div>
+              <AnimatedContent :content-key="playMenuTab">
+                <div v-if="playMenuTab === 'game' && isStorytellerUser" class="play-menu-pane" role="tabpanel" aria-label="Партия">
+                  <button class="play-nav-link play-nav-action" type="button" @click="handleOpenScriptSelectModal"><i class="ri-book-open-line" aria-hidden="true"></i><span>Набор</span></button>
+                  <button class="play-nav-link play-nav-action" type="button" @click="handleOpenRoleDealModal"><i class="ri-shuffle-line" aria-hidden="true"></i><span>Раздать роли</span></button>
+                  <button class="play-nav-link play-nav-action" type="button" @click="openTimerSetupModal"><i class="ri-timer-line" aria-hidden="true"></i><span>Таймер</span></button>
+                  <button class="play-nav-link play-nav-action" type="button" @click="openTimeOfDaySetupModal"><i class="ri-moon-clear-line" aria-hidden="true"></i><span>Время суток</span></button>
+                </div>
+                <div v-else-if="playMenuTab === 'room'" class="play-menu-pane" role="tabpanel" aria-label="Комната">
+                  <button class="play-nav-link play-nav-action" type="button" @click="openParticipantsModal"><i class="ri-team-line" aria-hidden="true"></i><span>Участники</span></button>
+                  <button v-if="isStorytellerUser" class="play-nav-link play-nav-action" type="button" @click="openChairsModal"><i class="ri-layout-grid-line" aria-hidden="true"></i><span>Стулья</span></button>
+                  <button v-if="isStorytellerUser" class="play-nav-link play-nav-action is-danger" type="button" :disabled="nominationUpdating" @click="handleClearGrimoire"><i class="ri-eraser-line" aria-hidden="true"></i><span>Очистить гримуар</span></button>
+                </div>
+                <div v-else class="play-menu-pane" role="tabpanel" aria-label="Личное">
+                  <button v-if="hasUserTableSeat" class="play-nav-link play-nav-action" type="button" :disabled="handUpdating" @click="toggleRaisedHand"><HandRaiseIcon class="play-nav-hand-icon" aria-hidden="true" /><span>{{ handActionLabel }}</span></button>
+                  <button class="play-nav-link play-nav-action" type="button" @click="openSettingsModal"><i class="ri-settings-3-line" aria-hidden="true"></i><span>Настройки</span></button>
+                  <button class="play-nav-link play-nav-action play-nav-leave" type="button" @click="leaveGame"><i :class="leaveActionIconClass" aria-hidden="true"></i><span>{{ leaveActionLabel }}</span></button>
+                </div>
+              </AnimatedContent>
             </nav>
           </div>
         </div>
@@ -2716,196 +2701,235 @@ onBeforeUnmount(() => {
       </p>
     </section>
 
-    <RoleSelectModal
-      v-if="roleModalOpen"
-      :characters="bluffSelectableRoles"
-      modal-title="Выбор роли для блефа"
-      :selected-role-id="selectedRoleId"
-      @close="closeRoleSelect"
-      @select-role="selectBluffRole"
-      @clear-role="clearBluffRole"
-    />
-    <RoleSelectModal
-      v-if="seatTokenRoleModalOpen"
-      :characters="roomScriptRoles"
-      :travelers="availableTravelers"
-      :selected-role-id="selectedSeatTokenRoleId"
-      :dimmed-role-ids="seatTokenRoleModalDimmedRoleIds"
-      :modal-title="seatTokenRoleModalTitle"
-      @close="closeSeatTokenRoleModal"
-      @select-role="setSeatTokenRoleForActiveSeat"
-      @clear-role="clearSeatTokenRoleForActiveSeat"
-    />
-    <RoleSelectModal
-      v-if="storytellerSeatRoleModalOpen && isStorytellerUser"
-      :characters="roomScriptRoles"
-      :travelers="availableTravelers"
-      :selected-role-id="storytellerSeatRoleSelectedId"
-      :dimmed-role-ids="storytellerSeatRoleModalDimmedRoleIds"
-      :modal-title="storytellerSeatRoleModalTitle"
-      @close="closeStorytellerSeatRoleModal"
-      @select-role="assignStorytellerSeatRole"
-      @clear-role="clearStorytellerSeatRole"
-    />
-    <FabledSelectModal
-      v-if="legendsModalOpen && isStorytellerUser"
-      :legends="availableFabled"
-      :selected-legend-ids="selectedLegendIds"
-      :submitting="legendsUpdating"
-      @close="closeLegendsModal"
-      @toggle-legend="toggleLegendSelection"
-    />
+    <Transition name="modal" :duration="180" appear>
+      <RoleSelectModal
+        v-if="roleModalOpen"
+        :characters="bluffSelectableRoles"
+        modal-title="Выбор роли для блефа"
+        :selected-role-id="selectedRoleId"
+        @close="closeRoleSelect"
+        @select-role="selectBluffRole"
+        @clear-role="clearBluffRole"
+      />
+    </Transition>
+    <Transition name="modal" :duration="180" appear>
+      <RoleSelectModal
+        v-if="seatTokenRoleModalOpen"
+        :characters="roomScriptRoles"
+        :travelers="availableTravelers"
+        :selected-role-id="selectedSeatTokenRoleId"
+        :dimmed-role-ids="seatTokenRoleModalDimmedRoleIds"
+        :modal-title="seatTokenRoleModalTitle"
+        @close="closeSeatTokenRoleModal"
+        @select-role="setSeatTokenRoleForActiveSeat"
+        @clear-role="clearSeatTokenRoleForActiveSeat"
+      />
+    </Transition>
+    <Transition name="modal" :duration="180" appear>
+      <RoleSelectModal
+        v-if="storytellerSeatRoleModalOpen && isStorytellerUser"
+        :characters="roomScriptRoles"
+        :travelers="availableTravelers"
+        :selected-role-id="storytellerSeatRoleSelectedId"
+        :dimmed-role-ids="storytellerSeatRoleModalDimmedRoleIds"
+        :modal-title="storytellerSeatRoleModalTitle"
+        @close="closeStorytellerSeatRoleModal"
+        @select-role="assignStorytellerSeatRole"
+        @clear-role="clearStorytellerSeatRole"
+      />
+    </Transition>
+    <Transition name="modal" :duration="180" appear>
+      <FabledSelectModal
+        v-if="legendsModalOpen && isStorytellerUser"
+        :legends="availableFabled"
+        :selected-legend-ids="selectedLegendIds"
+        :submitting="legendsUpdating"
+        @close="closeLegendsModal"
+        @toggle-legend="toggleLegendSelection"
+      />
+    </Transition>
 
-    <SettingsModal v-if="settingsModalOpen" @close="settingsModalOpen = false" />
-    <ParticipantsModal v-if="participantsModalOpen" :members="roomMembers" @close="participantsModalOpen = false" />
-    <ChairsModal
-      v-if="chairsModalOpen && isStorytellerUser"
-      @close="closeChairsModal"
-      @clear-empty="handleClearEmptySeats"
-      @add-seat="handleAddSeat"
-      @clear-all="handleClearAllSeats"
-    />
-    <ScriptSelectModal
-      v-if="scriptSelectModalOpen && isStorytellerUser"
-      :scripts="availableScripts"
-      :current-script-id="roomScript.id"
-      :loading="scriptsLoading"
-      :submitting="scriptUpdating"
-      @close="closeScriptSelectModal"
-      @select-script="handleSelectRoomScript"
-    />
-    <RoleDealModal
-      v-if="roleDealModalOpen && isStorytellerUser"
-      :roles="roomScriptRoles"
-      :is-available="canDealRolesNow"
-      :gardener-active="isGardenerLegendActive"
-      :tor-active="isTorLegendActive"
-      :pope-active="isPopeLegendActive"
-      :required-townsfolk="roleDealRequirements.townsfolk"
-      :required-outsider="roleDealRequirements.outsider"
-      :required-minion="roleDealRequirements.minion"
-      :required-demon="roleDealRequirements.demon"
-      :seats-count="roleDealRequirements.seatsCount"
-      @close="closeRoleDealModal"
-      @distribute="handleDistributeRoles"
-    />
-    <TimerModal
-      v-if="timerModalOpen && isStorytellerUser"
-      :timer="roomTimerModalState"
-      :submitting="timerUpdating"
-      @close="closeTimerModalDialog"
-      @start="handleStartRoomTimer"
-      @clear="handleClearRoomTimer"
-    />
-    <TimeOfDayModal
-      v-if="timeOfDayModalOpen && isStorytellerUser"
-      :submitting="firstNightUpdating"
-      title="Время суток"
-      :description="timeOfDayModalDescription"
-      :actions="timeOfDayModalActions"
-      submitting-label="Переходим..."
-      @close="closeTimeOfDayModalDialog"
-      @action="handleTimeOfDayAction"
-    />
-    <WakeInfoModal
-      ref="wakeInfoModalRef"
-      v-if="wakeInfoModalOpen && isStorytellerUser"
-      :visible="!wakeInfoSeatPickerActive"
-      :is-first-night="isFirstNightOrderPhase"
-      :seat-id="Number(wakeInfoSeatId ?? 0)"
-      :seat-ids="tableSeatIds"
-      :members="roomMembers"
-      :roles="roomScriptRoles"
-      :travelers="availableTravelers"
-      :bluff-role-ids="bluffRoleIds"
-      :bluff-characters="roomScriptRoles"
-      :bluff-selectable-characters="bluffSelectableRoles"
-      :seat-role-ids="roomSeatTokenRoleIds"
-      :target-role="wakeInfoTargetRole"
-      @pick-player="handleWakeInfoPickPlayer"
-      @submit-sequence="handleWakeInfoSubmit"
-      @update-bluff-roles="setBluffRoles"
-      @close="closeWakeInfoModal"
-    />
-    <NightInfoExchangeModal
-      ref="incomingNightInfoModalRef"
-      v-if="incomingNightInfoCurrent"
-      :visible="incomingNightInfoModalOpen && !incomingNightInfoSeatPickerActive"
-      :incoming-night-info="incomingNightInfoCurrent"
-      :conversation-history="incomingNightInfoConversationHistory"
-      modal-title="Ночная информация"
-      :current-user-id="currentUserNumericId"
-      :storyteller-user-id="storytellerUserId"
-      :roles="roomScriptRoles"
-      :travelers="availableTravelers"
-      :seat-ids="tableSeatIds"
-      :members="roomMembers"
-      :seat-role-ids="roomSeatTokenRoleIds"
-      :bluff-role-ids="bluffRoleIds"
-      :bluff-characters="roomScriptRoles"
-      :bluff-selectable-characters="bluffSelectableRoles"
-      :submitting="incomingNightInfoSubmitting"
-      :show-numbers="false"
-      :hidden-quick-card-ids="['good', 'evil']"
-      :center-quick-signals="true"
-      @pick-player="handleIncomingNightInfoPickPlayer"
-      @submit-sequence="handleIncomingNightInfoSubmit"
-      @update-bluff-roles="setBluffRoles"
-      @close="closeIncomingNightInfoModal"
-    />
-    <NightInfoExchangeModal
-      ref="storytellerNightReplyModalRef"
-      v-if="storytellerNightReplyCurrent && storytellerNightReplyModalOpen"
-      :visible="storytellerNightReplyModalOpen && !storytellerNightReplySeatPickerActive"
-      :incoming-night-info="storytellerNightReplyCurrent"
-      :conversation-history="storytellerNightReplyConversationHistory"
-      :modal-title="storytellerNightReplyModalTitle"
-      :current-user-id="currentUserNumericId"
-      :storyteller-user-id="storytellerUserId"
-      :roles="roomScriptRoles"
-      :travelers="availableTravelers"
-      :seat-ids="tableSeatIds"
-      :members="roomMembers"
-      :seat-role-ids="roomSeatTokenRoleIds"
-      :bluff-role-ids="bluffRoleIds"
-      :bluff-characters="roomScriptRoles"
-      :bluff-selectable-characters="bluffSelectableRoles"
-      :submitting="storytellerNightReplySubmitting"
-      :show-statement-cards="true"
-      @pick-player="handleStorytellerNightReplyPickPlayer"
-      @submit-sequence="handleStorytellerNightReplySubmit"
-      @update-bluff-roles="setBluffRoles"
-      @close="closeStorytellerNightReplyModal"
-    />
-    <ScriptRolesModal
-      v-if="scriptRolesModalOpen"
-      :script-name="roomScript.name"
-      :script-color="roomScript.color"
-      :roles="roomScriptRoles"
-      :seats="roomSeatIds"
-      :seat-role-ids="roomSeatTokenRoleIds"
-      @close="scriptRolesModalOpen = false"
-    />
-    <LeaveGameConfirmModal
-      v-if="leaveConfirmOpen || leaveConfirmSubmitting"
-      :submitting="leaveConfirmSubmitting"
-      :title="leaveConfirmTitle"
-      :description="leaveConfirmDescription"
-      :confirm-label="leaveConfirmButtonLabel"
-      :submitting-label="leaveConfirmSubmittingLabel"
-      @close="closeLeaveConfirmModal"
-      @confirm="confirmLeaveGame"
-    />
-    <LeaveGameConfirmModal
-      v-if="clearGrimoireConfirmOpen || clearGrimoireConfirmSubmitting"
-      :submitting="clearGrimoireConfirmSubmitting"
-      title="Очистить Гримуар?"
-      description="Это действие удалит все роли токенов на столе, снимет все метки и переведет комнату в статус ожидания начала."
-      confirm-label="Очистить Гримуар"
-      submitting-label="Очищаем..."
-      @close="closeClearGrimoireConfirmModal"
-      @confirm="confirmClearGrimoire"
-    />
+    <Transition name="modal" :duration="180" appear>
+      <SettingsModal v-if="settingsModalOpen" @close="settingsModalOpen = false" />
+    </Transition>
+    <Transition name="modal" :duration="180" appear>
+      <ParticipantsModal v-if="participantsModalOpen" :members="roomMembers" @close="participantsModalOpen = false" />
+    </Transition>
+    <Transition name="modal" :duration="180" appear>
+      <ChairsModal
+        v-if="chairsModalOpen && isStorytellerUser"
+        @close="closeChairsModal"
+        @clear-empty="handleClearEmptySeats"
+        @add-seat="handleAddSeat"
+        @clear-all="handleClearAllSeats"
+      />
+    </Transition>
+    <Transition name="modal" :duration="180" appear>
+      <ScriptSelectModal
+        v-if="scriptSelectModalOpen && isStorytellerUser"
+        :scripts="availableScripts"
+        :current-script-id="roomScript.id"
+        :loading="scriptsLoading"
+        :submitting="scriptUpdating"
+        @close="closeScriptSelectModal"
+        @select-script="handleSelectRoomScript"
+      />
+    </Transition>
+    <Transition name="modal" :duration="180" appear>
+      <RoleDealModal
+        v-if="roleDealModalOpen && isStorytellerUser"
+        :roles="roomScriptRoles"
+        :initial-bluff-role-ids="bluffRoleIds"
+        :submitting="seatTokenRolesUpdating"
+        :error-message="roleDealError"
+        :is-available="canDealRolesNow"
+        :gardener-active="isGardenerLegendActive"
+        :tor-active="isTorLegendActive"
+        :pope-active="isPopeLegendActive"
+        :required-townsfolk="roleDealRequirements.townsfolk"
+        :required-outsider="roleDealRequirements.outsider"
+        :required-minion="roleDealRequirements.minion"
+        :required-demon="roleDealRequirements.demon"
+        :seats-count="roleDealRequirements.seatsCount"
+        @close="closeRoleDealModal"
+        @distribute="handleDistributeRoles"
+      />
+    </Transition>
+    <Transition name="modal" :duration="180" appear>
+      <TimerModal
+        v-if="timerModalOpen && isStorytellerUser"
+        :timer="roomTimerModalState"
+        :submitting="timerUpdating"
+        @close="closeTimerModalDialog"
+        @start="handleStartRoomTimer"
+        @clear="handleClearRoomTimer"
+      />
+    </Transition>
+    <Transition name="modal" :duration="180" appear>
+      <TimeOfDayModal
+        v-if="timeOfDayModalOpen && isStorytellerUser"
+        :submitting="firstNightUpdating"
+        title="Время суток"
+        :description="timeOfDayModalDescription"
+        :actions="timeOfDayModalActions"
+        submitting-label="Переходим..."
+        @close="closeTimeOfDayModalDialog"
+        @action="handleTimeOfDayAction"
+      />
+    </Transition>
+    <Transition name="modal" :duration="180" appear>
+      <WakeInfoModal
+        ref="wakeInfoModalRef"
+        v-if="wakeInfoModalOpen && isStorytellerUser"
+        :visible="!wakeInfoSeatPickerActive"
+        :is-first-night="isFirstNightOrderPhase"
+        :seat-id="Number(wakeInfoSeatId ?? 0)"
+        :seat-ids="tableSeatIds"
+        :members="roomMembers"
+        :roles="roomScriptRoles"
+        :travelers="availableTravelers"
+        :bluff-role-ids="bluffRoleIds"
+        :bluff-characters="roomScriptRoles"
+        :bluff-selectable-characters="bluffSelectableRoles"
+        :seat-role-ids="roomSeatTokenRoleIds"
+        :target-role="wakeInfoTargetRole"
+        @pick-player="handleWakeInfoPickPlayer"
+        @submit-sequence="handleWakeInfoSubmit"
+        @update-bluff-roles="setBluffRoles"
+        @close="closeWakeInfoModal"
+      />
+    </Transition>
+    <Transition name="modal" :duration="180" appear>
+      <NightInfoExchangeModal
+        ref="incomingNightInfoModalRef"
+        v-if="incomingNightInfoCurrent"
+        :visible="incomingNightInfoModalOpen && !incomingNightInfoSeatPickerActive"
+        :incoming-night-info="incomingNightInfoCurrent"
+        :conversation-history="incomingNightInfoConversationHistory"
+        modal-title="Ночная информация"
+        :current-user-id="currentUserNumericId"
+        :storyteller-user-id="storytellerUserId"
+        :roles="roomScriptRoles"
+        :travelers="availableTravelers"
+        :seat-ids="tableSeatIds"
+        :members="roomMembers"
+        :seat-role-ids="roomSeatTokenRoleIds"
+        :bluff-role-ids="bluffRoleIds"
+        :bluff-characters="roomScriptRoles"
+        :bluff-selectable-characters="bluffSelectableRoles"
+        :submitting="incomingNightInfoSubmitting"
+        :show-numbers="false"
+        :hidden-quick-card-ids="['good', 'evil']"
+        :center-quick-signals="true"
+        @pick-player="handleIncomingNightInfoPickPlayer"
+        @submit-sequence="handleIncomingNightInfoSubmit"
+        @update-bluff-roles="setBluffRoles"
+        @close="closeIncomingNightInfoModal"
+      />
+    </Transition>
+    <Transition name="modal" :duration="180" appear>
+      <NightInfoExchangeModal
+        ref="storytellerNightReplyModalRef"
+        v-if="storytellerNightReplyCurrent && storytellerNightReplyModalOpen"
+        :visible="storytellerNightReplyModalOpen && !storytellerNightReplySeatPickerActive"
+        :incoming-night-info="storytellerNightReplyCurrent"
+        :conversation-history="storytellerNightReplyConversationHistory"
+        :modal-title="storytellerNightReplyModalTitle"
+        :current-user-id="currentUserNumericId"
+        :storyteller-user-id="storytellerUserId"
+        :roles="roomScriptRoles"
+        :travelers="availableTravelers"
+        :seat-ids="tableSeatIds"
+        :members="roomMembers"
+        :seat-role-ids="roomSeatTokenRoleIds"
+        :bluff-role-ids="bluffRoleIds"
+        :bluff-characters="roomScriptRoles"
+        :bluff-selectable-characters="bluffSelectableRoles"
+        :submitting="storytellerNightReplySubmitting"
+        :show-statement-cards="true"
+        @pick-player="handleStorytellerNightReplyPickPlayer"
+        @submit-sequence="handleStorytellerNightReplySubmit"
+        @update-bluff-roles="setBluffRoles"
+        @close="closeStorytellerNightReplyModal"
+      />
+    </Transition>
+    <Transition name="modal" :duration="180" appear>
+      <ScriptRolesModal
+        v-if="scriptRolesModalOpen"
+        :script-name="roomScript.name"
+        :script-color="roomScript.color"
+        :roles="roomScriptRoles"
+        :seats="roomSeatIds"
+        :seat-role-ids="roomSeatTokenRoleIds"
+        :can-wake-players="isStorytellerUser && isNightPhase"
+        @wake-seat="handleScriptRoleWake"
+        @close="scriptRolesModalOpen = false"
+      />
+    </Transition>
+    <Transition name="modal" :duration="180" appear>
+      <LeaveGameConfirmModal
+        v-if="leaveConfirmOpen || leaveConfirmSubmitting"
+        :submitting="leaveConfirmSubmitting"
+        :title="leaveConfirmTitle"
+        :description="leaveConfirmDescription"
+        :confirm-label="leaveConfirmButtonLabel"
+        :submitting-label="leaveConfirmSubmittingLabel"
+        @close="closeLeaveConfirmModal"
+        @confirm="confirmLeaveGame"
+      />
+    </Transition>
+    <Transition name="modal" :duration="180" appear>
+      <LeaveGameConfirmModal
+        v-if="clearGrimoireConfirmOpen || clearGrimoireConfirmSubmitting"
+        :submitting="clearGrimoireConfirmSubmitting"
+        title="Очистить Гримуар?"
+        description="Это действие удалит все роли токенов на столе, снимет все метки и переведет комнату в статус ожидания начала."
+        confirm-label="Очистить Гримуар"
+        submitting-label="Очищаем..."
+        @close="closeClearGrimoireConfirmModal"
+        @confirm="confirmClearGrimoire"
+      />
+    </Transition>
   </section>
 </template>
 

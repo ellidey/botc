@@ -1,13 +1,39 @@
-﻿<script setup>
+<script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import apiClient from '@/lib/api'
 import JoinSessionModal from '@/components/JoinSessionModal.vue'
 import CreateGameModal from '@/components/CreateGameModal.vue'
 import { useAuthStore } from '@/stores/auth'
+import impRoleImage from '@/assets/image/Trouble Brewing/imp.webp'
+import oracleRoleImage from '@/assets/image/Trouble Brewing/fortuneteller.webp'
+import artistRoleImage from '@/assets/image/Trouble Brewing/washerwoman.webp'
+import landingRoleCards from '@/assets/image/landing/role-cards.png'
+import landingBloodMoon from '@/assets/image/landing/blood-moon.png'
+import landingJesterMask from '@/assets/image/landing/jester-mask.png'
+import landingClocktower from '@/assets/image/landing/clocktower.png'
+import landingCardSpread from '@/assets/image/landing/img-1.png'
+import landingRedMoon from '@/assets/image/landing/img-2.png'
+import landingJesterScene from '@/assets/image/landing/img-3.png'
+import landingVillageTower from '@/assets/image/landing/img-4.png'
+import tokenShellImage from '@/assets/image/token.png'
+import washerwomanToken from '@/assets/image/Trouble Brewing/washerwoman.webp'
+import impToken from '@/assets/image/Trouble Brewing/imp.webp'
+import poisonerToken from '@/assets/image/Trouble Brewing/poisoner.webp'
 
 const router = useRouter()
 const authStore = useAuthStore()
+const roleShowcase = [
+  { name: 'Гадалка', team: 'townsfolk', image: oracleRoleImage, text: 'Каждую ночь ищет демона.' },
+  { name: 'Прачка', team: 'townsfolk', image: artistRoleImage, text: 'Начинает игру с важной зацепкой.' },
+  { name: 'Демон', team: 'demon', image: impRoleImage, text: 'Ночью выбирает, кто не увидит рассвет.' },
+]
+const teamShowcase = [
+  { title: 'Горожане', en: 'Townsfolk', icon: 'ri-group-line', color: 'townsfolk', image: oracleRoleImage, copy: 'Ищут улики, делятся знаниями и защищают деревню.' },
+  { title: 'Изгои', en: 'Outsiders', icon: 'ri-moon-line', color: 'outsider', image: artistRoleImage, copy: 'Необычные способности меняют ход расследования.' },
+  { title: 'Приспешники', en: 'Minions', icon: 'ri-bug-line', color: 'minions', image: impRoleImage, copy: 'Путают следы и помогают демону скрыться.' },
+  { title: 'Демоны', en: 'Demons', icon: 'ri-skull-line', color: 'demons', image: impRoleImage, copy: 'Ночью выбирают жертву. Днём убеждают всех в своей невиновности.' },
+]
 const isAuthenticated = computed(() => authStore.isAuthenticated)
 const createModalOpen = ref(false)
 const createGameError = ref('')
@@ -23,6 +49,7 @@ const creatingGame = ref(false)
 const ROOM_REFRESH_MS = 5000
 const isFetchingRooms = ref(false)
 let roomRefreshTimer = null
+const revealObserverRef = ref(null)
 const hasActiveRoom = computed(() => Boolean(activeRoom.value?.identifier))
 const showActiveRoomBanner = computed(
   () => isAuthenticated.value && (activeRoomLoading.value || hasActiveRoom.value || Boolean(activeRoomError.value)),
@@ -308,10 +335,21 @@ onMounted(() => {
   fetchRooms()
   startRoomAutoRefresh()
   fetchActiveRoom()
+
+  const revealObserver = new IntersectionObserver((entries, observer) => {
+    entries.forEach((entry) => {
+      if (!entry.isIntersecting) return
+      entry.target.classList.add('is-visible')
+      observer.unobserve(entry.target)
+    })
+  }, { threshold: 0.12, rootMargin: '0px 0px -40px 0px' })
+  document.querySelectorAll('.reveal-section').forEach((section) => revealObserver.observe(section))
+  revealObserverRef.value = revealObserver
 })
 
 onBeforeUnmount(() => {
   stopRoomAutoRefresh()
+  revealObserverRef.value?.disconnect()
 })
 
 watch(
@@ -332,59 +370,17 @@ watch(
 
 <template>
   <section class="games-page">
-    <div class="games-stack" :class="{ 'has-active-room': showActiveRoomBanner }">
-      <div v-if="showActiveRoomBanner" class="active-room-banner">
-        <div class="active-room-banner-head">
-          <i class="ri-door-open-line" aria-hidden="true"></i>
-          <strong>Текущая игра</strong>
-        </div>
-
-        <p v-if="activeRoomLoading" class="active-room-banner-state">
-          <i class="ri-loader-4-line spin" aria-hidden="true"></i>
-          Проверяем активную комнату...
-        </p>
-
-        <p v-else-if="activeRoomError" class="active-room-banner-state is-error">
-          <i class="ri-error-warning-line" aria-hidden="true"></i>
-          {{ activeRoomError }}
-        </p>
-
-        <template v-else-if="hasActiveRoom">
-          <div class="active-room-banner-meta">
-            <span class="active-room-chip">
-              <i class="ri-hashtag" aria-hidden="true"></i>
-              {{ activeRoom.identifier }}
-            </span>
-            <span class="active-room-chip">
-              <i class="ri-user-star-line" aria-hidden="true"></i>
-              {{ activeRoom.storyteller }}
-            </span>
-            <span class="active-room-chip">
-              <i class="ri-ghost-2-line" aria-hidden="true"></i>
-              <span class="active-room-script-name" :style="scriptTitleStyle(activeRoom.script)">{{ activeRoom.script.name }}</span>
-            </span>
-          </div>
-
-          <div class="active-room-banner-actions">
-            <button type="button" class="games-action is-primary" :disabled="activeRoomActionLoading" @click="reconnectToActiveRoom">
-              <i class="ri-login-box-line" aria-hidden="true"></i>
-              <span>Переподключиться</span>
-            </button>
-            <button type="button" class="games-action" :disabled="activeRoomActionLoading" @click="leaveActiveRoom">
-              <i class="ri-logout-box-r-line" aria-hidden="true"></i>
-              <span>{{ activeRoomActionLoading ? 'Выходим...' : 'Покинуть' }}</span>
-            </button>
-          </div>
-        </template>
-      </div>
-
-      <div class="games-card">
+    <div class="games-stack">
+      <div class="games-card landing-hero">
+        <div class="landing-hero-main">
+        <div class="landing-copy">
         <header class="games-head">
-          <h1>Выбор игр</h1>
-          <p>Выберите комнату и подключитесь к текущей партии</p>
+          <span class="games-eyebrow">Кровь на часовой башне</span>
+          <h1>Хорошая история<br>начинается за столом.</h1>
+          <p>Найдите свою компанию, выберите сценарий и начните игру.</p>
         </header>
 
-        <div class="games-actions">
+        <div id="landing-actions" class="games-actions">
           <template v-if="isAuthenticated">
             <button type="button" class="games-action is-primary" @click="openCreateModal">
               <i class="ri-add-line" aria-hidden="true"></i>
@@ -407,107 +403,93 @@ watch(
             </button>
           </div>
         </div>
-
-        <div class="games-table-wrap">
-          <table class="games-table">
-            <thead>
-              <tr>
-                <th>Комната</th>
-                <th>Сценарий</th>
-                <th>Рассказчик</th>
-                <th>Игроки</th>
-                <th class="action-head"></th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-if="roomsLoading" class="table-state-row">
-                <td colspan="5">
-                  <span class="table-state">
-                    <i class="ri-loader-4-line spin" aria-hidden="true"></i>
-                    Загрузка комнат...
-                  </span>
-                </td>
-              </tr>
-
-              <tr v-else-if="roomsError" class="table-state-row">
-                <td colspan="5">
-                  <span class="table-state is-error">
-                    <i class="ri-error-warning-line" aria-hidden="true"></i>
-                    {{ roomsError }}
-                  </span>
-                </td>
-              </tr>
-
-              <tr v-else-if="games.length === 0" class="table-state-row">
-                <td colspan="5">
-                  <span class="table-state">
-                    <i class="ri-inbox-line" aria-hidden="true"></i>
-                    Список комнат пуст.
-                  </span>
-                </td>
-              </tr>
-
-              <template v-else>
-                <tr v-for="game in games" :key="game.id">
-                  <td class="room-col">{{ game.roomName }}</td>
-                  <td>
-                    <div class="script-meta">
-                      <span class="script-icon" aria-hidden="true">
-                        <img
-                          v-if="game.script.image"
-                          :src="game.script.image"
-                          :alt="game.script.name"
-                          loading="lazy"
-                        />
-                        <i v-else class="ri-file-list-3-line"></i>
-                      </span>
-                      <span class="script-title" :style="scriptTitleStyle(game.script)">{{ game.script.name }}</span>
-                    </div>
-                  </td>
-                  <td>{{ game.storyteller }}</td>
-                  <td>
-                    <div class="players-meta">
-                      <span class="players-item">
-                        <i class="ri-user-3-line" aria-hidden="true"></i>
-                        {{ game.players }}
-                      </span>
-                      <span v-if="game.spectators > 0" class="players-item spectators-item">
-                        <i class="ri-eye-line" aria-hidden="true"></i>
-                        {{ game.spectators }}
-                      </span>
-                    </div>
-                  </td>
-                  <td class="action-col">
-                    <RouterLink
-                      v-if="isAuthenticated"
-                      class="open-room"
-                      :to="{ name: 'play', params: { identifier: game.id } }"
-                    >
-                      Открыть
-                      <i class="ri-arrow-right-up-line" aria-hidden="true"></i>
-                    </RouterLink>
-                  </td>
-                </tr>
-              </template>
-            </tbody>
-          </table>
         </div>
+        <div class="landing-art" aria-hidden="true">
+          <img class="landing-art-photo" :src="landingVillageTower" alt="">
+          <div class="landing-art-photo-shade"></div>
+          <div class="landing-art-orbit orbit-one"></div><div class="landing-art-orbit orbit-two"></div>
+          <div class="landing-float-token token-blue" aria-hidden="true"><img class="token-shell" :src="tokenShellImage" alt=""><img class="token-face" :src="washerwomanToken" alt=""></div>
+          <div class="landing-float-token token-red" aria-hidden="true"><img class="token-shell" :src="tokenShellImage" alt=""><img class="token-face" :src="impToken" alt=""></div>
+          <div class="landing-float-token token-gold" aria-hidden="true"><img class="token-shell" :src="tokenShellImage" alt=""><img class="token-face" :src="poisonerToken" alt=""></div>
+          <div class="landing-art-label"><i class="ri-moon-line"></i><span>Деревня засыпает</span></div>
+        </div>
+        </div>
+
+        <div class="landing-highlights" aria-label="Возможности игры">
+          <article class="landing-highlight"><span class="landing-highlight-icon"><i class="ri-team-line" aria-hidden="true"></i></span><div><h2>Соберите компанию</h2><p>Создайте комнату или присоединитесь к друзьям по коду.</p></div></article>
+          <article class="landing-highlight"><span class="landing-highlight-icon"><i class="ri-user-search-line" aria-hidden="true"></i></span><div><h2>Ведите свою историю</h2><p>Раздавайте роли, ведите гримуар и делитесь ночной информацией.</p></div></article>
+          <article class="landing-highlight"><span class="landing-highlight-icon"><i class="ri-chat-voice-line" aria-hidden="true"></i></span><div><h2>Играйте вместе</h2><p>Общайтесь голосом и в чате прямо за игровым столом.</p></div></article>
+          <article class="landing-highlight"><span class="landing-highlight-icon"><i class="ri-book-open-line" aria-hidden="true"></i></span><div><h2>Изучайте сценарии</h2><p>Открывайте новые роли, команды и неожиданные повороты.</p></div></article>
+        </div>
+
+        <section class="landing-how" aria-labelledby="landing-how-title">
+          <div class="landing-how-heading"><span class="games-eyebrow">Один мир — две стороны игры</span><h2 id="landing-how-title">День для истины.<br>Ночь для тайн.</h2><p>За столом каждый разговор меняет ход расследования. С наступлением ночи роли просыпаются, а рассказчик ведёт игру дальше.</p></div>
+          <div class="landing-how-points"><article><i class="ri-sun-line"></i><div><strong>Днём</strong><p>Обсуждайте улики, спорьте и решайте, кому доверять.</p></div></article><article><i class="ri-moon-clear-line"></i><div><strong>Ночью</strong><p>Тайные способности вступают в игру. Рассказчик управляет ходом партии.</p></div></article></div>
+        </section>
+
       </div>
+
+      <section class="landing-roles reveal-section">
+        <div class="landing-section-heading"><span>Каждая партия — новая история</span><h2>Кому ты поверишь?</h2><p>У каждого своя правда. У каждого своя роль.</p></div>
+        <div class="landing-role-grid">
+          <article v-for="(role, index) in roleShowcase" :key="role.name" class="landing-role-card" :class="`is-${role.team}`" :style="{ '--role-index': index }">
+            <span class="landing-role-glow"></span><img :src="role.image" :alt="role.name" loading="lazy"><span class="landing-role-team">{{ role.team === 'demon' ? 'Демон' : 'Горожанин' }}</span><h3>{{ role.name }}</h3><p>{{ role.text }}</p>
+          </article>
+        </div>
+      </section>
+
+      <section class="landing-story reveal-section">
+        <div class="landing-story-art" :style="{ '--story-image': `url(${landingJesterScene})` }"><span>Не всё так просто</span></div>
+        <div class="landing-story-copy"><span class="landing-section-kicker">Обсуждай. Сомневайся. Проверяй.</span><h2>У каждого есть своя версия правды.</h2><p>Голосовой чат и обсуждение за столом помогают собрать улики воедино. Но кому можно доверять, если даже тишина может быть частью плана?</p><button type="button" class="landing-text-link" @click="isAuthenticated ? openCreateModal() : goToLogin()">Сесть за стол <i class="ri-arrow-right-line"></i></button></div>
+      </section>
+
+      <section class="landing-how-it-works reveal-section">
+        <header><span class="landing-section-kicker">Три шага до первой партии</span><h2>Как это работает?</h2><p>Всё нужное для игры — в одном месте.</p></header>
+        <div class="landing-steps">
+          <article><span class="step-index">01</span><i class="ri-user-add-line"></i><h3>Собери компанию</h3><p>Создай комнату и пригласи друзей или присоединись по коду.</p></article>
+          <article><span class="step-index">02</span><i class="ri-shield-user-line"></i><h3>Выбери сценарий</h3><p>Расставь места, раздай роли и приготовься к первой ночи.</p></article>
+          <article><span class="step-index">03</span><i class="ri-sparkling-2-line"></i><h3>Играй свою роль</h3><p>Общайся, ищи улики и помоги деревне пережить рассвет.</p></article>
+        </div>
+      </section>
+
+      <section id="roles" class="landing-teams reveal-section">
+        <header><span class="landing-section-kicker">Ни одна партия не похожа на другую</span><h2>Роли и сценарии</h2><p>У каждой стороны свои цели. Кому достанется твоя верность?</p></header>
+        <div class="landing-team-grid">
+          <article v-for="(team, index) in teamShowcase" :key="team.color" class="landing-team-card" :class="`team-${team.color}`" :style="{ '--team-art': `url(${[landingCardSpread, landingJesterScene, landingRoleCards, landingRedMoon][index]})` }">
+            <img :src="team.image" :alt="team.title" loading="lazy"><div class="team-card-shade"></div><div class="team-card-content"><i :class="team.icon"></i><h3>{{ team.title }}</h3><span>{{ team.en }}</span><p>{{ team.copy }}</p></div>
+          </article>
+        </div>
+        <p class="landing-teams-note">«Trouble Brewing», «Bad Moon Rising» и другие истории ждут за столом.</p>
+      </section>
+
+      <section class="landing-tools reveal-section">
+        <div class="landing-tools-copy"><span class="landing-section-kicker">Для рассказчиков</span><h2>Вся партия — перед глазами.</h2><p>Следи за ролями и ходом ночи, сохраняй важные заметки и управляй темпом игры. Всё нужное рассказчику собрано рядом с игровым столом.</p><button type="button" class="landing-text-link" @click="isAuthenticated ? openCreateModal() : goToLogin()">Попробовать инструменты <i class="ri-arrow-right-line"></i></button></div>
+        <div class="landing-tools-art"><img :src="landingCardSpread" alt="Карты ролей на столе" loading="lazy"><span>Гримуар рассказчика</span></div>
+        <div class="landing-tool-grid"><article><i class="ri-book-2-line"></i><div><h3>Гримуар</h3><p>Роли и состояние партии на одном столе.</p></div></article><article><i class="ri-timer-line"></i><div><h3>Таймеры</h3><p>Темп дня и голосования под контролем.</p></div></article><article><i class="ri-sticky-note-line"></i><div><h3>Заметки</h3><p>Записывай важные детали расследования.</p></div></article><article><i class="ri-moon-clear-line"></i><div><h3>Ночная фаза</h3><p>Порядок пробуждения и обмен информацией.</p></div></article></div>
+      </section>
+
+      <section class="landing-faq reveal-section"><header><span class="landing-section-kicker">Есть вопросы?</span><h2>Начать проще, чем кажется</h2></header><div class="landing-faq-list"><details><summary>Нужно ли знать правила, чтобы начать?</summary><p>Нет. Выберите сценарий, а рассказчик поможет разобраться с ролями по ходу партии.</p></details><details><summary>Можно ли играть своей компанией?</summary><p>Да. Создайте комнату и поделитесь её кодом с друзьями.</p></details><details><summary>Кто такой рассказчик?</summary><p>Рассказчик ведёт игру, управляет гримуаром и помогает истории двигаться дальше.</p></details><details><summary>Сколько длится партия?</summary><p>Зависит от сценария и компании. Каждый раунд чередует обсуждение днём и тайные действия ночью.</p></details></div></section>
+
+      <section class="landing-bottom reveal-section"><span class="landing-section-kicker">Когда деревня проснётся</span><h2>Твой ход начинается здесь.</h2><div class="games-actions"><button v-if="isAuthenticated" type="button" class="games-action is-primary" @click="openCreateModal"><i class="ri-add-line"></i><span>Создать игру</span></button><button v-else type="button" class="games-action is-primary" @click="goToLogin"><i class="ri-login-circle-line"></i><span>Войти и начать</span></button><button v-if="isAuthenticated" type="button" class="games-action" @click="openJoinModal"><i class="ri-login-box-line"></i><span>Есть код комнаты?</span></button></div></section>
     </div>
 
-    <CreateGameModal
-      v-if="createModalOpen"
-      :submitting="creatingGame"
-      :error-message="createGameError"
-      @close="closeCreateModal"
-      @submit="handleCreateGame"
-    />
+    <Transition name="modal" :duration="180" appear>
+      <CreateGameModal
+        v-if="createModalOpen"
+        :submitting="creatingGame"
+        :error-message="createGameError"
+        @close="closeCreateModal"
+        @submit="handleCreateGame"
+      />
+    </Transition>
 
-    <JoinSessionModal
-      v-if="joinModalOpen"
-      @close="closeJoinModal"
-      @submit="handleJoinBySession"
-    />
+    <Transition name="modal" :duration="180" appear>
+      <JoinSessionModal
+        v-if="joinModalOpen"
+        @close="closeJoinModal"
+        @submit="handleJoinBySession"
+      />
+    </Transition>
 
     <div v-if="creatingGame" class="create-room-overlay" role="status" aria-live="polite" aria-busy="true">
       <div class="create-room-overlay-card">

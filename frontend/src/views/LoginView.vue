@@ -1,10 +1,11 @@
 ﻿<script setup>
 import { computed, reactive, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import NotFoundView from '@/views/NotFoundView.vue'
 
 const router = useRouter()
+const route = useRoute()
 const authStore = useAuthStore()
 
 const form = reactive({
@@ -50,7 +51,12 @@ async function handleSubmit() {
     statusTone.value = 'success'
     status.value = message
 
-    await router.push('/')
+    const redirectPath = typeof route.query.redirect === 'string'
+      && route.query.redirect.startsWith('/')
+      && !route.query.redirect.startsWith('//')
+      ? route.query.redirect
+      : '/'
+    await router.push(redirectPath)
   } catch (error) {
     statusTone.value = 'error'
     status.value = extractErrorMessage(error)

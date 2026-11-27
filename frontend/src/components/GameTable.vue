@@ -1,4 +1,5 @@
 ﻿<script setup>
+import { getTableGeometry } from '@/lib/tableGeometry'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import HandRaiseIcon from '@/components/HandRaiseIcon.vue'
 import NightInfoEyeSlashIcon from '@/components/NightInfoEyeSlashIcon.vue'
@@ -129,6 +130,9 @@ const emit = defineEmits([
 const settingsStore = useSettingsStore()
 
 const tableCanvasRef = ref(null)
+const tableDimensions = ref({ width: 0, height: 0 })
+let tableResizeObserver
+const tableGeometry = computed(() => getTableGeometry(tableDimensions.value.width, tableDimensions.value.height, tableSeats.value.length))
 const seatContextMenuRef = ref(null)
 const seatContextMenu = ref(null)
 const nominationSelectionSourceSeatId = ref(null)
@@ -676,6 +680,7 @@ function seatRoleDealDelayMs(seatId) {
 }
 
 function seatTokenOrderLabel(seatId) {
+  if (!props.canManageSeats || !props.isNightPhase) return ''
   const value = props.seatTokenOrders?.[seatId]
   const normalized = String(value ?? '').trim()
   return normalized.length > 0 ? normalized : ''
@@ -1162,7 +1167,7 @@ function openSeatContextMenu(event, seatId) {
     }
 
     const canvasRect = canvasElementNext.getBoundingClientRect()
-    const menuRect = menuElement.getBoundingClientRect()
+    const menuRect = { width: menuElement.offsetWidth, height: menuElement.offsetHeight }
     const measuredMaxLeft = Math.max(
       SEAT_CONTEXT_MENU_MARGIN,
       canvasRect.width - menuRect.width - SEAT_CONTEXT_MENU_MARGIN,
@@ -2084,11 +2089,19 @@ watch(
 )
 
 onMounted(() => {
+  const updateDimensions = () => {
+    const element = tableCanvasRef.value
+    if (element) tableDimensions.value = { width: element.clientWidth, height: element.clientHeight }
+  }
+  updateDimensions()
+  tableResizeObserver = new ResizeObserver(updateDimensions)
+  tableResizeObserver.observe(tableCanvasRef.value)
   window.addEventListener('pointerdown', handleGlobalPointerDown)
   window.addEventListener('keydown', handleGlobalKeyDown)
 })
 
 onBeforeUnmount(() => {
+  tableResizeObserver?.disconnect()
   clearRoleDealAnimation()
   clearNominationRuntimeTimers()
   window.removeEventListener('pointerdown', handleGlobalPointerDown)
@@ -2097,24 +2110,11 @@ onBeforeUnmount(() => {
 
 function tableSeatStyle(seat) {
   const member = seatMember(seat.id)
-  let top = 'auto'
-  let bottom = '-16px'
   let background = 'var(--seat-image-1)'
   let transform = 'none'
   let seatFilter = 'none'
-  let nameBg = 'linear-gradient(to top, rgba(var(--color-surface-2-rgb), 1) 0%, rgba(var(--color-surface-2-rgb), 0.7) 60%, rgba(var(--color-surface-2-rgb), 0) 100%)'
-  let namePaddingTop = '10px'
-  let namePaddingBottom = '0'
-  let avatarSize = '12.5vh'
-  let tokenSize = '10vh'
+  const geometry = tableGeometry.value
 
-  if (seat.y <= -0.3) {
-    top = '-16px'
-    bottom = 'auto'
-    namePaddingTop = '0'
-    namePaddingBottom = '10px'
-    nameBg = 'linear-gradient(to bottom, rgba(var(--color-surface-2-rgb), 1) 0%, rgba(var(--color-surface-2-rgb), 0.7) 60%, rgba(var(--color-surface-2-rgb), 0) 100%)'
-  }
 
   if (seat.y.toFixed(1) === '-1.0' && seat.x.toFixed(1) === '0.0') {
     background = 'var(--seat-image-1)'
@@ -2154,37 +2154,24 @@ function tableSeatStyle(seat) {
     seatFilter = seatFilterParts.join(' ')
   }
 
-  if (tableSeats.value.length < 11) {
-    avatarSize = '18vh'
-    tokenSize = '12vh'
-  } else if (tableSeats.value.length < 12) {
-    avatarSize = '16vh'
-    tokenSize = '11vh'
-  } else if (tableSeats.value.length < 16) {
-    avatarSize = '14vh'
-    tokenSize = '11vh'
-  }
 
   return {
     '--seat-x': seat.x.toFixed(6),
     '--seat-y': seat.y.toFixed(6),
-    '--seat-top': top,
-    '--seat-bottom': bottom,
     '--seat-background': background,
     '--seat-transform': transform,
-    '--seat-name-bg': nameBg,
-    '--seat-name-padding-top': namePaddingTop,
-    '--seat-name-padding-bottom': namePaddingBottom,
     '--seat-filter': seatFilter,
-    '--token-size': tokenSize,
+    '--token-size': `${geometry.tokenSize}px`,
+    '--table-player-orbit': `${geometry.playerOrbit}px`,
+    '--table-token-orbit': `${geometry.tokenOrbit}px`,
     '--seat-count': tableSeats.value.length,
-    '--seat-avatar-size': avatarSize,
+    '--seat-avatar-size': `${geometry.avatarSize}px`,
   }
 }
 </script>
 
 <template>
-  <section ref="tableCanvasRef" class="table-canvas">
+  <section ref="tableCanvasRef" class="table-canvas" :style="{ '--table-ring-size': `${tableGeometry.size}px` }">
     <div class="table-ring" :aria-label="`Игровой стол на ${renderedSeatCount} мест`">
       <div
         v-for="seat in tableSeats"
@@ -2251,6 +2238,7 @@ function tableSeatStyle(seat) {
         :key="`table-player-${seat.id}`"
         class="table-player"
         :class="{
+          'has-top-label': seat.y <= -0.3,
           'is-clickable': isSeatClickable(seat.id),
           'is-seat-manageable': canOpenSeatContextMenu(seat.id),
           'is-seat-menu-open': seatContextMenu?.seatId === seat.id,
@@ -2268,7 +2256,6 @@ function tableSeatStyle(seat) {
       >
         <div class="table-player-avatar">
           <div class="avatar"></div>
-          <p>{{ seatLabel(seat.id) }}</p>
           <button
             v-if="showWakeSeatPickButton(seat.id)"
             type="button"
@@ -2294,6 +2281,7 @@ function tableSeatStyle(seat) {
             aria-hidden="true"
           ></i>
         </div>
+        <span class="table-player-name" :title="seatLabel(seat.id)">{{ seatLabel(seat.id) }}</span>
       </div>
 
       <div
@@ -2454,27 +2442,29 @@ function tableSeatStyle(seat) {
       </div>
     </transition>
 
-    <div
-      v-if="seatContextMenu"
-      ref="seatContextMenuRef"
-      class="table-seat-context-menu"
-      :style="{ left: `${seatContextMenu.left}px`, top: `${seatContextMenu.top}px` }"
-      @click.stop
-      @contextmenu.prevent
-    >
-      <button
-        v-for="item in seatContextMenu.items"
-        :key="item.key"
-        type="button"
-        class="table-seat-context-button"
-        :class="{ 'is-danger': item.variant === 'danger' }"
-        :disabled="managingSeats"
-        @click="handleSeatContextAction(item.key)"
+    <Transition name="context-menu">
+      <div
+        v-if="seatContextMenu"
+        ref="seatContextMenuRef"
+        class="table-seat-context-menu" role="menu" aria-label="Действия с местом"
+        :style="{ left: `${seatContextMenu.left}px`, top: `${seatContextMenu.top}px` }"
+        @click.stop
+        @contextmenu.prevent
       >
-        <i :class="item.icon" aria-hidden="true"></i>
-        <span>{{ item.label }}</span>
-      </button>
-    </div>
+        <button
+          v-for="item in seatContextMenu.items"
+          :key="item.key"
+          type="button"
+          class="table-seat-context-button" role="menuitem"
+          :class="{ 'is-danger': item.variant === 'danger' }"
+          :disabled="managingSeats"
+          @click="handleSeatContextAction(item.key)"
+        >
+          <i :class="item.icon" aria-hidden="true"></i>
+          <span>{{ item.label }}</span>
+        </button>
+      </div>
+    </Transition>
   </section>
 </template>
 

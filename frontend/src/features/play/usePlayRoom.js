@@ -2,9 +2,11 @@
 import gongSoundUrl from '@/assets/sound/the-sound-of-a-gong.wav'
 import {playAudioElementWithVolume} from '@/lib/sound'
 import {useSettingsStore} from '@/stores/settings'
+import { resolveRoleImage } from '@/lib/roleImages'
 
 const ROOM_PRESENCE_REFRESH_MS = 5000
 const ROOM_TIMER_TICK_MS = 250
+const DEFAULT_SCRIPT_ICON = '/images/scripts/default.png'
 const SCRIPT_ROLE_TEAMS = new Set(['townsfolk', 'outsider', 'minion', 'demon'])
 const DEFAULT_TABLE_SEAT_IDS = Array.from({ length: 12 }, (_, index) => index + 1)
 const MAX_TABLE_SEAT_ID = 20
@@ -15,7 +17,7 @@ function mapRoomScript(script) {
     return {
       id: Number.isInteger(scriptId) && scriptId > 0 ? scriptId : null,
       name: String(script.name || 'вЂ”'),
-      image: typeof script.image === 'string' && script.image.trim().length > 0 ? script.image.trim() : null,
+      image: typeof script.image === 'string' && script.image.trim().length > 0 ? script.image.trim() : DEFAULT_SCRIPT_ICON,
       description: typeof script.description === 'string' ? script.description.trim() : '',
       color: typeof script.color === 'string' && script.color.trim().length > 0 ? script.color.trim() : null,
     }
@@ -25,7 +27,7 @@ function mapRoomScript(script) {
     return {
       id: null,
       name: script.trim(),
-      image: null,
+      image: DEFAULT_SCRIPT_ICON,
       description: '',
       color: null,
     }
@@ -34,7 +36,7 @@ function mapRoomScript(script) {
   return {
     id: null,
     name: 'вЂ”',
-    image: null,
+    image: DEFAULT_SCRIPT_ICON,
     description: '',
     color: null,
   }
@@ -53,7 +55,7 @@ function mapAvailableScript(script) {
   return {
     id,
     name: String(script.name ?? '').trim() || `РЎС†РµРЅР°СЂРёР№ #${id}`,
-    image: typeof script.image === 'string' && script.image.trim().length > 0 ? script.image.trim() : null,
+    image: typeof script.image === 'string' && script.image.trim().length > 0 ? script.image.trim() : DEFAULT_SCRIPT_ICON,
     description: typeof script.description === 'string' ? script.description.trim() : '',
     color: typeof script.color === 'string' && script.color.trim().length > 0 ? script.color.trim() : null,
   }
@@ -155,7 +157,7 @@ function mapScriptRoles(script) {
       id: String(role.id ?? `${role.team}-${role.name}-${index}`),
       name: String(role.name ?? '').trim(),
       team: String(role.team ?? '').trim(),
-      image: typeof role.image === 'string' && role.image.trim().length > 0 ? role.image.trim() : null,
+      image: resolveRoleImage(role),
       ability: String(role.ability ?? '').trim(),
       firstNight: normalizeOrder(role.firstNight),
       firstNightReminder: normalizeReminder(role.firstNightReminder),
@@ -275,7 +277,7 @@ export function usePlayRoom({
   const roomScript = ref({
     id: null,
     name: 'вЂ”',
-    image: null,
+    image: DEFAULT_SCRIPT_ICON,
     description: '',
     color: null,
   })
@@ -780,6 +782,12 @@ export function usePlayRoom({
   }
 
   function handleRoomScriptImageError() {
+    if (roomScript.value.image !== DEFAULT_SCRIPT_ICON) {
+      roomScript.value.image = DEFAULT_SCRIPT_ICON
+      roomScriptImageFailed.value = false
+      return
+    }
+
     roomScriptImageFailed.value = true
   }
 

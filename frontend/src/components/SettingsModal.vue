@@ -1,4 +1,5 @@
-﻿<script setup>
+<script setup>
+import AnimatedContent from '@/components/AnimatedContent.vue'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { storeToRefs } from 'pinia'
 import { soundVolumePercentToGain } from '@/lib/sound'
@@ -287,9 +288,9 @@ onBeforeUnmount(() => {
     <section class="settings-modal" role="dialog" aria-modal="true" aria-label="Настройки">
       <header class="settings-modal-header">
         <h3>Настройки</h3>
-        <div class="settings-tabs" role="tablist" aria-label="Вкладки настроек">
+        <div class="settings-tabs ui-tabs" role="tablist" aria-label="Вкладки настроек">
           <button
-            class="settings-tab"
+            class="settings-tab ui-tab"
             type="button"
             role="tab"
             :class="{ 'is-active': activeTab === 'general' }"
@@ -299,7 +300,7 @@ onBeforeUnmount(() => {
             Общие
           </button>
           <button
-            class="settings-tab"
+            class="settings-tab ui-tab"
             type="button"
             role="tab"
             :class="{ 'is-active': activeTab === 'chat' }"
@@ -309,7 +310,7 @@ onBeforeUnmount(() => {
             Чат
           </button>
           <button
-            class="settings-tab"
+            class="settings-tab ui-tab"
             type="button"
             role="tab"
             :class="{ 'is-active': activeTab === 'hotkeys' }"
@@ -326,225 +327,227 @@ onBeforeUnmount(() => {
       </header>
 
       <div class="settings-modal-body">
-        <section v-if="activeTab === 'general'" class="settings-pane">
-          <div class="settings-theme-block">
-            <p class="settings-theme-title">Тема интерфейса</p>
-            <ul class="settings-theme-list" role="radiogroup" aria-label="Выбор темы интерфейса">
-              <li v-for="theme in themes" :key="theme.id">
-                <button
-                  class="settings-theme-option"
-                  type="button"
-                  role="radio"
-                  :class="{ 'is-active': activeThemeId === theme.id }"
-                  :aria-checked="activeThemeId === theme.id"
-                  @click="selectTheme(theme.id)"
-                >
-                  <span class="theme-palette" aria-hidden="true">
-                    <span
-                      v-for="(color, index) in theme.preview"
-                      :key="`${theme.id}-${index}`"
-                      class="theme-swatch"
-                      :style="{ backgroundColor: color }"
-                    ></span>
-                  </span>
+        <AnimatedContent :content-key="activeTab">
+          <section v-if="activeTab === 'general'" class="settings-pane">
+            <div class="settings-theme-block">
+              <p class="settings-theme-title">Тема интерфейса</p>
+              <ul class="settings-theme-list" role="radiogroup" aria-label="Выбор темы интерфейса">
+                <li v-for="theme in themes" :key="theme.id">
+                  <button
+                    class="settings-theme-option"
+                    type="button"
+                    role="radio"
+                    :class="{ 'is-active': activeThemeId === theme.id }"
+                    :aria-checked="activeThemeId === theme.id"
+                    @click="selectTheme(theme.id)"
+                  >
+                    <span class="theme-palette" aria-hidden="true">
+                      <span
+                        v-for="(color, index) in theme.preview"
+                        :key="`${theme.id}-${index}`"
+                        class="theme-swatch"
+                        :style="{ backgroundColor: color }"
+                      ></span>
+                    </span>
 
-                  <span class="theme-meta">
-                    <strong>{{ theme.name }}</strong>
-                  </span>
+                    <span class="theme-meta">
+                      <strong>{{ theme.name }}</strong>
+                    </span>
 
-                  <i v-if="activeThemeId === theme.id" class="ri-check-line" aria-hidden="true"></i>
-                </button>
+                    <i v-if="activeThemeId === theme.id" class="ri-check-line" aria-hidden="true"></i>
+                  </button>
+                </li>
+              </ul>
+            </div>
+
+            <div class="settings-sound-block">
+              <div class="settings-sound-head">
+                <p class="settings-theme-title">Громкость звуков</p>
+                <strong class="settings-sound-percent">Отдельно по типам</strong>
+              </div>
+
+              <label class="settings-range-field">
+                <span class="settings-range-label">Уведомление чата</span>
+                <div class="settings-range-controls">
+                  <input
+                    v-model.number="chatNotificationVolumePercentModel"
+                    class="settings-range-input"
+                    type="range"
+                    min="0"
+                    max="100"
+                    step="1"
+                  />
+                  <input
+                    v-model.number="chatNotificationVolumePercentModel"
+                    class="settings-range-number"
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="1"
+                  />
+                </div>
+                <small class="settings-range-hint">{{ chatNotificationVolumeHint }}</small>
+              </label>
+
+              <label class="settings-range-field">
+                <span class="settings-range-label">Таймер (гонг)</span>
+                <div class="settings-range-controls">
+                  <input
+                    v-model.number="timerGongVolumePercentModel"
+                    class="settings-range-input"
+                    type="range"
+                    min="0"
+                    max="100"
+                    step="1"
+                  />
+                  <input
+                    v-model.number="timerGongVolumePercentModel"
+                    class="settings-range-number"
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="1"
+                  />
+                </div>
+                <small class="settings-range-hint">{{ timerGongVolumeHint }}</small>
+              </label>
+
+              <label class="settings-range-field">
+                <span class="settings-range-label">Номинация (звук стрелки)</span>
+                <div class="settings-range-controls">
+                  <input
+                    v-model.number="nominationSweepVolumePercentModel"
+                    class="settings-range-input"
+                    type="range"
+                    min="0"
+                    max="100"
+                    step="1"
+                  />
+                  <input
+                    v-model.number="nominationSweepVolumePercentModel"
+                    class="settings-range-number"
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="1"
+                  />
+                </div>
+                <small class="settings-range-hint">{{ nominationSweepVolumeHint }}</small>
+              </label>
+            </div>
+
+            <div class="settings-sound-block">
+              <div class="settings-sound-head">
+                <p class="settings-theme-title">Номинация: тайминги стрелки</p>
+                <strong class="settings-sound-percent">{{ nominationSweepTimingTotalMs }} мс шаг</strong>
+              </div>
+
+              <label class="settings-range-field">
+                <span class="settings-range-label">Анимация поворота стрелки (мс)</span>
+                <div class="settings-range-controls">
+                  <input
+                    v-model.number="nominationSweepTransitionMsModel"
+                    class="settings-range-input"
+                    type="range"
+                    min="50"
+                    max="5000"
+                    step="10"
+                  />
+                  <input
+                    v-model.number="nominationSweepTransitionMsModel"
+                    class="settings-range-number"
+                    type="number"
+                    min="50"
+                    max="5000"
+                    step="10"
+                  />
+                </div>
+                <small class="settings-range-hint">Это время движения стрелки между местами. Работает при запуске номинации ведущим.</small>
+              </label>
+
+              <label class="settings-range-field">
+                <span class="settings-range-label">Задержка стрелки на месте (мс)</span>
+                <div class="settings-range-controls">
+                  <input
+                    v-model.number="nominationSweepHoldMsModel"
+                    class="settings-range-input"
+                    type="range"
+                    min="0"
+                    max="5000"
+                    step="10"
+                  />
+                  <input
+                    v-model.number="nominationSweepHoldMsModel"
+                    class="settings-range-number"
+                    type="number"
+                    min="0"
+                    max="5000"
+                    step="10"
+                  />
+                </div>
+                <small class="settings-range-hint">Отправляется на сервер как часть запуска номинации и синхронизируется всем игрокам.</small>
+              </label>
+            </div>
+          </section>
+
+          <section v-else-if="activeTab === 'chat'" class="settings-pane">
+            <label class="settings-check">
+              <input v-model="chatTimestamps" type="checkbox" />
+              <span>Показывать время сообщений</span>
+            </label>
+
+            <label class="settings-check">
+              <input v-model="chatSound" type="checkbox" />
+              <span>Звуковые уведомления чата</span>
+            </label>
+
+            <label class="settings-check">
+              <input v-model="chatCompact" type="checkbox" />
+              <span>Компактный режим сообщений</span>
+            </label>
+          </section>
+
+          <section v-else class="settings-pane settings-hotkeys-pane">
+            <div class="settings-hotkeys-toolbar">
+              <p class="settings-theme-title">Настройка горячих клавиш для страницы игры</p>
+              <button
+                type="button"
+                class="settings-hotkeys-reset"
+                :disabled="!hasCustomHotkeys"
+                @click="resetHotkeysToDefaults"
+              >
+                Сбросить по умолчанию
+              </button>
+            </div>
+
+            <ul class="hotkeys-list" aria-label="Список горячих клавиш">
+              <li v-for="action in hotkeyActions" :key="action.id" class="hotkey-row">
+                <div class="hotkey-meta">
+                  <strong class="hotkey-title">{{ action.label }}</strong>
+                  <span class="hotkey-note" :class="{ 'is-storyteller': action.storytellerOnly }">{{ action.note }}</span>
+                </div>
+
+                <div class="hotkey-bindings">
+                  <button
+                    type="button"
+                    class="hotkey-key-button"
+                    :class="{ 'is-capturing': capturingHotkeyActionId === action.id }"
+                    @click="beginHotkeyCapture(action.id)"
+                  >
+                    {{ capturingHotkeyActionId === action.id ? 'Нажмите клавишу...' : normalizeHotkeyLabel(hotkeys?.[action.id]) }}
+                  </button>
+                  <button type="button" class="hotkey-clear-button" @click="clearHotkey(action.id)" aria-label="Очистить клавишу">
+                    <i class="ri-close-line" aria-hidden="true"></i>
+                  </button>
+                </div>
               </li>
             </ul>
-          </div>
 
-          <div class="settings-sound-block">
-            <div class="settings-sound-head">
-              <p class="settings-theme-title">Громкость звуков</p>
-              <strong class="settings-sound-percent">Отдельно по типам</strong>
-            </div>
-
-            <label class="settings-range-field">
-              <span class="settings-range-label">Уведомление чата</span>
-              <div class="settings-range-controls">
-                <input
-                  v-model.number="chatNotificationVolumePercentModel"
-                  class="settings-range-input"
-                  type="range"
-                  min="0"
-                  max="100"
-                  step="1"
-                />
-                <input
-                  v-model.number="chatNotificationVolumePercentModel"
-                  class="settings-range-number"
-                  type="number"
-                  min="0"
-                  max="100"
-                  step="1"
-                />
-              </div>
-              <small class="settings-range-hint">{{ chatNotificationVolumeHint }}</small>
-            </label>
-
-            <label class="settings-range-field">
-              <span class="settings-range-label">Таймер (гонг)</span>
-              <div class="settings-range-controls">
-                <input
-                  v-model.number="timerGongVolumePercentModel"
-                  class="settings-range-input"
-                  type="range"
-                  min="0"
-                  max="100"
-                  step="1"
-                />
-                <input
-                  v-model.number="timerGongVolumePercentModel"
-                  class="settings-range-number"
-                  type="number"
-                  min="0"
-                  max="100"
-                  step="1"
-                />
-              </div>
-              <small class="settings-range-hint">{{ timerGongVolumeHint }}</small>
-            </label>
-
-            <label class="settings-range-field">
-              <span class="settings-range-label">Номинация (звук стрелки)</span>
-              <div class="settings-range-controls">
-                <input
-                  v-model.number="nominationSweepVolumePercentModel"
-                  class="settings-range-input"
-                  type="range"
-                  min="0"
-                  max="100"
-                  step="1"
-                />
-                <input
-                  v-model.number="nominationSweepVolumePercentModel"
-                  class="settings-range-number"
-                  type="number"
-                  min="0"
-                  max="100"
-                  step="1"
-                />
-              </div>
-              <small class="settings-range-hint">{{ nominationSweepVolumeHint }}</small>
-            </label>
-          </div>
-
-          <div class="settings-sound-block">
-            <div class="settings-sound-head">
-              <p class="settings-theme-title">Номинация: тайминги стрелки</p>
-              <strong class="settings-sound-percent">{{ nominationSweepTimingTotalMs }} мс шаг</strong>
-            </div>
-
-            <label class="settings-range-field">
-              <span class="settings-range-label">Анимация поворота стрелки (мс)</span>
-              <div class="settings-range-controls">
-                <input
-                  v-model.number="nominationSweepTransitionMsModel"
-                  class="settings-range-input"
-                  type="range"
-                  min="50"
-                  max="5000"
-                  step="10"
-                />
-                <input
-                  v-model.number="nominationSweepTransitionMsModel"
-                  class="settings-range-number"
-                  type="number"
-                  min="50"
-                  max="5000"
-                  step="10"
-                />
-              </div>
-              <small class="settings-range-hint">Это время движения стрелки между местами. Работает при запуске номинации ведущим.</small>
-            </label>
-
-            <label class="settings-range-field">
-              <span class="settings-range-label">Задержка стрелки на месте (мс)</span>
-              <div class="settings-range-controls">
-                <input
-                  v-model.number="nominationSweepHoldMsModel"
-                  class="settings-range-input"
-                  type="range"
-                  min="0"
-                  max="5000"
-                  step="10"
-                />
-                <input
-                  v-model.number="nominationSweepHoldMsModel"
-                  class="settings-range-number"
-                  type="number"
-                  min="0"
-                  max="5000"
-                  step="10"
-                />
-              </div>
-              <small class="settings-range-hint">Отправляется на сервер как часть запуска номинации и синхронизируется всем игрокам.</small>
-            </label>
-          </div>
-        </section>
-
-        <section v-else-if="activeTab === 'chat'" class="settings-pane">
-          <label class="settings-check">
-            <input v-model="chatTimestamps" type="checkbox" />
-            <span>Показывать время сообщений</span>
-          </label>
-
-          <label class="settings-check">
-            <input v-model="chatSound" type="checkbox" />
-            <span>Звуковые уведомления чата</span>
-          </label>
-
-          <label class="settings-check">
-            <input v-model="chatCompact" type="checkbox" />
-            <span>Компактный режим сообщений</span>
-          </label>
-        </section>
-
-        <section v-else class="settings-pane settings-hotkeys-pane">
-          <div class="settings-hotkeys-toolbar">
-            <p class="settings-theme-title">Настройка горячих клавиш для страницы игры</p>
-            <button
-              type="button"
-              class="settings-hotkeys-reset"
-              :disabled="!hasCustomHotkeys"
-              @click="resetHotkeysToDefaults"
-            >
-              Сбросить по умолчанию
-            </button>
-          </div>
-
-          <ul class="hotkeys-list" aria-label="Список горячих клавиш">
-            <li v-for="action in hotkeyActions" :key="action.id" class="hotkey-row">
-              <div class="hotkey-meta">
-                <strong class="hotkey-title">{{ action.label }}</strong>
-                <span class="hotkey-note" :class="{ 'is-storyteller': action.storytellerOnly }">{{ action.note }}</span>
-              </div>
-
-              <div class="hotkey-bindings">
-                <button
-                  type="button"
-                  class="hotkey-key-button"
-                  :class="{ 'is-capturing': capturingHotkeyActionId === action.id }"
-                  @click="beginHotkeyCapture(action.id)"
-                >
-                  {{ capturingHotkeyActionId === action.id ? 'Нажмите клавишу...' : normalizeHotkeyLabel(hotkeys?.[action.id]) }}
-                </button>
-                <button type="button" class="hotkey-clear-button" @click="clearHotkey(action.id)" aria-label="Очистить клавишу">
-                  <i class="ri-close-line" aria-hidden="true"></i>
-                </button>
-              </div>
-            </li>
-          </ul>
-
-          <p class="settings-hotkeys-help">
-            Назначение: нажмите на кнопку с клавишей и затем нажмите новую клавишу. `Esc` — отмена, `Delete`/`Backspace` — очистка.
-          </p>
-        </section>
+            <p class="settings-hotkeys-help">
+              Назначение: нажмите на кнопку с клавишей и затем нажмите новую клавишу. `Esc` — отмена, `Delete`/`Backspace` — очистка.
+            </p>
+          </section>
+        </AnimatedContent>
       </div>
     </section>
   </div>

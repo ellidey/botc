@@ -19,7 +19,15 @@ From project root:
 docker compose up --build
 ```
 
-Backend API is reachable through frontend proxy at `http://localhost/api`, and PostgreSQL at `localhost:5432`.
+Backend API is reachable through frontend proxy at `http://localhost/api`, and PostgreSQL at `localhost:5433`.
+
+After the backend finishes starting, seed local demo accounts and rooms:
+
+```bash
+docker compose exec backend php artisan db:seed
+```
+
+Sign in with `test@example.com` / `password`. See the root README for all demo accounts.
 
 ## Production Docker
 

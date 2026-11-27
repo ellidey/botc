@@ -1,9 +1,10 @@
-﻿<script setup>
+<script setup>
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import SettingsModal from '@/components/SettingsModal.vue'
 import defaultAvatarImage from '@/assets/image/avatar.png'
+import logoImage from '@/assets/image/logo.svg'
 
 const route = useRoute()
 const router = useRouter()
@@ -13,10 +14,13 @@ const settingsModalOpen = ref(false)
 const logoutRedirecting = ref(false)
 
 const isPlayRoute = computed(() => route.name === 'play')
+const isScenariosRoute = computed(() => route.path === '/scenarios' || route.path.startsWith('/scenarios/'))
+const routeTransitionKey = computed(() => `${String(route.name)}:${String(route.params.identifier || '')}`)
 const isAuthenticated = computed(() => authStore.isAuthenticated)
 const isLogoutLoading = computed(() => authStore.loggingOut || logoutRedirecting.value)
 const userName = computed(() => authStore.user?.name || 'Гость')
 const userAvatar = computed(() => authStore.user?.avatar || defaultAvatarImage)
+const currentYear = new Date().getFullYear()
 
 function closeNav() {
   navOpen.value = false
@@ -43,6 +47,25 @@ async function handleLogout() {
 
 <template>
   <div class="app-root" :class="{ 'play-route': isPlayRoute }">
+    <header v-if="!isPlayRoute" class="app-toolbar site-header">
+      <RouterLink to="/" class="site-brand" aria-label="Midnight Tower home">
+        <span class="site-brand-logo" :style="{ '--site-logo-mask': `url(${logoImage})` }" aria-hidden="true"></span>
+        <span class="site-brand-copy"><strong>Midnight Tower</strong><small>Blood on the Clocktower community</small></span>
+      </RouterLink>
+      <nav class="site-nav" aria-label="Main navigation">
+        <RouterLink to="/games" active-class="router-link-active">Поиск игр</RouterLink>
+        <RouterLink to="/scenarios" :class="{ 'router-link-active': isScenariosRoute }" :aria-current="isScenariosRoute ? 'page' : undefined">Сценарии</RouterLink>
+      </nav>
+      <div class="site-auth-actions">
+        <RouterLink v-if="isAuthenticated" to="/account" class="site-profile-link">
+          <img :src="userAvatar" alt=""><span>{{ userName }}</span>
+        </RouterLink>
+        <template v-else>
+          <RouterLink to="/login" class="site-login-link">Войти</RouterLink>
+          <RouterLink to="/register" class="site-register-link">Регистрация</RouterLink>
+        </template>
+      </div>
+    </header>
     <div v-if="isLogoutLoading" class="logout-overlay" role="status" aria-live="polite" aria-busy="true">
       <div class="logout-overlay-card">
         <i class="ri-loader-4-line logout-overlay-icon" aria-hidden="true"></i>
@@ -50,62 +73,34 @@ async function handleLogout() {
       </div>
     </div>
 
-    <div v-if="!isPlayRoute && navOpen" class="nav-backdrop" @click="closeNav"></div>
-
-    <aside v-if="!isPlayRoute" class="nav-spoiler" :class="{ open: navOpen }">
-      <button v-if="!navOpen" class="nav-toggle" type="button" @click="navOpen = true" aria-label="Переключить меню">
-        <i class="ri-menu-4-line" aria-hidden="true"></i>
-      </button>
-
-      <nav class="nav-links">
-        <RouterLink v-if="isAuthenticated" class="nav-account nav-account-link" to="/account" @click="closeNav">
-          <div class="nav-avatar" aria-hidden="true">
-            <img :src="userAvatar" alt="" />
-          </div>
-          <div class="nav-account-meta">
-            <span>Аккаунт</span>
-            <strong>{{ userName }}</strong>
-          </div>
-        </RouterLink>
-        <RouterLink v-else class="nav-account nav-account-link nav-login-card" to="/login" @click="closeNav">
-          <div class="nav-avatar nav-avatar-icon" aria-hidden="true">
-            <i class="ri-login-circle-line"></i>
-          </div>
-          <div class="nav-account-meta">
-            <span>Авторизация</span>
-            <strong>Войти в аккаунт</strong>
-          </div>
-        </RouterLink>
-
-        <RouterLink class="nav-link" to="/" @click="closeNav">
-          <i class="ri-home-5-line" aria-hidden="true"></i>
-          <span>Главная</span>
-        </RouterLink>
-
-        <button class="nav-button" type="button" @click="handleSettings">
-          <i class="ri-settings-3-line" aria-hidden="true"></i>
-          <span>Настройки</span>
-        </button>
-
-        <button
-          v-if="isAuthenticated"
-          class="nav-button nav-button-danger"
-          type="button"
-          :disabled="isLogoutLoading"
-          @click="handleLogout"
-        >
-          <i class="ri-logout-box-r-line" aria-hidden="true"></i>
-          <span>Выход</span>
-        </button>
-
-      </nav>
-    </aside>
-
     <main class="app-main" :class="{ 'play-main': isPlayRoute }">
-      <RouterView />
+      <RouterView v-slot="{ Component }">
+        <Transition name="page" mode="out-in">
+          <component :is="Component" :key="routeTransitionKey" />
+        </Transition>
+      </RouterView>
     </main>
 
-    <SettingsModal v-if="settingsModalOpen" @close="settingsModalOpen = false" />
+    <footer v-if="!isPlayRoute" class="site-footer">
+      <RouterLink to="/" class="site-footer-brand"><span class="site-brand-logo" :style="{ '--site-logo-mask': `url(${logoImage})` }" aria-hidden="true"></span><span>Midnight Tower</span></RouterLink>
+      <div class="site-footer-credits">
+        <p>© {{ currentYear }} ZeroOne. Создано ZeroOne для сообщества.</p>
+        <a
+          class="site-ccc-link"
+          href="https://bloodontheclocktower.com/pages/community-created-content-policy"
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="Community Created Content policy"
+        >
+          <img :src="'/images/community/ccc-sleeve.png'" alt="Community Created Content">
+        </a>
+      </div>
+      <button class="site-settings-link" type="button" @click="handleSettings"><i class="ri-settings-3-line" aria-hidden="true"></i><span>Настройки</span></button>
+    </footer>
+
+    <Transition name="modal" :duration="180" appear>
+      <SettingsModal v-if="settingsModalOpen" @close="settingsModalOpen = false" />
+    </Transition>
   </div>
 </template>
 

@@ -1,4 +1,6 @@
-@import url('https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap');
+@use './scss/interface';
+@use './scss/motion';
+@use './scss/tabs';
 
 :root {
   color-scheme: dark;
@@ -25,8 +27,8 @@
   --app-bg-glow-secondary: rgba(68, 85, 116, 0.28);
   --script-title-gradient: linear-gradient(92deg, #ffe98d 0%, #8fd7ff 100%);
   --app-bg-base: #252E40;
-  --radius-s: 8px;
-  --radius-m: 10px;
+  --radius-s: 12px;
+  --radius-m: 20px;
   --shadow-soft: 0 10px 24px rgba(0, 0, 0, 0.32);
   --background-image: url('./image/background.png');
 }
@@ -45,18 +47,15 @@ body,
 
 body {
   margin: 0;
-  font-family: 'Montserrat', sans-serif;
-  font-weight: 500;
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', sans-serif;
+  font-size: 16px;
+  line-height: 1.5;
+  font-weight: 400;
+  -webkit-font-smoothing: antialiased;
   color: var(--color-text);
-  background:
-    linear-gradient(180deg, var(--app-bg-overlay-top), var(--app-bg-overlay-bottom)),
-    radial-gradient(1200px 600px at 20% -10%, var(--app-bg-glow-accent), transparent 60%),
-    radial-gradient(900px 500px at 100% 0, var(--app-bg-glow-secondary), transparent 60%),
-    var(--background-image),
-    var(--app-bg-base);
-  background-repeat: no-repeat;
-  background-size: auto, auto, auto, cover, auto;
-  background-position: center, center, center, center top, center;
+  background: var(--color-bg);
+  accent-color: var(--ui-primary);
+  text-rendering: optimizeLegibility;
 }
 
 a {
@@ -72,4 +71,26 @@ textarea {
 code,
 pre {
   font-family: 'Courier New', Courier, monospace;
+}
+
+button, a, input, textarea, select {
+  -webkit-tap-highlight-color: transparent;
+}
+
+::selection {
+  background: rgba(var(--color-accent-rgb), 0.25);
+}
+
+:focus-visible {
+  outline: 3px solid rgba(var(--color-accent-rgb), 0.65);
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

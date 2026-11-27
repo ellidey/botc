@@ -1,4 +1,5 @@
 <script setup>
+import CollapsePanel from '@/components/CollapsePanel.vue'
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import Token from '@/components/Token.vue'
 
@@ -86,7 +87,7 @@ function updateLegendMenuPosition() {
   }
 
   const triggerRect = triggerElement.getBoundingClientRect()
-  const menuRect = menuElement.getBoundingClientRect()
+  const menuRect = { width: menuElement.offsetWidth, height: menuElement.offsetHeight }
   const viewportWidth = window.innerWidth || document.documentElement?.clientWidth || 0
   const viewportHeight = window.innerHeight || document.documentElement?.clientHeight || 0
   const gutter = 8
@@ -252,79 +253,83 @@ onBeforeUnmount(() => {
 
 <template>
   <section ref="spoilerElement" class="side-spoiler legends-spoiler" :class="{ 'is-open': open }">
-    <button class="spoiler-head spoiler-head-button" type="button" @click="$emit('toggle')">
+    <button class="spoiler-head spoiler-head-button" :aria-expanded="open" type="button" @click="$emit('toggle')">
       <h2 class="spoiler-title">
         <i class="ri-book-marked-line" aria-hidden="true"></i>
         Легенды
       </h2>
     </button>
 
-    <div class="spoiler-body">
-      <div class="legends-grid" :class="{ 'is-centered': !canManage }" aria-label="Выбранные легенды">
-        <div
-          v-for="legend in legends"
-          :key="legend.id"
-          class="legend-token-item"
-          @contextmenu.prevent="openLegendMenu(legend.id, $event)"
-        >
-          <Token
-            class="legend-token-button"
-            team="fabled"
-            :aria-label="legend.ariaLabel"
-            :image-src="legend.imageSrc"
-            :arc-label="legend.arcLabel"
-            :tooltip="legend.tooltip"
-            :selected="legend.selected"
-            @click="openLegendMenu(legend.id, $event)"
-          />
+    <CollapsePanel :open="open">
+      <div class="spoiler-body">
+        <div class="legends-grid" :class="{ 'is-centered': !canManage }" aria-label="Выбранные легенды">
+          <div
+            v-for="legend in legends"
+            :key="legend.id"
+            class="legend-token-item"
+            @contextmenu.prevent="openLegendMenu(legend.id, $event)"
+          >
+            <Token
+              class="legend-token-button"
+              team="fabled"
+              :aria-label="legend.ariaLabel"
+              :image-src="legend.imageSrc"
+              :arc-label="legend.arcLabel"
+              :tooltip="legend.tooltip"
+              :selected="legend.selected"
+              @click="openLegendMenu(legend.id, $event)"
+            />
 
-          <Teleport to="body">
-            <div
-              v-if="canManage && activeLegendMenuId === legend.id"
-              :key="legend.id"
-              :ref="setLegendMenuElement"
-              class="legend-context-menu"
-              :style="activeLegendMenuStyle"
-              role="menu"
-              @click.stop
-            >
-              <button
-                v-if="canShowDealRolesAction(legend.id)"
-                class="legend-context-action legend-context-action--deal"
-                type="button"
-                role="menuitem"
-                :disabled="submitting || !canDealRoles"
-                @click.stop="handleDealRoles(legend.id)"
-              >
-                <i class="ri-send-plane-2-line" aria-hidden="true"></i>
-                <span>Раздать роли</span>
-              </button>
-              <button
-                class="legend-context-action legend-context-action--remove"
-                type="button"
-                role="menuitem"
-                :disabled="submitting"
-                @click.stop="handleRemoveLegend(legend.id)"
-              >
-                <i class="ri-close-circle-line" aria-hidden="true"></i>
-                <span>Убрать</span>
-              </button>
-            </div>
-          </Teleport>
+            <Teleport to="body">
+              <Transition name="context-menu">
+                <div
+                  v-if="canManage && activeLegendMenuId === legend.id"
+                  :key="legend.id"
+                  :ref="setLegendMenuElement"
+                  class="legend-context-menu"
+                  :style="activeLegendMenuStyle"
+                  role="menu"
+                  @click.stop
+                >
+                  <button
+                    v-if="canShowDealRolesAction(legend.id)"
+                    class="legend-context-action legend-context-action--deal"
+                    type="button"
+                    role="menuitem"
+                    :disabled="submitting || !canDealRoles"
+                    @click.stop="handleDealRoles(legend.id)"
+                  >
+                    <i class="ri-send-plane-2-line" aria-hidden="true"></i>
+                    <span>Раздать роли</span>
+                  </button>
+                  <button
+                    class="legend-context-action legend-context-action--remove"
+                    type="button"
+                    role="menuitem"
+                    :disabled="submitting"
+                    @click.stop="handleRemoveLegend(legend.id)"
+                  >
+                    <i class="ri-close-circle-line" aria-hidden="true"></i>
+                    <span>Убрать</span>
+                  </button>
+                </div>
+              </Transition>
+            </Teleport>
+          </div>
+
+          <button
+            v-if="canManage"
+            type="button"
+            class="legend-add-button"
+            aria-label="Выбрать легенды"
+            :disabled="submitting"
+            @click="$emit('open-picker')"
+          >
+            <i class="ri-add-line" aria-hidden="true"></i>
+          </button>
         </div>
-
-        <button
-          v-if="canManage"
-          type="button"
-          class="legend-add-button"
-          aria-label="Выбрать легенды"
-          :disabled="submitting"
-          @click="$emit('open-picker')"
-        >
-          <i class="ri-add-line" aria-hidden="true"></i>
-        </button>
       </div>
-    </div>
+    </CollapsePanel>
   </section>
 </template>
 

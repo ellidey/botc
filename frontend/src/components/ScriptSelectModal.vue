@@ -46,6 +46,12 @@ function handleImageError(event) {
     return
   }
 
+  const fallback = '/images/scripts/default.png'
+  if (!element.src.endsWith(fallback)) {
+    element.src = fallback
+    return
+  }
+
   element.style.display = 'none'
 }
 

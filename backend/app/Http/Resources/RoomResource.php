@@ -251,7 +251,7 @@ class RoomResource extends JsonResource
             ];
 
             if (array_key_exists('json', $script->getAttributes())) {
-                $scriptPayload['json'] = $script->json;
+                $scriptPayload['json'] = $script->expandedJson();
             }
         }
 
@@ -275,6 +275,8 @@ class RoomResource extends JsonResource
                 'name' => $this->creator?->name,
                 'avatar' => $this->creator?->avatar,
             ],
+            'players_count' => (int) ($this->players_count ?? 0),
+            'spectators_count' => (int) ($this->spectators_count ?? 0),
             'closed_at' => $this->closed_at,
             'deleted_at' => $this->deleted_at,
             'created_at' => $this->created_at,

@@ -1,8 +1,10 @@
 <script setup>
+import AnimatedContent from '@/components/AnimatedContent.vue'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import Token from '@/components/Token.vue'
 
 const props = defineProps({
+  canWakePlayers: { type: Boolean, default: false },
   scriptName: {
     type: String,
     default: 'Сценарий',
@@ -25,7 +27,7 @@ const props = defineProps({
   },
 })
 
-const emit = defineEmits(['close'])
+const emit = defineEmits(['close', 'wake-seat'])
 
 const TAB_IDS = Object.freeze({
   scriptRoles: 'script-roles',
@@ -44,6 +46,34 @@ const roleGroups = [
 
 function normalizeRoleId(value) {
   return String(value ?? '').trim()
+}
+
+const seatIdsByRole = computed(() => {
+  const byRole = new Map()
+  const seats = new Set(props.seats.map(Number))
+  for (const [seatKey, roleId] of Object.entries(props.seatRoleIds ?? {})) {
+    const seatId = Number(seatKey)
+    const id = normalizeRoleId(roleId)
+    if (!id || !Number.isInteger(seatId) || seatId < 1 || !seats.has(seatId)) continue
+    if (!byRole.has(id)) byRole.set(id, [])
+    byRole.get(id).push(seatId)
+  }
+  for (const ids of byRole.values()) ids.sort((a, b) => a - b)
+  return byRole
+})
+
+function wakeTargets(role) {
+  return props.canWakePlayers ? seatIdsByRole.value.get(normalizeRoleId(role.id)) ?? [] : []
+}
+
+function wakeSeat(seatId) {
+  if (props.canWakePlayers) emit('wake-seat', seatId)
+}
+
+function teamWakeTargets(team) {
+  return rolesOnTable.value
+    .filter(role => role.team === team)
+    .flatMap(role => wakeTargets(role).map(seatId => ({ role, seatId })))
 }
 
 function normalizeRoleOrder(value) {
@@ -170,10 +200,10 @@ onBeforeUnmount(() => {
         </button>
       </header>
 
-      <nav class="script-roles-tabs" role="tablist" aria-label="Вкладки ролей сценария">
+      <nav class="script-roles-tabs ui-tabs" role="tablist" aria-label="Вкладки ролей сценария">
         <button
           type="button"
-          class="script-roles-tab"
+          class="script-roles-tab ui-tab"
           role="tab"
           :class="{ 'is-active': activeTabId === TAB_IDS.scriptRoles }"
           :aria-selected="activeTabId === TAB_IDS.scriptRoles"
@@ -183,7 +213,7 @@ onBeforeUnmount(() => {
         </button>
         <button
           type="button"
-          class="script-roles-tab"
+          class="script-roles-tab ui-tab"
           role="tab"
           :class="{ 'is-active': activeTabId === TAB_IDS.firstNight }"
           :aria-selected="activeTabId === TAB_IDS.firstNight"
@@ -193,7 +223,7 @@ onBeforeUnmount(() => {
         </button>
         <button
           type="button"
-          class="script-roles-tab"
+          class="script-roles-tab ui-tab"
           role="tab"
           :class="{ 'is-active': activeTabId === TAB_IDS.otherNights }"
           :aria-selected="activeTabId === TAB_IDS.otherNights"
@@ -204,151 +234,177 @@ onBeforeUnmount(() => {
       </nav>
 
       <div class="script-roles-modal-body">
-        <template v-if="activeTabId === TAB_IDS.scriptRoles">
-          <p v-if="groupedRoles.length === 0" class="script-roles-empty">Для этого сценария роли пока не загружены.</p>
+        <AnimatedContent :content-key="activeTabId">
+          <template v-if="activeTabId === TAB_IDS.scriptRoles">
+            <p v-if="groupedRoles.length === 0" class="script-roles-empty">Для этого сценария роли пока не загружены.</p>
 
-          <section
-            v-for="group in groupedRoles"
-            :key="group.team"
-            class="script-role-group"
-            :class="`is-${group.team}`"
-            :aria-label="group.title"
-          >
-            <h4>{{ group.title }}</h4>
+            <section
+              v-for="group in groupedRoles"
+              :key="group.team"
+              class="script-role-group"
+              :class="`is-${group.team}`"
+              :aria-label="group.title"
+            >
+              <h4>{{ group.title }}</h4>
 
-            <ul class="script-role-list">
-              <li v-for="role in group.roles" :key="role.id" class="script-role-item">
+              <ul class="script-role-list">
+                <li v-for="role in group.roles" :key="role.id" class="script-role-item">
+                  <div class="script-role-token">
+                    <Token
+                      :team="role.team"
+                      :aria-label="role.name"
+                      :image-src="role.image"
+                      :arc-label="role.name"
+                    />
+                  </div>
+
+                  <div class="script-role-meta">
+                    <strong>{{ role.name }}</strong>
+                    <p>{{ role.ability || 'Описание отсутствует.' }}</p>
+                  </div>
+                </li>
+              </ul>
+            </section>
+          </template>
+
+          <template v-else-if="activeTabId === TAB_IDS.firstNight">
+            <p v-if="firstNightRoles.length === 0" class="script-roles-empty">На столе нет ролей которые должны проснуться в первую ночь.</p>
+
+            <ul v-else class="script-night-list">
+              <li class="script-night-item is-phase">
+                <span class="script-night-order">1</span>
+
+                <div class="script-role-meta">
+                  <strong>Сумерки</strong>
+                  <p>Начните фазу первой ночи</p>
+                </div>
+              </li>
+              <template v-if="props.seats.length >= 7">
+                <li class="script-night-item is-phase">
+                  <span class="script-night-order">2</span>
+
+                  <div class="script-role-meta">
+                    <strong>Информация о демоне</strong>
+                    <p>
+                      Разбудите всех приспешников: отправьте "Это демон" и игрока с ролью демона.
+                      Отправьте "Это приспешники" и игроков с ролями остальных приспешников.
+                    </p>
+                    <div v-if="teamWakeTargets('minion').length" class="script-night-actions">
+                      <button v-for="target in teamWakeTargets('minion')" :key="target.seatId" type="button" class="script-night-wake" :aria-label="`Разбудить: ${target.role.name}, место ${target.seatId}`" @click="wakeSeat(target.seatId)">
+                        <i class="ri-moon-clear-line" aria-hidden="true"></i>
+                        <span>Разбудить · {{ target.role.name }} · {{ target.seatId }}</span>
+                      </button>
+                    </div>
+                  </div>
+                </li>
+
+                <li class="script-night-item is-phase">
+                  <span class="script-night-order">3</span>
+
+                  <div class="script-role-meta">
+                    <strong>Информация о приспешниках</strong>
+                    <p>
+                      Разбудите демона: отправьте "Это приспешники" и игроков с ролями приспешников.
+                    </p>
+                    <div v-if="teamWakeTargets('demon').length" class="script-night-actions">
+                      <button v-for="target in teamWakeTargets('demon')" :key="target.seatId" type="button" class="script-night-wake" :aria-label="`Разбудить: ${target.role.name}, место ${target.seatId}`" @click="wakeSeat(target.seatId)">
+                        <i class="ri-moon-clear-line" aria-hidden="true"></i>
+                        <span>Разбудить · {{ target.role.name }} · {{ target.seatId }}</span>
+                      </button>
+                    </div>
+                  </div>
+                </li>
+              </template>
+
+              <li v-for="(role, index) in firstNightRoles" :key="`first-night-${role.id}`" class="script-night-item">
+                <span class="script-night-order">{{ index + (props.seats.length >= 7 ? 4 : 2) }}</span>
+
                 <div class="script-role-token">
                   <Token
                     :team="role.team"
                     :aria-label="role.name"
                     :image-src="role.image"
                     :arc-label="role.name"
+                    :tooltip="role.ability || ''"
                   />
                 </div>
 
                 <div class="script-role-meta">
                   <strong>{{ role.name }}</strong>
-                  <p>{{ role.ability || 'Описание отсутствует.' }}</p>
+                  <p>{{ role.reminder || 'Напоминание отсутствует.' }}</p>
+                  <div v-if="wakeTargets(role).length" class="script-night-actions">
+                    <button v-for="seatId in wakeTargets(role)" :key="seatId" type="button" class="script-night-wake" :aria-label="`Разбудить: ${role.name}, место ${seatId}`" @click="wakeSeat(seatId)">
+                      <i class="ri-moon-clear-line" aria-hidden="true"></i>
+                      <span>{{ wakeTargets(role).length > 1 ? `Разбудить · место ${seatId}` : 'Разбудить' }}</span>
+                    </button>
+                  </div>
+                </div>
+              </li>
+
+              <li class="script-night-item is-phase">
+                <span class="script-night-order">{{ firstNightRoles.length + (props.seats.length >= 7 ? 4 : 2) }}</span>
+
+                <div class="script-role-meta">
+                  <strong>Рассвет</strong>
+                  <p>
+                    Завершите ночную фазу и перейдите в день.
+                  </p>
                 </div>
               </li>
             </ul>
-          </section>
-        </template>
+          </template>
 
-        <template v-else-if="activeTabId === TAB_IDS.firstNight">
-          <p v-if="firstNightRoles.length === 0" class="script-roles-empty">На столе нет ролей которые должны проснуться в первую ночь.</p>
+          <template v-else>
+            <p v-if="otherNightRoles.length === 0" class="script-roles-empty">На столе нет ролей которые просыпаются в другие ночи.</p>
 
-          <ul v-else class="script-night-list">
-            <li class="script-night-item">
-              <span class="script-night-order">1</span>
-
-              <div class="script-role-meta">
-                <strong>Сумерки</strong>
-                <p>Начните фазу первой ночи</p>
-              </div>
-            </li>
-            <template v-if="props.seats.length >= 7">
-              <li class="script-night-item">
-                <span class="script-night-order">2</span>
+            <ul v-else class="script-night-list">
+              <li class="script-night-item is-phase">
+                <span class="script-night-order">1</span>
 
                 <div class="script-role-meta">
-                  <strong>Информация о демоне</strong>
-                  <p>
-                    Разбудите всех приспешников: отправьте "Это демон" и игрока с ролью демона.
-                    Отправьте "Это приспешники" и игроков с ролями остальных приспешников.
-                  </p>
+                  <strong>Сумерки</strong>
+                  <p>Начните фазу первой ночи</p>
                 </div>
               </li>
 
-              <li class="script-night-item">
-                <span class="script-night-order">3</span>
+              <li v-for="(role, index) in otherNightRoles" :key="`other-night-${role.id}`" class="script-night-item">
+                <span class="script-night-order">{{ index + 2 }}</span>
+
+                <div class="script-role-token">
+                  <Token
+                    :team="role.team"
+                    :aria-label="role.name"
+                    :image-src="role.image"
+                    :arc-label="role.name"
+                    :tooltip="role.ability || ''"
+                  />
+                </div>
 
                 <div class="script-role-meta">
-                  <strong>Информация о приспешниках</strong>
+                  <strong>{{ role.name }}</strong>
+                  <p>{{ role.reminder || 'Напоминание отсутствует.' }}</p>
+                  <div v-if="wakeTargets(role).length" class="script-night-actions">
+                    <button v-for="seatId in wakeTargets(role)" :key="seatId" type="button" class="script-night-wake" :aria-label="`Разбудить: ${role.name}, место ${seatId}`" @click="wakeSeat(seatId)">
+                      <i class="ri-moon-clear-line" aria-hidden="true"></i>
+                      <span>{{ wakeTargets(role).length > 1 ? `Разбудить · место ${seatId}` : 'Разбудить' }}</span>
+                    </button>
+                  </div>
+                </div>
+              </li>
+
+              <li class="script-night-item is-phase">
+                <span class="script-night-order">{{ otherNightRoles.length +  2 }}</span>
+
+                <div class="script-role-meta">
+                  <strong>Рассвет</strong>
                   <p>
-                    Разбудите демона: отправьте "Это приспешники" и игроков с ролями приспешников.
+                    Завершите ночную фазу и перейдите в день.
                   </p>
                 </div>
               </li>
-            </template>
-
-            <li v-for="(role, index) in firstNightRoles" :key="`first-night-${role.id}`" class="script-night-item">
-              <span class="script-night-order">{{ index + (props.seats.length >= 7 ? 4 : 2) }}</span>
-
-              <div class="script-role-token">
-                <Token
-                  :team="role.team"
-                  :aria-label="role.name"
-                  :image-src="role.image"
-                  :arc-label="role.name"
-                  :tooltip="role.ability || ''"
-                />
-              </div>
-
-              <div class="script-role-meta">
-                <strong>{{ role.name }}</strong>
-                <p>{{ role.reminder || 'Напоминание отсутствует.' }}</p>
-              </div>
-            </li>
-
-            <li class="script-night-item">
-              <span class="script-night-order">{{ firstNightRoles.length + (props.seats.length >= 7 ? 4 : 2) }}</span>
-
-              <div class="script-role-meta">
-                <strong>Рассвет</strong>
-                <p>
-                  Завершите ночную фазу и перейдите в день.
-                </p>
-              </div>
-            </li>
-          </ul>
-        </template>
-
-        <template v-else>
-          <p v-if="otherNightRoles.length === 0" class="script-roles-empty">На столе нет ролей которые просыпаются в другие ночи.</p>
-
-          <ul v-else class="script-night-list">
-            <li class="script-night-item">
-              <span class="script-night-order">1</span>
-
-              <div class="script-role-meta">
-                <strong>Сумерки</strong>
-                <p>Начните фазу первой ночи</p>
-              </div>
-            </li>
-
-            <li v-for="(role, index) in otherNightRoles" :key="`other-night-${role.id}`" class="script-night-item">
-              <span class="script-night-order">{{ index + 2 }}</span>
-
-              <div class="script-role-token">
-                <Token
-                  :team="role.team"
-                  :aria-label="role.name"
-                  :image-src="role.image"
-                  :arc-label="role.name"
-                  :tooltip="role.ability || ''"
-                />
-              </div>
-
-              <div class="script-role-meta">
-                <strong>{{ role.name }}</strong>
-                <p>{{ role.reminder || 'Напоминание отсутствует.' }}</p>
-              </div>
-            </li>
-
-            <li class="script-night-item">
-              <span class="script-night-order">{{ otherNightRoles.length +  2 }}</span>
-
-              <div class="script-role-meta">
-                <strong>Рассвет</strong>
-                <p>
-                  Завершите ночную фазу и перейдите в день.
-                </p>
-              </div>
-            </li>
-          </ul>
-        </template>
+            </ul>
+          </template>
+        </AnimatedContent>
       </div>
     </section>
   </div>

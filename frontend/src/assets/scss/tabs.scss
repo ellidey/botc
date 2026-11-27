@@ -1,0 +1,61 @@
+// One segmented-control treatment for chat, settings and all modal tab lists.
+:root body {
+  .ui-tabs {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    max-width: 100%;
+    gap: 2px;
+    padding: 4px;
+    border: 0;
+    border-radius: 12px;
+    background: var(--ui-inset);
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+  }
+  .ui-tabs::-webkit-scrollbar { display: none; }
+  .ui-tabs .ui-tab[role='tab'] {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 32px;
+    height: auto;
+    margin: 0;
+    padding: 6px 12px;
+    border: 1px solid transparent;
+    border-radius: 9px;
+    background: transparent;
+    box-shadow: none;
+    color: var(--color-text-muted);
+    font-size: 14px;
+    font-weight: 550;
+    line-height: 1.25;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color 160ms ease, box-shadow 160ms ease, color 160ms ease;
+  }
+  .ui-tabs .ui-tab[role='tab'][aria-selected='true'] {
+    background: var(--color-surface);
+    color: var(--color-text);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.10);
+  }
+  .ui-tabs .ui-tab[role='tab']:hover:not(:disabled) {
+    color: var(--color-text);
+    background: rgba(var(--color-accent-rgb), 0.08);
+  }
+  .ui-tabs .ui-tab[role='tab'][aria-selected='true']:hover {
+    background: var(--color-surface);
+  }
+  .ui-tabs .ui-tab[role='tab']:disabled { opacity: 0.45; cursor: default; }
+  .fabled-modal-tabs.ui-tabs, .script-roles-tabs.ui-tabs {
+    margin: 12px 20px 0;
+    width: calc(100% - 40px);
+  }
+  .play-menu-tabs.ui-tabs .ui-tab[role='tab'] { flex: 1; min-height: 28px; padding: 5px 7px; font-size: 12px; }
+  .deal-steps.ui-tabs { margin: 12px 20px 0; width: calc(100% - 40px); }
+  .deal-steps.ui-tabs .ui-tab[role='tab'] { flex: 1 0 auto; font-size: 15px; }
+
+}

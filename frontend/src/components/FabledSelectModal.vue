@@ -1,4 +1,5 @@
 <script setup>
+import AnimatedContent from '@/components/AnimatedContent.vue'
 import { computed, ref, watch } from 'vue'
 import Token from '@/components/Token.vue'
 
@@ -70,9 +71,9 @@ function handleToggleLegend(legendId) {
         </button>
       </header>
 
-      <div class="fabled-modal-tabs" role="tablist" aria-label="Категории легенд">
+      <div class="fabled-modal-tabs ui-tabs" role="tablist" aria-label="Категории легенд">
         <button
-          class="fabled-modal-tab"
+          class="fabled-modal-tab ui-tab"
           type="button"
           role="tab"
           :class="{ 'is-active': activeTab === 'storyteller' }"
@@ -83,7 +84,7 @@ function handleToggleLegend(legendId) {
           Сказочники
         </button>
         <button
-          class="fabled-modal-tab"
+          class="fabled-modal-tab ui-tab"
           type="button"
           role="tab"
           :class="{ 'is-active': activeTab === 'chronicler' }"
@@ -96,22 +97,24 @@ function handleToggleLegend(legendId) {
       </div>
 
       <div class="fabled-modal-body">
-        <ul class="fabled-token-grid">
-          <li v-for="legend in visibleLegends" :key="legend.id">
-            <div class="fabled-token-button" :class="{ 'is-selected': isLegendSelected(legend.id) }">
-              <Token
-                class="fabled-token-control"
-                team="fabled"
-                :aria-label="`Выбрать легенду ${legend.name}`"
-                :image-src="legend.image"
-                :arc-label="legend.name"
-                :tooltip="legend.description"
-                :selected="isLegendSelected(legend.id)"
-                @click="handleToggleLegend(legend.id)"
-              />
-            </div>
-          </li>
-        </ul>
+        <AnimatedContent :content-key="activeTab">
+          <ul class="fabled-token-grid">
+            <li v-for="legend in visibleLegends" :key="legend.id">
+              <div class="fabled-token-button" :class="{ 'is-selected': isLegendSelected(legend.id) }">
+                <Token
+                  class="fabled-token-control"
+                  team="fabled"
+                  :aria-label="`Выбрать легенду ${legend.name}`"
+                  :image-src="legend.image"
+                  :arc-label="legend.name"
+                  :tooltip="legend.description"
+                  :selected="isLegendSelected(legend.id)"
+                  @click="handleToggleLegend(legend.id)"
+                />
+              </div>
+            </li>
+          </ul>
+        </AnimatedContent>
       </div>
     </section>
   </div>

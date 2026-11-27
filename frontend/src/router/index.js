@@ -2,6 +2,7 @@ import { createRouter, createWebHistory } from 'vue-router'
 import apiClient from '@/lib/api'
 import { useAuthStore } from '@/stores/auth'
 import HomeView from '../views/HomeView.vue'
+import GamesSearchView from '../views/GamesSearchView.vue'
 
 function toNotFoundLocation(to) {
   const pathMatch = String(to.path || '/')
@@ -47,6 +48,49 @@ const router = createRouter({
       path: '/',
       name: 'home',
       component: HomeView,
+    },
+    {
+      path: '/games',
+      name: 'games-search',
+      component: GamesSearchView,
+    },
+    {
+      path: '/scenarios',
+      name: 'scenarios',
+      component: () => import('../views/ScenariosView.vue'),
+    },
+    {
+      path: '/scenarios/create',
+      name: 'scenario-create',
+      component: () => import('../views/ScenarioCreateView.vue'),
+      beforeEnter: (to) => {
+        const authStore = useAuthStore()
+
+        if (!authStore.isAuthenticated) {
+          return { name: 'login', query: { redirect: to.fullPath } }
+        }
+
+        return true
+      },
+    },
+    {
+      path: '/scenarios/:id(\\d+)/edit',
+      name: 'scenario-edit',
+      component: () => import('../views/ScenarioCreateView.vue'),
+      beforeEnter: (to) => {
+        const authStore = useAuthStore()
+
+        if (!authStore.isAuthenticated) {
+          return { name: 'login', query: { redirect: to.fullPath } }
+        }
+
+        return true
+      },
+    },
+    {
+      path: '/scenarios/:id(\\d+)',
+      name: 'scenario-detail',
+      component: () => import('../views/ScenarioDetailView.vue'),
     },
     {
       path: '/api-check',

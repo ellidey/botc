@@ -43,4 +43,13 @@ VITE_API_BASE_URL=/api
 
 ## Test Route
 
-Open `http://localhost:5173/api-check` to call backend endpoint `GET /api/ping`.
+In Docker, open `http://localhost/api-check` to call backend endpoint `GET /api/ping`.
+
+## Role images
+
+The three bundled Russian scripts use local role images, resolved in `src/lib/roleImages.js`,
+so the role picker and table do not depend on Bloodstar availability.
+Trouble Brewing images are in `src/assets/image/Trouble Brewing`.
+Bad Moon Rising and Sects & Violets images in `src/assets/image/roles` were sourced from
+[Townsquare](https://github.com/bra1n/townsquare/tree/develop/src/assets/icons).
+Custom image URLs in other scripts are preserved.

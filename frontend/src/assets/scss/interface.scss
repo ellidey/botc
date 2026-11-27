@@ -1,0 +1,273 @@
+// Shared visual language for scoped components and teleported dialogs.
+// The root anchor keeps these semantic surfaces consistent across lazy routes.
+:root body {
+  --radius-s: 12px;
+  --radius-m: 20px;
+  --shadow-soft: var(--ui-shadow);
+
+  .app-toolbar {
+    height: 96px;
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 20px 80px 20px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+  }
+
+  .app-brand {
+    display: inline-flex;
+    gap: 12px;
+    align-items: center;
+    color: var(--color-text);
+    text-decoration: none;
+    font-size: 18px;
+    font-weight: 650;
+    letter-spacing: -0.5px;
+  }
+
+  .app-brand-icon {
+    display: grid;
+    place-items: center;
+    width: 42px;
+    height: 42px;
+    border: 1px solid var(--color-border);
+    border-radius: 14px;
+    background: var(--color-surface);
+    color: var(--color-accent);
+    font-size: 23px;
+    box-shadow: inset 0 1px 0 var(--ui-highlight);
+  }
+
+  .app-brand-caption {
+    display: block;
+    margin-top: 1px;
+    color: var(--color-text-muted);
+    font-size: 12px;
+    font-weight: 400;
+    letter-spacing: 0;
+  }
+
+  .toolbar-settings {
+    width: 42px;
+    height: 42px;
+    border: 1px solid var(--color-border);
+    border-radius: 50%;
+    background: var(--ui-material);
+    color: var(--color-text);
+    cursor: pointer;
+    font-size: 19px;
+  }
+
+  .nav-spoiler {
+    top: 26px;
+    right: max(24px, calc((100vw - 1152px) / 2));
+    width: 44px;
+    border-radius: 22px;
+    background: var(--ui-material);
+    box-shadow: var(--ui-shadow);
+    backdrop-filter: blur(24px) saturate(140%);
+  }
+
+  .nav-spoiler.open { width: 260px; border-radius: 20px; }
+  .nav-toggle { height: 42px; }
+  .nav-links { padding: 8px; gap: 4px; }
+  .nav-link, .nav-button { min-height: 42px; font-size: 14px; }
+  .nav-account { border: 0; background: var(--ui-inset); padding: 12px; }
+  .nav-account-meta span { text-transform: none; font-size: 12px; }
+  .nav-avatar { border-radius: 50%; }
+  .app-main { padding: 16px 24px 48px; min-height: calc(100vh - 96px); }
+  .app-main.play-main { padding: 0; min-height: 100vh; }
+
+  :is(.auth-card, .account-panel, .api-card, .not-found-card) {
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: 24px;
+    box-shadow: var(--ui-shadow);
+    padding: clamp(24px, 3vw, 36px);
+  }
+
+  .auth-page { min-height: calc(100vh - 176px); }
+  .auth-card { gap: 24px; }
+  .auth-head h1 { font-size: 32px; letter-spacing: -1px; font-weight: 650; line-height: 1.15; }
+  .auth-head p { text-transform: none; letter-spacing: 0; font-size: 14px; margin-bottom: 8px; }
+  .auth-form { gap: 18px; }
+  .field span, .remember-field span, .auth-links a { font-size: 14px; }
+  .account-layout { gap: 20px; }
+  .account-page { min-height: calc(100vh - 176px); }
+  .stats-grid { gap: 12px; }
+  .stats-grid div { padding: 12px; border: 0; background: var(--ui-inset); }
+  .stats-grid dt { font-size: 14px; }
+  .profile-card { gap: 24px; }
+  .info-row { border: 0; min-height: 48px; padding: 0 12px; border-radius: 12px; }
+  .avatar-box { border-radius: 28px; border-color: var(--color-border); }
+
+  // Sheets retain their component dimensions and internal game interactions.
+  :is([class$='-modal-backdrop'], .leave-game-confirm-backdrop) {
+    background: var(--ui-overlay);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  [class$='-modal'] {
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: 24px;
+    box-shadow: var(--ui-modal-shadow), inset 0 1px 0 var(--ui-highlight);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  :is([class$='-modal-header'], .leave-game-confirm-header) {
+    min-height: 64px;
+    padding: 14px 20px;
+    border-bottom-color: var(--color-border);
+    h3 { font-size: 17px; font-weight: 650; letter-spacing: -0.3px; }
+  }
+
+  :is([class$='-modal-body'], .leave-game-confirm-body) { padding: 20px; }
+  :is([class$='-modal-footer'], .leave-game-confirm-footer) { padding: 16px 20px; }
+
+  :is([class$='-modal-close'], .leave-game-confirm-close) {
+    border: 0;
+    border-radius: 50%;
+    width: 32px;
+    height: 32px;
+    background: var(--ui-inset);
+    color: var(--color-text-muted);
+  }
+
+  :is(.field, .create-field, .join-field, .session-row, .name-field, .email-field, .password-field) input,
+  :is([class$='-modal']) input:not([type='checkbox'], [type='radio'], [type='range']),
+  :is([class$='-modal']) textarea {
+    background: var(--ui-inset);
+    border: 1px solid var(--color-border);
+    border-radius: 12px;
+    min-height: 44px;
+    padding: 10px 13px;
+    color: var(--color-text);
+    font-size: 16px;
+    box-shadow: none;
+    &:focus { border-color: var(--color-accent); box-shadow: 0 0 0 3px rgba(var(--color-accent-rgb), 0.15); }
+    &::placeholder { color: var(--color-text-muted); opacity: 0.8; }
+  }
+
+  :is(.games-action, .open-room, .auth-submit, .password-btn, .create-action,
+    .join-action, .name-action, .email-action, .password-action, .timer-action-button,
+    .chairs-action-button, .role-deal-action, .wake-info-submit-button,
+    .wake-info-custom-modal-button, .leave-game-confirm-action) {
+    min-height: 42px;
+    border: 1px solid var(--color-border);
+    border-radius: 12px;
+    padding: 9px 16px;
+    background: var(--ui-inset);
+    color: var(--color-text);
+    font-size: 14px;
+    font-weight: 600;
+    letter-spacing: -0.1px;
+    transition: background 160ms ease, box-shadow 160ms ease, opacity 160ms ease;
+    &:hover:not(:disabled) { background: rgba(var(--color-accent-rgb), 0.14); border-color: var(--color-border); color: var(--color-text); }
+    &:disabled { opacity: 0.45; cursor: not-allowed; }
+  }
+
+  :is(.games-action, .create-action, .join-action, .name-action, .email-action,
+    .password-action, .timer-action-button, .role-deal-action, .wake-info-custom-modal-button).is-primary,
+  .auth-submit, .wake-info-submit-button {
+    color: var(--ui-on-primary);
+    background: var(--ui-primary);
+    border-color: transparent;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    &:hover:not(:disabled) { color: var(--ui-on-primary); background: var(--ui-primary); filter: brightness(1.08); }
+  }
+
+  .settings-tabs, .role-modal-tabs {
+    padding: 4px;
+    gap: 2px;
+    background: var(--ui-inset);
+    border-radius: 12px;
+  }
+  .settings-tab, .role-modal-tab { background: transparent; border: 0; border-radius: 9px; font-size: 14px; min-height: 34px; }
+  .settings-tab.is-active, .role-modal-tab.is-active { background: var(--color-surface); color: var(--color-text); box-shadow: 0 2px 6px rgba(0, 0, 0, 0.10); }
+  .role-token-item { border-radius: 16px; background: var(--ui-inset); border-color: transparent; }
+  .settings-pane { gap: 24px; }
+  .settings-theme-title, .settings-range-label, .settings-field span, .theme-meta strong { font-size: 14px; }
+  .settings-theme-list { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .settings-theme-option { border-radius: 14px; padding: 14px; background: var(--ui-inset); border-color: var(--color-border); }
+  .settings-theme-option.is-active { border-color: var(--color-accent); background: rgba(var(--color-accent-rgb), 0.08); }
+  .settings-sound-block { padding: 18px; border: 0; border-radius: 16px; background: var(--ui-inset); }
+
+  [class$='-modal'] select {
+    appearance: none;
+    min-height: 42px;
+    padding: 8px 36px 8px 12px;
+    border: 1px solid var(--color-border);
+    border-radius: 12px;
+    color: var(--color-text);
+    font-size: 14px;
+    background: var(--ui-inset) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23888' stroke-width='1.5'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E") right 12px center / 16px no-repeat;
+  }
+  button.is-danger, .nav-button-danger {
+    color: var(--color-danger);
+    &:hover:not(:disabled) { color: var(--color-danger); background: rgba(var(--color-danger-rgb), 0.10); }
+  }
+
+  .script-select-modal { width: min(740px, calc(100vw - 32px)); max-height: min(86vh, 820px); }
+  .script-select-modal-header h3 { font-size: 20px; }
+  .script-select-modal-header p { font-size: 14px; line-height: 1.5; }
+  .script-select-list { gap: 12px; }
+  .script-select-button { grid-template-columns: 64px minmax(0, 1fr) auto; gap: 18px; padding: 18px; border-radius: 16px; }
+  .script-select-icon { width: 64px; height: 64px; border: 0; background: transparent; }
+  .script-select-meta { gap: 7px; }
+  .script-select-meta strong { font-size: 18px; line-height: 1.25; font-weight: 600; background: none; color: var(--color-text); -webkit-text-fill-color: currentColor; }
+  .script-select-meta small { font-size: 12px; }
+  .script-select-description { font-size: 14px; line-height: 1.45; -webkit-line-clamp: 3; }
+
+  // The game keeps its full-screen geometry; materials stay on controls.
+  .app-root.play-route {
+    background: linear-gradient(var(--app-bg-overlay-top), var(--app-bg-overlay-bottom)), var(--background-image) center / cover;
+  }
+  .play-page {
+    --play-card-bg: var(--ui-material);
+    --play-card-bg-strong: var(--ui-material);
+    --play-menu-bg: var(--color-surface);
+    --play-card-bg-soft: rgba(var(--color-accent-rgb), 0.08);
+  }
+  :is(.side-spoiler, .voice-spoiler, .chat-spoiler, .bluffs-spoiler, .legends-spoiler, .table-header, .play-nav-links) {
+    border-color: var(--color-border);
+    box-shadow: var(--ui-shadow);
+    background: var(--ui-material);
+    backdrop-filter: blur(24px) saturate(120%);
+  }
+  .spoiler-title { text-transform: none; letter-spacing: -0.2px; font-size: 14px; font-weight: 600; }
+  .table-script-title { font-family: inherit; letter-spacing: -0.3px; text-transform: none; filter: none; font-size: 19px; }
+  .play-nav-link { font-size: 14px; min-height: 42px; }
+  .play-nav-links { border-radius: 16px; padding: 6px; width: 232px; }
+  .status-pill { border-radius: 10px; box-shadow: none; }
+  .table-player-avatar { border-radius: 18px; }
+
+  .table-player-status-icon { font-size: 24px; text-shadow: none; color: var(--color-danger); }
+  .storyteller-avatar { border-radius: 20px; }
+  .storyteller-seat span { border-radius: 0 0 18px 18px; background: var(--ui-material); font-size: 14px; padding: 8px; }
+
+  @media (max-width: 620px) {
+    .app-toolbar { height: 80px; padding: 16px 76px 16px 16px; }
+    .app-brand-caption { display: none; }
+    .app-brand { font-size: 16px; gap: 8px; }
+    .app-main { padding: 8px 16px 32px; }
+    .nav-spoiler { top: 19px; right: 16px; }
+    .account-layout { grid-template-columns: 1fr; }
+    .settings-theme-list { grid-template-columns: 1fr 1fr; }
+    [class$='-modal'] { border-radius: 20px; }
+  }
+
+  @media (prefers-reduced-transparency: reduce) {
+    [class$='-modal'], .nav-spoiler, .side-spoiler, .table-header { background: var(--color-surface); backdrop-filter: none; }
+  }
+  :is(input:not([type='checkbox'], [type='radio'], [type='range']), textarea, select):is(:focus, :focus-visible) {
+    outline: none;
+    box-shadow: none;
+    border-color: var(--color-accent);
+  }
+
+}

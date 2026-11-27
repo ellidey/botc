@@ -1,6 +1,6 @@
 .night-info-exchange-history-panel {
   display: grid;
-  gap: 10px;
+  gap: 8px;
 }
 
 .night-info-exchange-section-head {
@@ -9,21 +9,19 @@
 
 .night-info-exchange-history {
   display: grid;
-  gap: 10px;
+  gap: 8px;
   align-items: start;
 }
 
 .night-info-exchange-history-entry {
   display: grid;
-  gap: 8px;
-  width: min(100%, 720px);
-  padding: 12px 12px 11px;
+  gap: 7px;
+  width: min(88%, 720px);
+  padding: 10px 12px;
   border: 1px solid var(--color-border);
-  border-radius: 14px;
-  background: rgba(var(--color-surface-rgb), 0.56);
-  box-shadow:
-    var(--shadow-soft),
-    inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  border-radius: 14px 14px 14px 5px;
+  background: rgba(var(--color-surface-rgb), 0.48);
+  box-shadow: none;
 
   &.is-storyteller {
     justify-self: start;
@@ -31,12 +29,12 @@
 
   &.is-self {
     justify-self: end;
+    border-radius: 14px 14px 5px 14px;
   }
 
   &.is-storyteller {
-    border-color: rgba(var(--color-accent-rgb), 0.26);
-    background:
-      linear-gradient(180deg, rgba(var(--color-accent-rgb), 0.12) 0%, rgba(var(--color-surface-rgb), 0.56) 100%);
+    border-color: rgba(var(--color-accent-rgb), 0.2);
+    background: rgba(var(--color-accent-rgb), 0.055);
 
     .night-info-exchange-history-sender {
       color: var(--color-accent);
@@ -44,9 +42,8 @@
   }
 
   &.is-self {
-    border-color: transparent;
-    background:
-      linear-gradient(180deg, rgba(var(--color-surface-2-rgb), 0.78) 0%, rgba(var(--color-surface-rgb), 0.58) 100%);
+    border-color: rgba(var(--color-border-rgb), 0.65);
+    background: rgba(var(--color-surface-2-rgb), 0.38);
 
     .night-info-exchange-history-sender {
       color: var(--color-text);
@@ -56,15 +53,29 @@
 
 .night-info-exchange-history-sender {
   margin: 0;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  letter-spacing: 0.01em;
   color: var(--color-text-muted);
 }
 
 .night-info-exchange-message-list {
-  gap: 6px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(0, max-content));
+  justify-content: start;
+  gap: 5px;
+}
+
+.night-info-exchange-message-list .wake-info-preview-break {
+  grid-column: 1 / -1;
+}
+
+.night-info-exchange-message-item {
+  min-height: 32px;
+  padding: 5px 9px;
+  border-radius: 9px;
+  background: rgba(var(--color-surface-2-rgb), 0.48);
+  font-size: 13px;
 }
 
 .night-info-exchange-composer {
@@ -77,8 +88,8 @@
 .night-info-exchange-message-item {
   cursor: default;
   pointer-events: none;
-  min-height: 38px;
-  border-radius: 11px;
+  min-height: 32px;
+  border-radius: 9px;
   box-shadow:
     none,
     inset 0 1px 0 rgba(255, 255, 255, 0.03);

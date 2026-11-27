@@ -25,58 +25,27 @@
     </script>
     <style>
       :root {
-        --preloader-bg-base: #1f2736;
-        --preloader-bg-soft: #283246;
-        --preloader-bg-glow: rgba(175, 196, 236, 0.14);
-        --preloader-panel: rgba(40, 50, 70, 0.92);
-        --preloader-panel-border: rgba(84, 101, 132, 0.7);
-        --preloader-text: #e4ecf8;
-        --preloader-ring-track: rgba(175, 196, 236, 0.3);
-        --preloader-ring: #afc4ec;
-      }
-
-      [data-theme='dark-slate'] {
-        --preloader-bg-base: #1f2736;
-        --preloader-bg-soft: #283246;
-        --preloader-bg-glow: rgba(175, 196, 236, 0.14);
-        --preloader-panel: rgba(40, 50, 70, 0.92);
-        --preloader-panel-border: rgba(84, 101, 132, 0.7);
-        --preloader-text: #e4ecf8;
-        --preloader-ring-track: rgba(175, 196, 236, 0.3);
-        --preloader-ring: #afc4ec;
+        --preloader-bg: #17191e;
+        --preloader-text: #f3f4f7;
+        --preloader-accent: #9dbfff;
       }
 
       [data-theme='dark-forest'] {
-        --preloader-bg-base: #1f2e2a;
-        --preloader-bg-soft: #283a35;
-        --preloader-bg-glow: rgba(168, 208, 190, 0.15);
-        --preloader-panel: rgba(40, 58, 53, 0.92);
-        --preloader-panel-border: rgba(78, 108, 99, 0.72);
-        --preloader-text: #dfece5;
-        --preloader-ring-track: rgba(168, 208, 190, 0.3);
-        --preloader-ring: #a8d0be;
+        --preloader-bg: #161e1a;
+        --preloader-text: #eef5f0;
+        --preloader-accent: #a6d5b9;
       }
 
       [data-theme='light-sand'] {
-        --preloader-bg-base: #f3f0e7;
-        --preloader-bg-soft: #eae3d2;
-        --preloader-bg-glow: rgba(85, 107, 142, 0.11);
-        --preloader-panel: rgba(252, 249, 242, 0.94);
-        --preloader-panel-border: rgba(183, 173, 150, 0.82);
-        --preloader-text: #3b4658;
-        --preloader-ring-track: rgba(85, 107, 142, 0.25);
-        --preloader-ring: #556b8e;
+        --preloader-bg: #f5f2ec;
+        --preloader-text: #302c26;
+        --preloader-accent: #795a30;
       }
 
       [data-theme='light-mist'] {
-        --preloader-bg-base: #ecf2f7;
-        --preloader-bg-soft: #dde7f1;
-        --preloader-bg-glow: rgba(70, 103, 145, 0.11);
-        --preloader-panel: rgba(247, 250, 253, 0.95);
-        --preloader-panel-border: rgba(168, 186, 204, 0.82);
-        --preloader-text: #2f4058;
-        --preloader-ring-track: rgba(70, 103, 145, 0.24);
-        --preloader-ring: #466791;
+        --preloader-bg: #f0f3f7;
+        --preloader-text: #222b3a;
+        --preloader-accent: #356298;
       }
 
       .app-preloader {
@@ -85,14 +54,9 @@
         z-index: 2000;
         display: grid;
         place-items: center;
-        background:
-          radial-gradient(1200px 600px at 18% -12%, var(--preloader-bg-glow), transparent 60%),
-          radial-gradient(950px 520px at 100% 0, var(--preloader-bg-glow), transparent 62%),
-          linear-gradient(165deg, var(--preloader-bg-soft), var(--preloader-bg-base));
+        background: var(--preloader-bg);
         color: var(--preloader-text);
-        opacity: 1;
-        visibility: visible;
-        transition: opacity 0.3s ease, visibility 0.3s ease;
+        transition: opacity .25s ease, visibility .25s ease;
       }
 
       .app-preloader.is-hidden {
@@ -101,34 +65,29 @@
       }
 
       .app-preloader-box {
-        min-width: 220px;
-        min-height: 110px;
-        padding: 18px 22px;
-        border: 1px solid var(--preloader-panel-border);
-        border-radius: 10px;
-        background: var(--preloader-panel);
-        box-shadow: 0 12px 28px rgba(0, 0, 0, 0.25);
         display: grid;
         justify-items: center;
-        gap: 10px;
-        font-family: Montserrat, system-ui, sans-serif;
-        font-size: 14px;
-        letter-spacing: 0.02em;
+        gap: 16px;
+        padding: 0;
+        background: transparent;
+        font: 14px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
       }
 
       .app-preloader-spinner {
-        width: 34px;
-        height: 34px;
-        border: 3px solid var(--preloader-ring-track);
-        border-top-color: var(--preloader-ring);
+        width: 28px;
+        height: 28px;
+        border: 2px solid var(--preloader-accent);
+        border-right-color: transparent;
         border-radius: 50%;
-        animation: app-preloader-spin 0.9s linear infinite;
+        animation: app-preloader-spin .85s linear infinite;
       }
 
       @keyframes app-preloader-spin {
-        to {
-          transform: rotate(360deg);
-        }
+        to { transform: rotate(360deg); }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .app-preloader-spinner { animation: none; }
       }
     </style>
   </head>

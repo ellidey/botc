@@ -1,6 +1,7 @@
-﻿<script setup>
+<script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import Token from '@/components/Token.vue'
+import { useNightStatements, shouldInsertNightBreak } from '@/features/play/useNightStatements'
 import RoleSelectModal from '@/components/RoleSelectModal.vue'
 
 const props = defineProps({
@@ -298,6 +299,7 @@ const historyEntries = computed(() => {
               icon: String(message.icon ?? '').trim(),
               imageSrc: String(message.imageSrc ?? '').trim(),
               tone: String(message.tone ?? '').trim(),
+              lineBreak: typeof message.lineBreak === 'boolean' ? message.lineBreak : undefined,
             }))
             .filter((message) => message.label.length > 0)
         : []
@@ -337,6 +339,16 @@ const resolvedModalTitle = computed(() => {
   return `Сообщение от ${incomingSenderLabel.value}`
 })
 
+const statements = useNightStatements({
+  append: pushCard,
+  entries: seatEntries,
+  targetRole: () => seatEntries.value.find(entry => entry.seatId === Number(props.incomingNightInfo?.seat_id))?.role,
+  pickPlayer: () => emit('pick-player'),
+  pickRole: () => { rolePickerOpen.value = true },
+})
+
+function appendPlayerSelection(selection) { statements.appendPlayerSelection(selection) }
+
 function pushCard(card) {
   if (props.submitting || props.readonly) {
     return
@@ -356,6 +368,7 @@ function pushCard(card) {
       icon: String(card?.icon ?? '').trim(),
       imageSrc: String(card?.imageSrc ?? '').trim(),
       tone: String(card?.tone ?? '').trim(),
+      lineBreak: card?.lineBreak !== false,
     },
   ]
 }
@@ -374,6 +387,7 @@ function appendSeatCard(seatEntry, tone = '') {
     label: String(seatEntry.label ?? '').trim() || `Место ${seatEntry.seatId}`,
     icon: 'ri-user-3-line',
     tone: String(tone ?? '').trim(),
+    lineBreak: false,
   })
 }
 
@@ -439,6 +453,7 @@ function submitSequence() {
       icon: card.icon,
       imageSrc: card.imageSrc,
       tone: card.tone,
+      lineBreak: card.lineBreak,
     })),
   )
 }
@@ -477,11 +492,13 @@ function handleActionCardClick(card) {
 
   const actionId = String(card?.id ?? '')
   if (actionId === 'player') {
+    statements.reset()
     emit('pick-player')
     return
   }
 
   if (actionId === 'role') {
+    statements.reset()
     rolePickerOpen.value = true
     return
   }
@@ -554,6 +571,7 @@ function acceptBluffPicker() {
       label,
       imageSrc: String(role?.image ?? '').trim(),
       tone: getRoleTone(role?.team),
+      lineBreak: false,
     })
   })
 
@@ -566,6 +584,8 @@ function handleStatementCardClick(card) {
   if (props.submitting || props.readonly) {
     return
   }
+
+  if (statements.handleStatement(card)) return
 
   const statementId = String(card?.id ?? '').trim()
 
@@ -612,17 +632,20 @@ function handleRoleSelect(roleId) {
     return
   }
 
-  appendSequenceCard({
-    kind: 'role',
-    label,
-    imageSrc: String(selectedRole?.image ?? '').trim(),
-    tone: getRoleTone(selectedRole?.team),
-  })
+  if (!statements.appendSelectedRole(selectedRole)) {
+    appendSequenceCard({
+      kind: 'role',
+      label,
+      imageSrc: String(selectedRole?.image ?? '').trim(),
+      tone: getRoleTone(selectedRole?.team),
+    })
+  }
 
   rolePickerOpen.value = false
 }
 
 function closeRolePicker() {
+  statements.reset()
   rolePickerOpen.value = false
 }
 
@@ -641,15 +664,6 @@ function historyEntryClass(entry) {
   return classNames
 }
 
-function shouldInsertBreakBefore(cards, index) {
-  if (!Array.isArray(cards) || index <= 0) {
-    return false
-  }
-
-  const currentCard = cards[index]
-  const previousCard = cards[index - 1]
-  return currentCard?.kind === 'statement' && previousCard?.kind !== 'statement'
-}
 
 function handleEscape(event) {
   if (event.key !== 'Escape') {
@@ -672,6 +686,7 @@ function handleEscape(event) {
   }
 
   if (rolePickerOpen.value) {
+    statements.reset()
     rolePickerOpen.value = false
     return
   }
@@ -702,262 +717,275 @@ onBeforeUnmount(() => {
 })
 
 defineExpose({
+  appendPlayerSelection,
   appendSequenceCard,
   clearCards,
 })
 </script>
 
 <template>
-  <div
-    v-show="visible && !rolePickerOpen && !customMessageModalOpen && !bluffPickerOpen && !bluffRolePickerOpen"
-    class="wake-info-modal-backdrop"
-    @click.self="closeModal"
-  >
-    <section class="wake-info-modal" role="dialog" aria-modal="true" :aria-label="resolvedModalTitle">
-      <header class="wake-info-modal-header">
-        <div class="wake-info-modal-title-wrap">
-          <div class="wake-info-modal-role">
-            <h3>{{ resolvedModalTitle }}</h3>
-          </div>
-        </div>
+  <div class="modal-group">
+    <Transition name="modal" :duration="180">
+      <div
+        v-show="visible && !rolePickerOpen && !customMessageModalOpen && !bluffPickerOpen && !bluffRolePickerOpen"
+        class="wake-info-modal-backdrop"
+        @click.self="closeModal"
+      >
+        <section class="wake-info-modal" role="dialog" aria-modal="true" :aria-label="resolvedModalTitle">
+          <header class="wake-info-modal-header">
+            <div class="wake-info-modal-title-wrap">
+              <div class="wake-info-modal-role">
+                <h3>{{ resolvedModalTitle }}</h3>
+              </div>
+            </div>
 
-        <button
-          type="button"
-          class="wake-info-modal-close"
-          aria-label="Закрыть окно ночной информации"
-          :disabled="submitting"
-          @click="closeModal"
-        >
-          <i class="ri-close-line" aria-hidden="true"></i>
-        </button>
-      </header>
-
-      <div class="wake-info-modal-body">
-        <div v-if="historyEntries.length > 0" class="night-info-exchange-history-panel">
-          <div class="wake-info-section-head night-info-exchange-section-head">
-            <h4>История</h4>
-          </div>
-
-          <div class="night-info-exchange-history">
-            <div
-              v-for="entry in historyEntries"
-              :key="entry.id"
-              class="night-info-exchange-history-entry"
-              :class="historyEntryClass(entry)"
+            <button
+              type="button"
+              class="wake-info-modal-close"
+              aria-label="Закрыть окно ночной информации"
+              :disabled="submitting"
+              @click="closeModal"
             >
-              <p class="night-info-exchange-history-sender">{{ entry.senderLabel }}</p>
-              <div class="wake-info-preview-list night-info-exchange-message-list">
-                <template v-for="(card, index) in entry.messages" :key="card.id">
-                  <span
-                    v-if="shouldInsertBreakBefore(entry.messages, index)"
-                    class="wake-info-preview-break"
-                    aria-hidden="true"
-                  ></span>
-                  <div
-                    class="wake-info-preview-item night-info-exchange-message-item"
-                    :class="[card.tone ? `is-tone-${card.tone}` : '', `is-${card.kind}`]"
-                  >
-                    <img v-if="card.imageSrc" class="wake-info-preview-item-image" :src="card.imageSrc" :alt="card.label" />
-                    <i v-else-if="card.icon" :class="card.icon" aria-hidden="true"></i>
-                    <span>{{ card.label }}</span>
-                  </div>
-                </template>
+              <i class="ri-close-line" aria-hidden="true"></i>
+            </button>
+          </header>
+
+          <div class="wake-info-modal-body">
+            <div v-if="historyEntries.length > 0" class="night-info-exchange-history-panel">
+              <div class="wake-info-section-head night-info-exchange-section-head">
+                <h4>История</h4>
               </div>
-            </div>
-          </div>
-        </div>
 
-        <div v-if="!readonly" class="night-info-exchange-composer">
-          <section v-if="selectedCards.length > 0" class="wake-info-preview-card">
-            <div class="wake-info-section-head">
-              <h4>Ответ</h4>
-              <button type="button" class="wake-info-clear-button" @click="clearCards">Очистить</button>
-            </div>
-
-            <div class="wake-info-preview-list">
-              <template v-for="(card, index) in selectedCards" :key="card.id">
-                <span
-                  v-if="shouldInsertBreakBefore(selectedCards, index)"
-                  class="wake-info-preview-break"
-                  aria-hidden="true"
-                ></span>
-                <button
-                  type="button"
-                  class="wake-info-preview-item"
-                  :class="[`is-${card.kind}`, card.tone ? `is-tone-${card.tone}` : '']"
-                  @click="removeCard(card.id)"
+              <div class="night-info-exchange-history">
+                <div
+                  v-for="entry in historyEntries"
+                  :key="entry.id"
+                  class="night-info-exchange-history-entry"
+                  :class="historyEntryClass(entry)"
                 >
-                  <img v-if="card.imageSrc" class="wake-info-preview-item-image" :src="card.imageSrc" :alt="card.label" />
-                  <i v-else-if="card.icon" :class="card.icon" aria-hidden="true"></i>
-                  <span>{{ card.label }}</span>
-                </button>
-              </template>
+                  <p class="night-info-exchange-history-sender">{{ entry.senderLabel }}</p>
+                  <div class="wake-info-preview-list night-info-exchange-message-list">
+                    <template v-for="(card, index) in entry.messages" :key="card.id">
+                      <span
+                        v-if="shouldInsertNightBreak(entry.messages, index)"
+                        class="wake-info-preview-break"
+                        aria-hidden="true"
+                      ></span>
+                      <div
+                        class="wake-info-preview-item night-info-exchange-message-item"
+                        :class="[card.tone ? `is-tone-${card.tone}` : '', `is-${card.kind}`]"
+                      >
+                        <img v-if="card.imageSrc" class="wake-info-preview-item-image" :src="card.imageSrc" :alt="card.label" />
+                        <i v-else-if="card.icon" :class="card.icon" aria-hidden="true"></i>
+                        <span>{{ card.label }}</span>
+                      </div>
+                    </template>
+                  </div>
+                </div>
+              </div>
             </div>
-          </section>
 
-          <div
-            class="wake-info-controls-grid"
-            :class="{ 'wake-info-controls-grid--single': centerQuickSignals && !showNumbers }"
-          >
-            <section class="wake-info-section" :class="{ 'wake-info-section--centered': centerQuickSignals }">
-              <div class="wake-info-section-head">
-                <h4>Быстрые сигналы</h4>
+            <div v-if="!readonly" class="night-info-exchange-composer">
+              <section v-if="selectedCards.length > 0" class="wake-info-preview-card">
+                <div class="wake-info-section-head">
+                  <h4>Ответ</h4>
+                  <button type="button" class="wake-info-clear-button" @click="clearCards">Очистить</button>
+                </div>
+
+                <div class="wake-info-preview-list">
+                  <template v-for="(card, index) in selectedCards" :key="card.id">
+                    <span
+                      v-if="shouldInsertNightBreak(selectedCards, index)"
+                      class="wake-info-preview-break"
+                      aria-hidden="true"
+                    ></span>
+                    <button
+                      type="button"
+                      class="wake-info-preview-item"
+                      :class="[`is-${card.kind}`, card.tone ? `is-tone-${card.tone}` : '']"
+                      @click="removeCard(card.id)"
+                    >
+                      <img v-if="card.imageSrc" class="wake-info-preview-item-image" :src="card.imageSrc" :alt="card.label" />
+                      <i v-else-if="card.icon" :class="card.icon" aria-hidden="true"></i>
+                      <span>{{ card.label }}</span>
+                    </button>
+                  </template>
+                </div>
+              </section>
+
+              <div
+                class="wake-info-controls-grid"
+                :class="{ 'wake-info-controls-grid--single': centerQuickSignals && !showNumbers }"
+              >
+                <section class="wake-info-section" :class="{ 'wake-info-section--centered': centerQuickSignals }">
+                  <div class="wake-info-section-head">
+                    <h4>Быстрые сигналы</h4>
+                  </div>
+
+                  <div class="wake-info-text-grid">
+                    <button
+                      v-for="card in visibleQuickCards"
+                      :key="card.id"
+                      type="button"
+                      class="wake-info-text-card"
+                      @click="pushCard(card)"
+                    >
+                      <i :class="card.icon" aria-hidden="true"></i>
+                      <span>{{ card.label }}</span>
+                    </button>
+                  </div>
+                </section>
+
+                <section v-if="showNumbers" class="wake-info-section">
+                  <div class="wake-info-section-head">
+                    <h4>Числа</h4>
+                  </div>
+
+                  <div class="wake-info-number-grid">
+                    <button
+                      v-for="card in numberCards"
+                      :key="card.id"
+                      type="button"
+                      class="wake-info-number-card"
+                      @click="pushCard(card)"
+                    >
+                      {{ card.label }}
+                    </button>
+                  </div>
+                </section>
               </div>
 
-              <div class="wake-info-text-grid">
+              <div class="wake-info-action-grid">
                 <button
-                  v-for="card in visibleQuickCards"
+                  v-for="card in actionCards"
                   :key="card.id"
                   type="button"
-                  class="wake-info-text-card"
-                  @click="pushCard(card)"
+                  class="wake-info-action-card"
+                  @click="handleActionCardClick(card)"
                 >
                   <i :class="card.icon" aria-hidden="true"></i>
                   <span>{{ card.label }}</span>
                 </button>
               </div>
-            </section>
 
-            <section v-if="showNumbers" class="wake-info-section">
-              <div class="wake-info-section-head">
-                <h4>Числа</h4>
-              </div>
-
-              <div class="wake-info-number-grid">
+              <div v-if="showStatementCards" class="wake-info-statement-grid">
                 <button
-                  v-for="card in numberCards"
+                  v-for="card in statementCards"
                   :key="card.id"
                   type="button"
-                  class="wake-info-number-card"
-                  @click="pushCard(card)"
+                  class="wake-info-statement-card"
+                  :class="`is-tone-${card.tone}`"
+                  @click="handleStatementCardClick(card)"
                 >
-                  {{ card.label }}
+                  <i :class="card.icon" aria-hidden="true"></i>
+                  <span>{{ card.label }}</span>
                 </button>
               </div>
-            </section>
-          </div>
 
-          <div class="wake-info-action-grid">
-            <button
-              v-for="card in actionCards"
-              :key="card.id"
-              type="button"
-              class="wake-info-action-card"
-              @click="handleActionCardClick(card)"
-            >
-              <i :class="card.icon" aria-hidden="true"></i>
-              <span>{{ card.label }}</span>
-            </button>
-          </div>
+              <div v-if="selectedCards.length > 0" class="wake-info-submit-row">
+                <button type="button" class="wake-info-submit-button" :disabled="submitting" @click="submitSequence">
+                  <i class="ri-send-plane-2-line" aria-hidden="true"></i>
+                  <span>{{ submitting ? 'Отправляем...' : 'Отправить' }}</span>
+                </button>
+              </div>
+            </div>
 
-          <div v-if="showStatementCards" class="wake-info-statement-grid">
-            <button
-              v-for="card in statementCards"
-              :key="card.id"
-              type="button"
-              class="wake-info-statement-card"
-              :class="`is-tone-${card.tone}`"
-              @click="handleStatementCardClick(card)"
-            >
-              <i :class="card.icon" aria-hidden="true"></i>
-              <span>{{ card.label }}</span>
-            </button>
+            <div v-if="readonly" class="wake-info-submit-row">
+              <button type="button" class="wake-info-submit-button" @click="closeModal">
+                <i class="ri-check-line" aria-hidden="true"></i>
+                <span>Закрыть</span>
+              </button>
+            </div>
           </div>
-
-          <div v-if="selectedCards.length > 0" class="wake-info-submit-row">
-            <button type="button" class="wake-info-submit-button" :disabled="submitting" @click="submitSequence">
-              <i class="ri-send-plane-2-line" aria-hidden="true"></i>
-              <span>{{ submitting ? 'Отправляем...' : 'Отправить' }}</span>
-            </button>
-          </div>
-        </div>
-
-        <div v-if="readonly" class="wake-info-submit-row">
-          <button type="button" class="wake-info-submit-button" @click="closeModal">
-            <i class="ri-check-line" aria-hidden="true"></i>
-            <span>Закрыть</span>
-          </button>
-        </div>
+        </section>
       </div>
-    </section>
-  </div>
+    </Transition>
 
-  <div v-if="customMessageModalOpen" class="wake-info-custom-modal-backdrop" @click.self="closeCustomMessageModal">
-    <section class="wake-info-custom-modal" role="dialog" aria-modal="true" aria-label="Пользовательское сообщение">
-      <header class="wake-info-custom-modal-header">
-        <h3>Пользовательское сообщение</h3>
-      </header>
+    <Transition name="modal" :duration="180" appear>
+      <div v-if="customMessageModalOpen" class="wake-info-custom-modal-backdrop" @click.self="closeCustomMessageModal">
+        <section class="wake-info-custom-modal" role="dialog" aria-modal="true" aria-label="Пользовательское сообщение">
+          <header class="wake-info-custom-modal-header">
+            <h3>Пользовательское сообщение</h3>
+          </header>
 
-      <div class="wake-info-custom-modal-body">
-        <textarea
-          ref="customMessageInputRef"
-          v-model="customMessageDraft"
-          class="wake-info-custom-modal-textarea"
-          rows="4"
-          placeholder="Введите сообщение"
-        ></textarea>
-      </div>
-
-      <footer class="wake-info-custom-modal-footer">
-        <button type="button" class="wake-info-custom-modal-button" @click="closeCustomMessageModal">Отмена</button>
-        <button type="button" class="wake-info-custom-modal-button is-primary" @click="submitCustomMessage">Принять</button>
-      </footer>
-    </section>
-  </div>
-
-  <div v-if="bluffPickerOpen && !bluffRolePickerOpen" class="wake-info-custom-modal-backdrop" @click.self="closeBluffPicker">
-    <section class="wake-info-custom-modal wake-info-bluff-modal" role="dialog" aria-modal="true" aria-label="Выбор блефов">
-      <header class="wake-info-custom-modal-header">
-        <h3>Это ваши блефы</h3>
-      </header>
-
-      <div class="wake-info-custom-modal-body wake-info-bluff-modal-body">
-        <div class="wake-info-bluff-grid" aria-label="Слоты блефов">
-          <div
-            v-for="slot in bluffDraftDisplaySlots"
-            :key="`night-info-bluff-slot-${slot.index}`"
-            class="wake-info-bluff-token-wrap"
-          >
-            <Token
-              class="wake-info-bluff-token"
-              :aria-label="slot.ariaLabel"
-              :image-src="slot.imageSrc"
-              :arc-label="slot.arcLabel"
-              :tooltip="slot.tooltip"
-              :team="slot.team || 'townsfolk'"
-              :selected="slot.selected"
-              @click="openBluffRolePicker(slot.index)"
-            />
+          <div class="wake-info-custom-modal-body">
+            <textarea
+              ref="customMessageInputRef"
+              v-model="customMessageDraft"
+              class="wake-info-custom-modal-textarea"
+              rows="4"
+              placeholder="Введите сообщение"
+            ></textarea>
           </div>
-        </div>
+
+          <footer class="wake-info-custom-modal-footer">
+            <button type="button" class="wake-info-custom-modal-button" @click="closeCustomMessageModal">Отмена</button>
+            <button type="button" class="wake-info-custom-modal-button is-primary" @click="submitCustomMessage">Принять</button>
+          </footer>
+        </section>
       </div>
+    </Transition>
 
-      <footer class="wake-info-custom-modal-footer">
-        <button type="button" class="wake-info-custom-modal-button" @click="closeBluffPicker">Отмена</button>
-        <button type="button" class="wake-info-custom-modal-button is-primary" @click="acceptBluffPicker">Принять</button>
-      </footer>
-    </section>
+    <Transition name="modal" :duration="180" appear>
+      <div v-if="bluffPickerOpen && !bluffRolePickerOpen" class="wake-info-custom-modal-backdrop" @click.self="closeBluffPicker">
+        <section class="wake-info-custom-modal wake-info-bluff-modal" role="dialog" aria-modal="true" aria-label="Выбор блефов">
+          <header class="wake-info-custom-modal-header">
+            <h3>Это ваши блефы</h3>
+          </header>
+
+          <div class="wake-info-custom-modal-body wake-info-bluff-modal-body">
+            <div class="wake-info-bluff-grid" aria-label="Слоты блефов">
+              <div
+                v-for="slot in bluffDraftDisplaySlots"
+                :key="`night-info-bluff-slot-${slot.index}`"
+                class="wake-info-bluff-token-wrap"
+              >
+                <Token
+                  class="wake-info-bluff-token"
+                  :aria-label="slot.ariaLabel"
+                  :image-src="slot.imageSrc"
+                  :arc-label="slot.arcLabel"
+                  :tooltip="slot.tooltip"
+                  :team="slot.team || 'townsfolk'"
+                  :selected="slot.selected"
+                  @click="openBluffRolePicker(slot.index)"
+                />
+              </div>
+            </div>
+          </div>
+
+          <footer class="wake-info-custom-modal-footer">
+            <button type="button" class="wake-info-custom-modal-button" @click="closeBluffPicker">Отмена</button>
+            <button type="button" class="wake-info-custom-modal-button is-primary" @click="acceptBluffPicker">Принять</button>
+          </footer>
+        </section>
+      </div>
+    </Transition>
+
+    <Transition name="modal" :duration="180" appear>
+      <RoleSelectModal
+        v-if="rolePickerOpen"
+        :characters="selectableRoles"
+        :travelers="selectableTravelers"
+        :selected-role-id="null"
+        modal-title="Выбор роли"
+        @close="closeRolePicker"
+        @select-role="handleRoleSelect"
+        @clear-role="closeRolePicker"
+      />
+    </Transition>
+    <Transition name="modal" :duration="180" appear>
+      <RoleSelectModal
+        v-if="bluffRolePickerOpen"
+        :characters="bluffSelectableRoles"
+        :selected-role-id="activeBluffRoleId"
+        :modal-title="`Выбор роли для блефа ${Number(activeBluffPickerSlot ?? 0) + 1}`"
+        @close="closeBluffRolePicker"
+        @select-role="handleBluffRoleSelect"
+        @clear-role="clearBluffRoleSelection"
+      />
+    </Transition>
   </div>
-
-  <RoleSelectModal
-    v-if="rolePickerOpen"
-    :characters="selectableRoles"
-    :travelers="selectableTravelers"
-    :selected-role-id="null"
-    modal-title="Выбор роли"
-    @close="closeRolePicker"
-    @select-role="handleRoleSelect"
-    @clear-role="closeRolePicker"
-  />
-  <RoleSelectModal
-    v-if="bluffRolePickerOpen"
-    :characters="bluffSelectableRoles"
-    :selected-role-id="activeBluffRoleId"
-    :modal-title="`Выбор роли для блефа ${Number(activeBluffPickerSlot ?? 0) + 1}`"
-    @close="closeBluffRolePicker"
-    @select-role="handleBluffRoleSelect"
-    @clear-role="clearBluffRoleSelection"
-  />
 </template>
 
 <style scoped lang="scss" src="@/assets/scss/components/wake-info-modal.scss"></style>

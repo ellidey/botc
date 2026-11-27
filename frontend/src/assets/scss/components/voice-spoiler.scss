@@ -98,24 +98,11 @@
   height: 0;
 }
 
-.voice-spoiler:not(.is-open) .spoiler-body {
-  max-height: 0;
-  padding-top: 0;
-  padding-bottom: 0;
-  opacity: 0;
-  transform: translateY(-6px);
-  pointer-events: none;
-  overflow: hidden;
-}
 
 .voice-spoiler:not(.is-open) .spoiler-head {
   border-bottom-color: transparent;
 }
 
-.voice-spoiler:not(.is-open) {
-  height: 50px;
-  max-height: 50px;
-}
 
 .room-list {
   margin: 0;
@@ -177,7 +164,8 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  font-size: 12px;
+  font-size: 14px;
+  font-weight: 550;
   line-height: 1.2;
   cursor: pointer;
   transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;

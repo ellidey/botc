@@ -1,312 +1,51 @@
-.role-deal-modal-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 339;
-  display: grid;
-  place-items: center;
-  padding: 14px;
-  background: rgba(7, 12, 18, 0.62);
+.role-deal-modal-backdrop { position: fixed; inset: 0; z-index: 339; display: grid; place-items: center; padding: 16px; background: var(--ui-overlay); }
+.role-deal-modal { width: min(760px, calc(100vw - 32px)); max-height: min(88vh, 820px); display: flex; flex-direction: column; overflow: hidden; border-radius: 22px; background: var(--color-surface); border: 1px solid var(--color-border); box-shadow: var(--ui-modal-shadow); }
+.role-deal-modal-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-shrink: 0; }
+.role-deal-modal-header h3 { margin: 0; }
+.role-deal-modal-header p { margin: 4px 0 0; font-size: 15px; color: var(--color-text-muted); }
+.role-deal-modal-close { display: grid; place-items: center; cursor: pointer; flex-shrink: 0; }
+.deal-steps { display: flex; gap: 4px; padding: 12px 20px; overflow-x: auto; flex-shrink: 0; border-bottom: 1px solid var(--color-border); scrollbar-width: none; }
+.role-deal-modal-body { min-height: 0; overflow: auto; flex: 1 1 auto; scrollbar-width: thin; scrollbar-color: var(--color-border) transparent; }
+.deal-stage { min-height: 230px; }
+.deal-stage-head { display: flex; gap: 20px; align-items: flex-start; justify-content: space-between; margin-bottom: 18px; }
+.deal-stage-head h4 { margin: 0; font-size: 25px; font-weight: 600; letter-spacing: -0.5px; }
+.deal-stage-head p { max-width: 52ch; margin: 6px 0 0; color: var(--color-text-muted); font-size: 16px; line-height: 1.5; }
+.deal-count { white-space: nowrap; font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.deal-count > span { color: var(--color-text-muted); font-size: 16px; font-weight: 400; }
+.role-deal-token-grid { --token-size: 88px; list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(102px, 1fr)); gap: 10px; }
+.role-deal-token-grid li { min-width: 0; display: flex; }
+.deal-role { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 6px; width: 100%; min-height: 112px; padding: 10px 4px; border-radius: 14px; border: 1px solid transparent; background: var(--ui-inset); transition: background 160ms ease, border-color 160ms ease; }
+.deal-role:hover { background: rgba(var(--color-accent-rgb), 0.1); }
+.deal-role.is-selected { border-color: rgba(var(--color-accent-rgb), 0.6); background: rgba(var(--color-accent-rgb), 0.1); }
+.deal-role-check { position: absolute; right: 5px; top: 5px; width: 18px; height: 18px; display: grid; place-items: center; border-radius: 50%; background: var(--ui-primary); color: var(--ui-on-primary); font-size: 12px; pointer-events: none; }
+.role-deal-token-counter { display: inline-flex; align-items: center; gap: 8px; font-size: 15px; }
+.role-deal-token-counter button { width: 26px; height: 26px; padding: 0; border: 0; border-radius: 8px; background: var(--color-surface); color: var(--color-text); cursor: pointer; }
+.role-deal-token-counter button:disabled { opacity: 0.35; cursor: default; }
+.deal-bluff-preview { display: flex; gap: 8px; margin: 0 0 18px; }
+.deal-bluff-preview button { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px dashed var(--color-border); border-radius: 12px; background: transparent; color: var(--color-text-muted); font-size: 15px; cursor: pointer; }
+.deal-bluff-preview img { width: 32px; height: 32px; object-fit: contain; }
+.deal-bluff-preview span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.deal-bluff-preview i { display: grid; place-items: center; width: 32px; height: 32px; font-size: 18px; flex-shrink: 0; }
+.deal-empty { color: var(--color-text-muted); font-size: 14px; padding: 24px 0; }
+.role-deal-actions { padding: 14px 20px 18px; border-top: 1px solid var(--color-border); display: grid; gap: 12px; flex-shrink: 0; }
+.role-deal-actions-buttons { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.role-deal-action { display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.deal-next-actions { display: flex; align-items: center; gap: 10px; }
+.deal-defer { padding: 6px 0; border: 0; background: transparent; color: var(--color-text-muted); font-size: 15px; cursor: pointer; }
+.deal-defer:disabled { opacity: 0.4; cursor: default; }
+.deal-error { font-size: 14px; color: var(--color-danger); margin: 0; }
+.role-deal-unavailable { padding: 32px 24px; color: var(--color-text-muted); font-size: 15px; }
+@media (max-width: 600px) {
+  .deal-steps { padding: 10px 16px; gap: 2px; }
+  .deal-step { flex: 1 0 36px; padding: 8px 6px; }
+  .deal-step span { display: none; }
+  .deal-stage-head h4 { font-size: 21px; }
+  .role-deal-token-grid { --token-size: 76px; grid-template-columns: repeat(auto-fill, minmax(86px, 1fr)); gap: 8px; }
+  .deal-role { min-height: 100px; padding: 8px 2px; }
+  .deal-bluff-preview button { flex-direction: column; gap: 2px; padding: 6px; }
+  .deal-next-actions { gap: 8px; }
 }
 
-.role-deal-modal {
-  width: min(1120px, calc(100vw - 28px));
-  max-height: min(86vh, 860px);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-m);
-  background: rgba(var(--color-surface-rgb), 0.98);
-  box-shadow: var(--shadow-soft);
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-}
-
-.role-deal-modal-header {
-  min-height: 58px;
-  padding: 10px 12px;
-  border-bottom: 1px solid var(--color-border);
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 10px;
-
-  h3 {
-    margin: 0;
-    font-size: 15px;
-    font-weight: 700;
-    color: var(--color-text);
-  }
-
-  p {
-    margin: 3px 0 0;
-    font-size: 12px;
-    color: var(--color-text-muted);
-  }
-}
-
-.role-deal-modal-close {
-  width: 32px;
-  height: 32px;
-  border: 1px solid var(--color-border);
-  border-radius: 7px;
-  background: rgba(var(--color-accent-rgb), 0.1);
-  color: var(--color-text-muted);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: border-color 0.2s ease, color 0.2s ease, background-color 0.2s ease;
-
-  &:hover {
-    color: var(--color-text);
-    border-color: rgba(var(--color-accent-rgb), 0.56);
-    background: rgba(var(--color-accent-rgb), 0.16);
-  }
-}
-
-.role-deal-grid {
-  flex: 1 1 auto;
-  min-height: 0;
-  padding: 12px;
-  overflow-x: hidden;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(var(--color-accent-rgb), 0.52) rgba(var(--color-accent-rgb), 0.06);
-}
-
-.role-deal-grid::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
-}
-
-.role-deal-grid::-webkit-scrollbar-track {
-  background: rgba(var(--color-accent-rgb), 0.06);
-  border-radius: 999px;
-}
-
-.role-deal-grid::-webkit-scrollbar-thumb {
-  background: rgba(var(--color-accent-rgb), 0.52);
-  border-radius: 999px;
-  border: 2px solid transparent;
-  background-clip: content-box;
-}
-
-.role-deal-unavailable {
-  flex: 1 1 auto;
-  min-height: 0;
-  display: grid;
-  place-items: center;
-  padding: 24px 20px;
-
-  p {
-    margin: 0;
-    max-width: 560px;
-    text-align: center;
-    font-size: 15px;
-    line-height: 1.45;
-    font-weight: 600;
-    color: var(--color-text);
-  }
-}
-
-.role-deal-card {
-  width: 100%;
-  min-width: 0;
-  border: 1px solid var(--color-border);
-  border-radius: 8px;
-  background: rgba(var(--color-accent-rgb), 0.08);
-  display: flex;
-  flex-direction: column;
-  overflow: visible;
-}
-
-.role-deal-card-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 9px 10px;
-  border-bottom: 1px solid rgba(var(--color-accent-rgb), 0.24);
-
-  h4 {
-    margin: 0;
-    font-size: 13px;
-    font-weight: 700;
-    color: var(--color-text);
-  }
-
-  span {
-    font-size: 12px;
-    font-weight: 700;
-    color: rgba(var(--color-accent-rgb), 0.96);
-  }
-}
-
-.role-deal-token-grid {
-  --token-size: 100px;
-  margin: 0;
-  padding: 8px;
-  list-style: none;
-  display: flex;
-  flex-wrap: wrap;
-  align-content: flex-start;
-  gap: 8px;
-}
-
-.role-deal-token-grid > li {
-  flex: 0 0 var(--token-size);
-  min-height: var(--token-size);
-  display: flex;
-  justify-content: center;
-}
-
-.role-deal-token-item {
-  --token-size: 100px;
-  width: 100%;
-  min-height: var(--token-size);
-  padding-bottom: 0;
-  box-sizing: border-box;
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
-}
-
-.role-deal-token-shell {
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-}
-
-.role-deal-token {
-  --token-size: 100px;
-  flex: 0 0 auto;
-}
-
-.role-deal-token-counter {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 3px 6px;
-  border: 1px solid rgba(var(--color-border-rgb), 0.74);
-  border-radius: 999px;
-  background: rgba(var(--color-surface-rgb), 0.84);
-}
-
-.role-deal-token-counter-button {
-  width: 24px;
-  height: 24px;
-  border: 1px solid rgba(var(--color-border-rgb), 0.76);
-  border-radius: 999px;
-  background: rgba(var(--color-accent-rgb), 0.1);
-  color: var(--color-text);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: border-color 0.2s ease, background-color 0.2s ease, color 0.2s ease;
-
-  &:hover:not(:disabled) {
-    border-color: rgba(var(--color-accent-rgb), 0.56);
-    background: rgba(var(--color-accent-rgb), 0.18);
-  }
-
-  &:disabled {
-    opacity: 0.42;
-    cursor: default;
-  }
-}
-
-.role-deal-token-counter-value {
-  min-width: 12px;
-  text-align: center;
-  font-size: 12px;
-  line-height: 1;
-  font-weight: 700;
-  color: var(--color-text);
-}
-
-.role-deal-actions {
-  border-top: 1px solid var(--color-border);
-  padding: 10px 12px;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 10px;
-}
-
-.role-deal-warning-stack {
-  min-width: 0;
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-}
-
-.role-deal-warning {
-  margin: 0;
-  min-width: 0;
-  width: 100%;
-  max-width: none;
-  padding: 8px 10px;
-  border: 1px solid rgba(var(--color-danger-rgb), 0.45);
-  border-radius: 7px;
-  background: rgba(var(--color-danger-rgb), 0.12);
-  color: rgba(var(--color-text-rgb), 0.97);
-  font-size: 12px;
-  line-height: 1.35;
-  font-weight: 600;
-}
-
-.role-deal-actions-buttons {
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  justify-content: flex-start;
-  gap: 8px;
-}
-
-.role-deal-action {
-  min-width: 132px;
-  height: 36px;
-  border: 1px solid var(--color-border);
-  border-radius: 7px;
-  background: rgba(var(--color-accent-rgb), 0.08);
-  color: var(--color-text);
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: border-color 0.2s ease, background-color 0.2s ease, color 0.2s ease;
-
-  &:disabled {
-    opacity: 0.5;
-    cursor: default;
-  }
-}
-
-.role-deal-action--ghost:hover {
-  border-color: rgba(var(--color-accent-rgb), 0.45);
-  background: rgba(var(--color-accent-rgb), 0.14);
-}
-
-.role-deal-action--primary {
-  border-color: rgba(var(--color-accent-rgb), 0.56);
-  background: rgba(var(--color-accent-rgb), 0.18);
-  color: rgba(var(--color-text-rgb), 0.98);
-
-  &:hover:not(:disabled) {
-    border-color: rgba(var(--color-accent-rgb), 0.76);
-    background: rgba(var(--color-accent-rgb), 0.28);
-  }
-}
-
-@media (max-width: 1140px) {
-  .role-deal-actions-buttons {
-    width: auto;
-    justify-content: flex-start;
-  }
-}
+.deal-title { display: flex; align-items: center; gap: 8px; }
+.deal-notes-trigger { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--color-text-muted); font-size: 18px; cursor: help; }
+.deal-notes-trigger:hover { background: var(--ui-inset); color: var(--color-accent); }

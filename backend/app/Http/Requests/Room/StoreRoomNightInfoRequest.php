@@ -38,6 +38,7 @@ class StoreRoomNightInfoRequest extends FormRequest
                         'icon' => isset($message['icon']) ? trim((string) $message['icon']) : null,
                         'imageSrc' => isset($message['imageSrc']) ? trim((string) $message['imageSrc']) : null,
                         'tone' => isset($message['tone']) ? trim((string) $message['tone']) : null,
+                        'lineBreak' => $message['lineBreak'] ?? null,
                     ];
                 },
                 $messages,
@@ -61,6 +62,7 @@ class StoreRoomNightInfoRequest extends FormRequest
             'messages.*.icon' => ['nullable', 'string', 'max:100'],
             'messages.*.imageSrc' => ['nullable', 'string', 'max:2048'],
             'messages.*.tone' => ['nullable', 'string', 'max:50'],
+            'messages.*.lineBreak' => ['nullable', 'boolean'],
         ];
     }
 

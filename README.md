@@ -24,6 +24,23 @@ docker compose up -d --build
 docker compose down
 ```
 
+После первого запуска заполнить локальную базу демоданными:
+
+```bash
+docker compose exec backend php artisan db:seed
+```
+
+Миграции выполняются при старте backend и добавляют 3 сценария, путешественников и легенды.
+Сидер добавляет 3 публичные комнаты и 10 аккаунтов. Повторный запуск не создаёт дубликатов
+и не сбрасывает текущие игры. Демоданные доступны только при `APP_ENV=local`.
+
+- Рассказчик в `demo-trouble-brewing`: `test@example.com` / `password`.
+- Игроки за этим столом: `player1@example.com` … `player7@example.com` / `password`.
+- Рассказчики остальных комнат: `storyteller2@example.com`, `storyteller3@example.com` / `password`.
+
+Данные PostgreSQL сохраняются в Docker volume при обычной остановке через `down`.
+Подключение к БД с хоста: `localhost:5433`, база/пользователь/пароль: `botc`.
+
 Статус:
 
 ```bash

@@ -1,4 +1,5 @@
-﻿<script setup>
+<script setup>
+import CollapsePanel from '@/components/CollapsePanel.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 const props = defineProps({
@@ -23,10 +24,6 @@ const props = defineProps({
     default: () => [],
   },
   draft: {
-    type: String,
-    default: '',
-  },
-  inputPlaceholder: {
     type: String,
     default: '',
   },
@@ -179,7 +176,7 @@ onBeforeUnmount(() => {
 
 <template>
   <section class="side-spoiler chat-spoiler" :class="{ 'is-open': open }">
-    <button class="spoiler-head spoiler-head-button" type="button" @click="$emit('toggle')">
+    <button class="spoiler-head spoiler-head-button" :aria-expanded="open" type="button" @click="$emit('toggle')">
       <h2 class="spoiler-title" :class="{ 'has-unread': hasUnread }">
         <i class="ri-chat-1-line" aria-hidden="true"></i>
         <span>Чат</span>
@@ -187,76 +184,82 @@ onBeforeUnmount(() => {
       </h2>
     </button>
 
-    <div class="spoiler-body">
-      <div class="chat-window">
-        <div class="chat-tabs-wrap" :class="{ 'no-scroll': !showTabScrollControls }">
-          <button
-            v-if="showTabScrollControls"
-            class="chat-tabs-scroll"
-            type="button"
-            aria-label="Прокрутить вкладки влево"
-            @click="scrollChatTabs(-1)"
-          >
-            <i class="ri-arrow-left-s-line" aria-hidden="true"></i>
-          </button>
-
-          <div
-            ref="chatTabsElement"
-            class="chat-tabs"
-            role="tablist"
-            aria-label="Вкладки чата"
-            @wheel.prevent="handleChatTabsWheel"
-          >
+    <CollapsePanel :open="open">
+      <div class="spoiler-body">
+        <div class="chat-window">
+          <div class="chat-tabs-wrap" :class="{ 'no-scroll': !showTabScrollControls }">
             <button
-              v-for="tab in tabs"
-              :key="tab.id"
-              class="chat-tab"
+              v-if="showTabScrollControls"
+              class="chat-tabs-scroll"
               type="button"
-              :class="{ active: activeTab === tab.id, 'is-gold': tab.isGold, 'has-unread': tab.hasUnread }"
-              @click="$emit('select-tab', tab.id)"
+              aria-label="Прокрутить вкладки влево"
+              @click="scrollChatTabs(-1)"
             >
-              <span class="chat-tab-label">{{ tab.label }}</span>
-              <span v-if="tab.hasUnread" class="chat-tab-unread-dot" aria-hidden="true"></span>
+              <i class="ri-arrow-left-s-line" aria-hidden="true"></i>
+            </button>
+
+            <div
+              ref="chatTabsElement"
+              class="chat-tabs ui-tabs"
+              role="tablist"
+              aria-label="Вкладки чата"
+              @wheel.prevent="handleChatTabsWheel"
+            >
+              <button
+                v-for="tab in tabs"
+                :key="tab.id"
+                class="chat-tab ui-tab"
+                type="button"
+                role="tab"
+                :aria-selected="activeTab === tab.id"
+                :class="{ active: activeTab === tab.id, 'is-gold': tab.isGold, 'has-unread': tab.hasUnread }"
+                @click="$emit('select-tab', tab.id)"
+              >
+                <span class="chat-tab-label">{{ tab.label }}</span>
+                <span v-if="tab.hasUnread" class="chat-tab-unread-dot" aria-hidden="true"></span>
+              </button>
+            </div>
+
+            <button
+              v-if="showTabScrollControls"
+              class="chat-tabs-scroll"
+              type="button"
+              aria-label="Прокрутить вкладки вправо"
+              @click="scrollChatTabs(1)"
+            >
+              <i class="ri-arrow-right-s-line" aria-hidden="true"></i>
             </button>
           </div>
 
-          <button
-            v-if="showTabScrollControls"
-            class="chat-tabs-scroll"
-            type="button"
-            aria-label="Прокрутить вкладки вправо"
-            @click="scrollChatTabs(1)"
-          >
-            <i class="ri-arrow-right-s-line" aria-hidden="true"></i>
-          </button>
-        </div>
+          <Transition name="tab-content" mode="out-in" @after-enter="scrollChatToBottom">
+            <div ref="chatListElement" :key="activeTab" class="chat-list">
+              <p v-for="message in messages" :key="message.id" class="chat-message" :class="chatMessageClasses(message)">
+                <span class="chat-meta" v-if="shouldShowMessageAuthor(message)">
+                  <span class="chat-author">{{ message.author }}</span>
+                  <time class="chat-time">{{ message.time }}</time>
+                </span>
+                <time v-else class="chat-time">{{ message.time }}</time>
+                <span class="chat-text">{{ message.text }}</span>
+              </p>
+            </div>
+          </Transition>
 
-        <div ref="chatListElement" class="chat-list">
-          <p v-for="message in messages" :key="message.id" class="chat-message" :class="chatMessageClasses(message)">
-            <span class="chat-meta" v-if="shouldShowMessageAuthor(message)">
-              <span class="chat-author">{{ message.author }}</span>
-              <time class="chat-time">{{ message.time }}</time>
-            </span>
-            <time v-else class="chat-time">{{ message.time }}</time>
-            <span class="chat-text">{{ message.text }}</span>
-          </p>
+          <form v-if="showInput" class="chat-input-wrap" @submit.prevent="$emit('send-message')">
+            <input
+              class="chat-input"
+              type="text"
+              :value="draft"
+              placeholder="Сообщение"
+              @input="handleDraftInput"
+            />
+            <button class="chat-send-button" type="submit" :disabled="!canSendMessage">
+              <i class="ri-send-plane-2-line" aria-hidden="true"></i>
+              <span>Отправить</span>
+            </button>
+          </form>
         </div>
-
-        <form v-if="showInput" class="chat-input-wrap" @submit.prevent="$emit('send-message')">
-          <input
-            class="chat-input"
-            type="text"
-            :value="draft"
-            :placeholder="inputPlaceholder"
-            @input="handleDraftInput"
-          />
-          <button class="chat-send-button" type="submit" :disabled="!canSendMessage">
-            <i class="ri-send-plane-2-line" aria-hidden="true"></i>
-            Отправить
-          </button>
-        </form>
       </div>
-    </div>
+    </CollapsePanel>
   </section>
 </template>
 

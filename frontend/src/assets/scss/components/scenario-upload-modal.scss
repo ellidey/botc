@@ -1,0 +1,267 @@
+.scenario-upload-backdrop {
+  position: fixed;
+  z-index: 720;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: var(--ui-overlay);
+  backdrop-filter: blur(8px);
+}
+
+.scenario-upload-modal {
+  width: min(560px, 100%);
+  max-height: min(90vh, 760px);
+  overflow: auto;
+  border-radius: 24px;
+  background: var(--ui-material);
+  box-shadow: var(--ui-modal-shadow);
+  color: var(--color-text);
+}
+
+.scenario-upload-header {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  padding: 24px 25px 18px;
+}
+
+.scenario-upload-heading-icon {
+  width: 44px;
+  height: 44px;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  border-radius: 15px;
+  background: rgba(var(--color-accent-rgb), .13);
+  color: var(--color-accent);
+  font-size: 21px;
+}
+
+.scenario-upload-header > div:nth-child(2) {
+  min-width: 0;
+  flex: 1;
+}
+
+.scenario-upload-header span {
+  color: var(--color-text-muted);
+  font-size: 11px;
+}
+
+.scenario-upload-header h2 {
+  margin: 3px 0 0;
+  font-size: 22px;
+  line-height: 1.2;
+  letter-spacing: -.5px;
+}
+
+.scenario-upload-close {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: var(--ui-inset);
+  color: var(--color-text-muted);
+  font-size: 19px;
+  cursor: pointer;
+  transition: background .2s ease, color .2s ease, transform .2s ease;
+}
+
+.scenario-upload-close:hover {
+  transform: rotate(90deg);
+  background: rgba(var(--color-accent-rgb), .14);
+  color: var(--color-text);
+}
+
+.scenario-upload-close:disabled {
+  cursor: wait;
+}
+
+.scenario-upload-form {
+  display: grid;
+  gap: 16px;
+  padding: 0 25px 25px;
+}
+
+.scenario-upload-field {
+  display: grid;
+  gap: 7px;
+  color: var(--color-text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.scenario-upload-field small {
+  color: var(--color-text-muted);
+  font-size: 11px;
+  font-weight: 400;
+}
+
+.scenario-upload-field input,
+.scenario-upload-field textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 0;
+  border-radius: 13px;
+  outline: 0;
+  background: var(--ui-inset);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 400;
+  transition: box-shadow .2s ease, background .2s ease;
+}
+
+.scenario-upload-field input {
+  min-height: 46px;
+}
+
+.scenario-upload-field textarea {
+  min-height: 88px;
+  resize: vertical;
+}
+
+.scenario-upload-field input:focus,
+.scenario-upload-field textarea:focus {
+  background: rgba(var(--color-bg-rgb), .72);
+  box-shadow: 0 0 0 2px rgba(var(--color-accent-rgb), .24);
+}
+
+.scenario-upload-field input::placeholder,
+.scenario-upload-field textarea::placeholder {
+  color: var(--color-text-muted);
+  opacity: .78;
+}
+
+.scenario-upload-file-input {
+  display: none;
+}
+
+.scenario-upload-drop {
+  position: relative;
+  min-height: 112px;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 4px;
+  padding: 14px 48px;
+  border: 1px dashed rgba(var(--color-accent-rgb), .4);
+  border-radius: 16px;
+  background: rgba(var(--color-accent-rgb), .055);
+  color: var(--color-text);
+  font: inherit;
+  cursor: pointer;
+  transition: border-color .2s ease, background .2s ease, transform .2s ease;
+}
+
+.scenario-upload-drop:hover {
+  transform: translateY(-1px);
+  border-color: rgba(var(--color-accent-rgb), .72);
+  background: rgba(var(--color-accent-rgb), .1);
+}
+
+.scenario-upload-drop:disabled {
+  cursor: wait;
+  opacity: .65;
+}
+
+.scenario-upload-file-icon {
+  color: var(--color-accent);
+  font-size: 22px;
+}
+
+.scenario-upload-drop strong {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scenario-upload-drop small {
+  color: var(--color-text-muted);
+  font-size: 11px;
+}
+
+.scenario-upload-add {
+  position: absolute;
+  top: 11px;
+  right: 12px;
+  color: var(--color-text-muted);
+  font-size: 17px;
+}
+
+.scenario-upload-error {
+  margin: -5px 0 0;
+  color: var(--color-danger);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.scenario-upload-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 9px;
+  margin-top: 2px;
+}
+
+.scenario-upload-actions button {
+  min-height: 40px;
+  padding: 0 15px;
+  border: 0;
+  border-radius: 12px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform .2s ease, opacity .2s ease, background .2s ease;
+}
+
+.scenario-upload-actions button:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+.scenario-upload-actions button:disabled {
+  cursor: wait;
+  opacity: .55;
+}
+
+.scenario-upload-cancel {
+  background: var(--ui-inset);
+  color: var(--color-text);
+}
+
+.scenario-upload-submit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  background: var(--ui-primary, var(--color-accent));
+  color: var(--ui-on-primary, #fff);
+}
+
+@media (max-width: 520px) {
+  .scenario-upload-backdrop {
+    padding: 12px;
+  }
+
+  .scenario-upload-modal {
+    border-radius: 19px;
+  }
+
+  .scenario-upload-header {
+    padding: 20px 18px 15px;
+  }
+
+  .scenario-upload-header h2 {
+    font-size: 19px;
+  }
+
+  .scenario-upload-form {
+    padding: 0 18px 18px;
+  }
+}

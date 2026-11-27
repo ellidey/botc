@@ -1,4 +1,5 @@
 .play-page {
+  --rail-token-size: clamp(72px, 7.2vw, 96px);
   --top-offset: 74px;
   --edge-gap: 12px;
   --inner-gap: 12px;
@@ -21,7 +22,9 @@
 }
 
 .play-page::before,
-.play-page::after {
+.play-page::after,
+.play-page .table-canvas::before,
+.play-page .table-canvas::after {
   content: '';
   position: fixed;
   inset: 0;
@@ -30,14 +33,16 @@
   transition: opacity 0.6s ease;
 }
 
-.play-page::before {
+.play-page::before,
+.play-page .table-canvas::before {
   z-index: 180;
   background:
     radial-gradient(120% 90% at 50% 0%, rgba(6, 14, 29, 0.1) 0%, rgba(6, 14, 29, 0.1) 100%),
     rgba(2, 6, 14, 0.2);
 }
 
-.play-page::after {
+.play-page::after,
+.play-page .table-canvas::after {
   z-index: 181;
   background-image: var(--night-cloud);
   background-repeat: repeat-x;
@@ -47,13 +52,23 @@
   animation-play-state: paused;
 }
 
-.play-page.is-night-phase::before {
+.play-page.is-night-phase::before,
+.play-page.is-night-phase .table-canvas::before {
   opacity: 1;
 }
 
-.play-page.is-night-phase::after {
+.play-page.is-night-phase::after,
+.play-page.is-night-phase .table-canvas::after {
   opacity: 0.2;
   animation-play-state: running;
+}
+
+// Keep the table's night effects and seat layers in the same stacking context.
+.play-page .table-canvas::before { position: absolute; z-index: 0; }
+.play-page .table-canvas::after { position: absolute; z-index: 1; }
+.play-page.is-night-phase {
+  .table-main { z-index: 182; }
+  :deep(.table-ring) { z-index: 2; }
 }
 
 @keyframes play-night-clouds-drift {
@@ -206,24 +221,11 @@
   overflow: auto;
 }
 
-.play-page:not(.bluffs-open) .bluffs-spoiler .spoiler-body {
-  max-height: 0;
-  padding-top: 0;
-  padding-bottom: 0;
-  opacity: 0;
-  transform: translateY(-6px);
-  pointer-events: none;
-  overflow: hidden;
-}
 
 .play-page:not(.bluffs-open) .bluffs-spoiler .spoiler-head {
   border-bottom-color: transparent;
 }
 
-.play-page:not(.bluffs-open) .bluffs-spoiler {
-  height: 50px;
-  max-height: 50px;
-}
 
 .bluff-orbs {
   --token-size: clamp(72px, 7.2vw, 96px);
@@ -442,6 +444,7 @@
 .table-script-icon {
   width: 42px;
   height: 42px;
+  margin-top: 8px;
   margin-bottom: 0;
   flex: 0 0 42px;
   display: inline-flex;

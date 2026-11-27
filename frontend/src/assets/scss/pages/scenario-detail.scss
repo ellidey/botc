@@ -1,0 +1,489 @@
+.scenario-detail-page {
+  min-height: calc(100vh - 166px);
+  padding: 30px 0 76px;
+  background:
+    radial-gradient(ellipse at 8% 0%, rgba(var(--color-accent-rgb), .1), transparent 34%),
+    var(--color-bg);
+}
+
+.scenario-detail-shell {
+  width: min(1180px, calc(100% - clamp(36px, 8vw, 112px)));
+  margin: 0 auto;
+}
+
+.scenario-detail-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 18px;
+  color: var(--color-text-muted);
+  font-size: 14px;
+  text-decoration: none;
+  transition: color .18s ease, transform .18s ease;
+}
+
+.scenario-detail-back:hover {
+  color: var(--color-text);
+  transform: translateX(-3px);
+}
+
+.scenario-detail-hero {
+  position: relative;
+  min-height: 350px;
+  display: flex;
+  align-items: flex-end;
+  overflow: hidden;
+  border-radius: 28px;
+  background: var(--color-surface-2);
+  isolation: isolate;
+}
+
+.scenario-detail-cover,
+.scenario-detail-cover-shade {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.scenario-detail-cover {
+  object-fit: cover;
+  object-position: center 42%;
+}
+
+.scenario-detail-cover-shade {
+  background: linear-gradient(90deg, rgba(8, 10, 16, .9), rgba(8, 10, 16, .6) 58%, rgba(8, 10, 16, .12)),
+    linear-gradient(0deg, rgba(8, 10, 16, .55), transparent 75%);
+}
+
+.scenario-detail-hero-content {
+  width: min(760px, 100%);
+  padding: clamp(26px, 5vw, 54px);
+  color: #fff;
+}
+
+.scenario-detail-kicker {
+  display: inline-flex;
+  padding: 7px 11px;
+  border: 1px solid rgba(255, 255, 255, .24);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .1);
+  color: rgba(255, 255, 255, .88);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: .09em;
+  text-transform: uppercase;
+  backdrop-filter: blur(12px);
+}
+
+.scenario-detail-hero h1 {
+  margin: 15px 0 8px;
+  font-size: clamp(34px, 5.4vw, 62px);
+  line-height: 1.02;
+  letter-spacing: -.045em;
+}
+
+.scenario-detail-author {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  color: rgba(255, 255, 255, .76);
+  font-size: 14px;
+}
+
+.scenario-detail-summary {
+  max-width: 60ch;
+  margin: 20px 0 0;
+  color: rgba(255, 255, 255, .88);
+  font-size: 15px;
+  line-height: 1.6;
+}
+
+.scenario-detail-hero-actions {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-top: 22px;
+}
+
+.scenario-detail-hero-actions > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: rgba(255, 255, 255, .82);
+  font-size: 13px;
+}
+
+.scenario-owner-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+  margin-top: 13px;
+}
+
+.scenario-owner-edit,
+.scenario-owner-delete {
+  min-height: 37px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 0 12px;
+  border: 1px solid rgba(255, 255, 255, .24);
+  border-radius: 11px;
+  background: rgba(255, 255, 255, .1);
+  color: #fff;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  backdrop-filter: blur(10px);
+  transition: background .18s ease, transform .18s ease;
+}
+
+.scenario-owner-edit:hover,
+.scenario-owner-delete:hover {
+  transform: translateY(-1px);
+  background: rgba(255, 255, 255, .2);
+}
+
+.scenario-owner-delete {
+  border-color: rgba(247, 126, 126, .35);
+  color: #ffdada;
+}
+
+.scenario-delete-backdrop {
+  position: fixed;
+  z-index: 900;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: var(--ui-overlay);
+  backdrop-filter: blur(8px);
+}
+
+.scenario-delete-dialog {
+  width: min(420px, 100%);
+  padding: 26px;
+  border: 1px solid rgba(var(--color-border-rgb), .7);
+  border-radius: 22px;
+  background: var(--ui-material);
+  box-shadow: var(--ui-modal-shadow);
+  text-align: center;
+}
+
+.scenario-delete-icon {
+  width: 46px;
+  height: 46px;
+  display: grid;
+  place-items: center;
+  margin: 0 auto 13px;
+  border-radius: 15px;
+  background: rgba(var(--color-danger-rgb), .13);
+  color: var(--color-danger);
+  font-size: 21px;
+}
+
+.scenario-delete-dialog h2 {
+  margin: 0;
+  font-size: 20px;
+}
+
+.scenario-delete-dialog > p {
+  margin: 9px 0 0;
+  color: var(--color-text-muted);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.scenario-delete-dialog .scenario-delete-error {
+  color: var(--color-danger);
+}
+
+.scenario-delete-dialog footer {
+  display: flex;
+  justify-content: center;
+  gap: 9px;
+  margin-top: 21px;
+}
+
+.scenario-delete-dialog footer button {
+  min-height: 39px;
+  padding: 0 13px;
+  border: 0;
+  border-radius: 11px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.scenario-delete-dialog footer button:disabled {
+  opacity: .55;
+  cursor: wait;
+}
+
+.scenario-delete-cancel {
+  background: var(--ui-inset);
+  color: var(--color-text);
+}
+
+.scenario-delete-confirm {
+  background: color-mix(in srgb, var(--color-danger) 68%, #350b12);
+  color: #fff;
+}
+
+.scenario-delete-confirm:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--color-danger) 58%, #26080c);
+}
+
+.scenario-detail-download {
+  min-height: 40px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, .92);
+  color: #181a20;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: background .18s ease, transform .18s ease;
+}
+
+.scenario-detail-download:hover:not(:disabled) {
+  transform: translateY(-2px);
+  background: #fff;
+}
+
+.scenario-detail-download:disabled {
+  opacity: .55;
+  cursor: not-allowed;
+}
+
+.scenario-detail-groups {
+  display: grid;
+  gap: 28px;
+  margin-top: 34px;
+}
+
+.scenario-role-group-heading {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  margin-bottom: 14px;
+}
+
+.scenario-role-group-heading h2 {
+  margin: 0;
+  font-size: 21px;
+  letter-spacing: -.025em;
+}
+
+.scenario-role-group-icon {
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  background: rgba(var(--color-accent-rgb), .12);
+  color: var(--color-accent);
+  font-size: 18px;
+}
+
+.scenario-role-group-count {
+  min-width: 28px;
+  margin-left: auto;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: var(--ui-inset);
+  color: var(--color-text-muted);
+  font-size: 12px;
+  text-align: center;
+}
+
+.scenario-role-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.scenario-role-group.is-fabled .scenario-role-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.scenario-role-card {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 58px minmax(0, 1fr);
+  align-items: start;
+  column-gap: 14px;
+  row-gap: 0;
+  padding: 17px;
+  border: 1px solid rgba(var(--color-text-rgb), .07);
+  border-radius: 18px;
+  background: var(--ui-material);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .045);
+  transition: transform .2s ease, border-color .2s ease, box-shadow .2s ease;
+}
+
+.scenario-role-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(var(--color-accent-rgb), .25);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, .08);
+}
+
+.scenario-role-image {
+  width: 58px;
+  height: 58px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  object-fit: contain;
+  background: rgba(var(--color-bg-rgb), .58);
+}
+
+.scenario-role-image.is-placeholder {
+  display: grid;
+  place-items: center;
+  color: var(--color-text-muted);
+}
+
+.scenario-role-copy {
+  min-width: 0;
+}
+
+.scenario-role-copy h3 {
+  margin: 2px 0 6px;
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.scenario-role-copy > p {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.scenario-bootlegger-rules {
+  grid-column: 1 / -1;
+  width: 100%;
+  margin-top: 14px;
+  padding: 12px 13px;
+  border: 1px solid rgba(var(--color-accent-rgb), .2);
+  border-radius: 13px;
+  background: rgba(var(--color-accent-rgb), .075);
+}
+
+.scenario-bootlegger-rules-heading {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--color-accent);
+  font-size: 12px;
+}
+
+.scenario-bootlegger-rules ol {
+  display: grid;
+  gap: 8px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: bootlegger-rule;
+}
+
+.scenario-bootlegger-rules li {
+  position: relative;
+  padding-left: 25px;
+  color: var(--color-text);
+  font-size: 12px;
+  line-height: 1.5;
+  counter-increment: bootlegger-rule;
+}
+
+.scenario-bootlegger-rules li::before {
+  position: absolute;
+  top: 1px;
+  left: 0;
+  width: 17px;
+  height: 17px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  background: rgba(var(--color-accent-rgb), .14);
+  color: var(--color-accent);
+  content: counter(bootlegger-rule);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.scenario-detail-state {
+  min-height: 240px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: var(--color-text-muted);
+  text-align: center;
+}
+
+.scenario-detail-state > i {
+  font-size: 27px;
+}
+
+.scenario-detail-state.is-error {
+  color: var(--color-danger);
+}
+
+.scenario-detail-state a {
+  color: var(--color-accent);
+  font-size: 14px;
+  text-decoration: none;
+}
+
+@media (max-width: 760px) {
+  .scenario-detail-page {
+    padding: 20px 0 48px;
+  }
+
+  .scenario-detail-shell {
+    width: calc(100% - 28px);
+  }
+
+  .scenario-detail-hero {
+    min-height: 390px;
+    border-radius: 22px;
+  }
+
+  .scenario-detail-cover-shade {
+    background: linear-gradient(0deg, rgba(8, 10, 16, .92), rgba(8, 10, 16, .48) 72%, rgba(8, 10, 16, .2));
+  }
+
+  .scenario-detail-hero-content {
+    padding: 24px 21px;
+  }
+
+  .scenario-role-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .scenario-role-card {
+    padding: 14px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scenario-detail-back,
+  .scenario-detail-download,
+  .scenario-role-card {
+    transition: none;
+  }
+}

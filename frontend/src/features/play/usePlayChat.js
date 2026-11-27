@@ -165,16 +165,6 @@ export function usePlayChat({
   const hasUnreadChats = computed(() =>
     chatTabsWithUnread.value.some((tab) => tab?.id !== 'events' && Boolean(tab?.hasUnread)),
   )
-  const activeChatTabLabel = computed(
-    () => chatTabsWithUnread.value.find((tab) => tab.id === activeChatTab.value)?.label ?? 'Чат',
-  )
-
-  const chatInputPlaceholder = computed(() =>
-    activeChatTab.value === 'events'
-      ? 'Добавить запись в журнал событий'
-      : `Сообщение в канал «${activeChatTabLabel.value}»`,
-  )
-
   const canWriteToActiveChat = computed(() => {
     const activeTabId = String(activeChatTab.value ?? '').trim()
 
@@ -1043,7 +1033,6 @@ export function usePlayChat({
     chatTabs: chatTabsWithUnread,
     hasUnreadChats,
     currentChatMessages,
-    chatInputPlaceholder,
     canWriteToActiveChat,
     selectChatTab,
     openPrivateConversation,

@@ -1,6 +1,7 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import scriptSetJson from './scriptSet.json'
+import { resolveRoleImage } from '@/lib/roleImages'
 
 const characterTeams = new Set(['townsfolk', 'outsider', 'minion', 'demon'])
 
@@ -16,7 +17,7 @@ export const useScriptSetStore = defineStore('scriptSet', () => {
         id: entry.id,
         name: entry.name,
         team: entry.team,
-        image: entry.image ?? null,
+        image: resolveRoleImage(entry),
         ability: entry.ability ?? '',
       })),
   )

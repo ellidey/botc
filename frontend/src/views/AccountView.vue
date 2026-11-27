@@ -296,28 +296,34 @@ onMounted(async () => {
       </aside>
     </div>
 
-    <ChangeNameModal
-      v-if="nameModalOpen"
-      :current-name="profileName"
-      :submitting="isNameUpdating"
-      @close="closeNameModal"
-      @submit="handleNameChange"
-    />
+    <Transition name="modal" :duration="180" appear>
+      <ChangeNameModal
+        v-if="nameModalOpen"
+        :current-name="profileName"
+        :submitting="isNameUpdating"
+        @close="closeNameModal"
+        @submit="handleNameChange"
+      />
+    </Transition>
 
-    <ChangeEmailModal
-      v-if="emailModalOpen"
-      :current-email="profileEmail"
-      :submitting="isEmailUpdating"
-      @close="closeEmailModal"
-      @submit="handleEmailChange"
-    />
+    <Transition name="modal" :duration="180" appear>
+      <ChangeEmailModal
+        v-if="emailModalOpen"
+        :current-email="profileEmail"
+        :submitting="isEmailUpdating"
+        @close="closeEmailModal"
+        @submit="handleEmailChange"
+      />
+    </Transition>
 
-    <ChangePasswordModal
-      v-if="passwordModalOpen"
-      :submitting="isPasswordUpdating"
-      @close="closePasswordModal"
-      @submit="handlePasswordChange"
-    />
+    <Transition name="modal" :duration="180" appear>
+      <ChangePasswordModal
+        v-if="passwordModalOpen"
+        :submitting="isPasswordUpdating"
+        @close="closePasswordModal"
+        @submit="handlePasswordChange"
+      />
+    </Transition>
   </section>
 </template>
 

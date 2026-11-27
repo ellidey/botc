@@ -81,27 +81,14 @@
     padding 0.26s ease;
 }
 
-.bluffs-spoiler:not(.is-open) .spoiler-body {
-  max-height: 0;
-  padding-top: 0;
-  padding-bottom: 0;
-  opacity: 0;
-  transform: translateY(-6px);
-  pointer-events: none;
-  overflow: hidden;
-}
 
 .bluffs-spoiler:not(.is-open) .spoiler-head {
   border-bottom-color: transparent;
 }
 
-.bluffs-spoiler:not(.is-open) {
-  height: 50px;
-  max-height: 50px;
-}
 
 .bluff-orbs {
-  --token-size: clamp(72px, 7.2vw, 96px);
+  --token-size: var(--rail-token-size, clamp(72px, 7.2vw, 96px));
   display: flex;
   justify-content: center;
   align-items: center;

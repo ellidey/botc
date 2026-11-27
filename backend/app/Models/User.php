@@ -63,6 +63,14 @@ class User extends Authenticatable
     }
 
     /**
+     * Scenarios shared by this user.
+     */
+    public function createdScripts(): HasMany
+    {
+        return $this->hasMany(Script::class, 'creator_id');
+    }
+
+    /**
      * Active room where user is seated.
      */
     public function room(): BelongsTo

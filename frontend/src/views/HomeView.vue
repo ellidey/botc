@@ -16,13 +16,19 @@ import landingCardSpread from '@/assets/image/landing/img-1.png'
 import landingRedMoon from '@/assets/image/landing/img-2.png'
 import landingJesterScene from '@/assets/image/landing/img-3.png'
 import landingVillageTower from '@/assets/image/landing/img-4.png'
-import tokenShellImage from '@/assets/image/token.png'
+import darkTokenShellImage from '@/assets/image/token.png'
+import lightTokenShellImage from '@/assets/image/token-white.png'
+import { useThemeStore } from '@/stores/theme'
 import washerwomanToken from '@/assets/image/Trouble Brewing/washerwoman.webp'
 import impToken from '@/assets/image/Trouble Brewing/imp.webp'
 import poisonerToken from '@/assets/image/Trouble Brewing/poisoner.webp'
 
 const router = useRouter()
 const authStore = useAuthStore()
+const themeStore = useThemeStore()
+const tokenShellImage = computed(() => (
+  themeStore.activeTheme.mode === 'light' ? lightTokenShellImage : darkTokenShellImage
+))
 const roleShowcase = [
   { name: 'Гадалка', team: 'townsfolk', image: oracleRoleImage, text: 'Каждую ночь ищет демона.' },
   { name: 'Прачка', team: 'townsfolk', image: artistRoleImage, text: 'Начинает игру с важной зацепкой.' },

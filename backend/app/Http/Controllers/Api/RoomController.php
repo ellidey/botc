@@ -38,7 +38,7 @@ class RoomController extends Controller
 {
     private const DEFAULT_TABLE_SEAT_IDS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
     private const NOMINATION_COUNTDOWN_SECONDS = 3;
-    private const NOMINATION_TOKEN_FLIP_ANIMATION_MS = 500;
+    private const NOMINATION_TOKEN_FLIP_ANIMATION_MS = 250;
     private const NOMINATION_TOKEN_FLIP_STAGGER_MS = 50;
     private const NOMINATION_SWEEP_STEP_MS = 600;
     private const NOMINATION_SWEEP_TRANSITION_MS = 500;
@@ -1005,6 +1005,7 @@ class RoomController extends Controller
                 'is_marked' => (bool) ($seatPayload['is_marked'] ?? $seatPayload['marked'] ?? false),
                 'is_dead' => $seatDead,
                 'is_vote_used' => $seatDead ? $currentIsVoteUsed : false,
+                'reminder_tokens' => is_array($seatPayload['reminder_tokens'] ?? null) ? $seatPayload['reminder_tokens'] : [],
             ];
             $seatFound = true;
             break;
@@ -1101,6 +1102,7 @@ class RoomController extends Controller
                 'is_marked' => (bool) ($seatPayload['is_marked'] ?? $seatPayload['marked'] ?? false),
                 'is_dead' => true,
                 'is_vote_used' => true,
+                'reminder_tokens' => is_array($seatPayload['reminder_tokens'] ?? null) ? $seatPayload['reminder_tokens'] : [],
             ];
             $seatUpdated = ! $isVoteUsed;
             break;
@@ -1195,6 +1197,7 @@ class RoomController extends Controller
                 'is_marked' => (bool) ($seatPayload['is_marked'] ?? $seatPayload['marked'] ?? false),
                 'is_dead' => true,
                 'is_vote_used' => $nextIsVoteUsed,
+                'reminder_tokens' => is_array($seatPayload['reminder_tokens'] ?? null) ? $seatPayload['reminder_tokens'] : [],
             ];
             break;
         }
@@ -2025,6 +2028,145 @@ class RoomController extends Controller
     }
 
     /**
+     * Update reminder tokens assigned to a table seat (storyteller only).
+     */
+    public function updateSeatReminderTokens(Request $request, string $identifier): JsonResponse
+    {
+        $validated = $request->validate([
+            'seat_id' => ['required', 'integer', 'min:1', 'max:20'],
+            'reminder_tokens' => ['nullable', 'array'],
+            'reminder_tokens.*' => ['required'],
+        ]);
+
+        $room = Room::query()
+            ->select(['id', 'identifier', 'creator_id', 'table_state'])
+            ->where('identifier', $identifier)
+            ->firstOrFail();
+        $user = $request->user();
+
+        if ((int) $user->room_id !== (int) $room->id) {
+            return response()->json(['message' => 'Вы не находитесь в этой комнате.'], Response::HTTP_FORBIDDEN);
+        }
+
+        if (trim((string) $user->table_seat) !== 'storyteller') {
+            return response()->json(['message' => 'Только ведущий может управлять общими жетонами напоминаний.'], Response::HTTP_FORBIDDEN);
+        }
+
+        $seatId = (int) $validated['seat_id'];
+        $tokensById = [];
+        foreach ($validated['reminder_tokens'] ?? [] as $index => $rawToken) {
+            if (is_string($rawToken)) {
+                $label = trim($rawToken);
+                $roleId = null;
+                $tokenId = $label === '' ? '' : 'legacy:'.$label;
+            } elseif (is_array($rawToken)) {
+                $label = trim((string) ($rawToken['label'] ?? ''));
+                $roleId = isset($rawToken['role_id']) ? trim((string) $rawToken['role_id']) : null;
+                $roleId = $roleId === '' ? null : $roleId;
+                $tokenId = trim((string) ($rawToken['id'] ?? ''));
+                if ($tokenId === '' && $label !== '') {
+                    $tokenId = ($roleId ?? 'custom:'.mb_strtolower($label)).':'.$index;
+                }
+            } else {
+                return response()->json(['message' => 'Некорректный жетон напоминания.'], Response::HTTP_UNPROCESSABLE_ENTITY);
+            }
+
+            if ($label === '' || mb_strlen($label) > 60 || mb_strlen($tokenId) > 160 || ($roleId !== null && mb_strlen($roleId) > 100)) {
+                return response()->json(['message' => 'Некорректный жетон напоминания.'], Response::HTTP_UNPROCESSABLE_ENTITY);
+            }
+
+            $tokensById[$tokenId] = [
+                'id' => $tokenId,
+                'label' => $label,
+                'role_id' => $roleId,
+            ];
+        }
+        $tokens = array_values($tokensById);
+        $tableState = is_array($room->table_state) ? $room->table_state : [];
+        $requestedTokenIds = array_column($tokens, 'id');
+        $requestedLabels = array_column($tokens, 'label');
+
+        $tokenIdentity = static function (mixed $token): string {
+            if (is_array($token)) {
+                $id = trim((string) ($token['id'] ?? ''));
+                if ($id !== '') {
+                    return $id;
+                }
+                $label = trim((string) ($token['label'] ?? ''));
+                return $label === '' ? '' : 'legacy:'.$label;
+            }
+
+            $label = trim((string) $token);
+            return $label === '' ? '' : 'legacy:'.$label;
+        };
+
+        foreach ($tableState as &$existingSeatPayload) {
+            if (! is_array($existingSeatPayload)
+                || $this->extractSeatNumber($existingSeatPayload['id'] ?? null) === $seatId
+            ) {
+                continue;
+            }
+
+            $existingTokens = is_array($existingSeatPayload['reminder_tokens'] ?? null)
+                ? $existingSeatPayload['reminder_tokens']
+                : [];
+            $remainingTokens = array_values(array_filter(
+                $existingTokens,
+                static function (mixed $existingToken) use ($tokenIdentity, $requestedTokenIds, $requestedLabels): bool {
+                    if (in_array($tokenIdentity($existingToken), $requestedTokenIds, true)) {
+                        return false;
+                    }
+
+                    if (is_string($existingToken)) {
+                        return ! in_array(trim($existingToken), $requestedLabels, true);
+                    }
+
+                    if (is_array($existingToken) && str_starts_with((string) ($existingToken['id'] ?? ''), 'legacy:')) {
+                        return ! in_array(trim((string) ($existingToken['label'] ?? '')), $requestedLabels, true);
+                    }
+
+                    return true;
+                },
+            ));
+
+            if (count($remainingTokens) !== count($existingTokens)) {
+                $existingSeatPayload['reminder_tokens'] = $remainingTokens;
+            }
+        }
+        unset($existingSeatPayload);
+
+        $seatFound = false;
+
+        foreach ($tableState as &$seatPayload) {
+            if (! is_array($seatPayload) || $this->extractSeatNumber($seatPayload['id'] ?? null) !== $seatId) {
+                continue;
+            }
+
+            $seatPayload['reminder_tokens'] = $tokens;
+            $seatFound = true;
+            break;
+        }
+        unset($seatPayload);
+
+        if (! $seatFound) {
+            return response()->json(['message' => 'Место не найдено на столе.'], Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+
+        $room->forceFill(['table_state' => $tableState])->save();
+        $freshRoom = $room->fresh() ?? $room;
+        $this->roomPresenceBroadcaster->broadcastSync($freshRoom, $user->fresh() ?? $user);
+
+        return response()->json([
+            'data' => [
+                'seat_id' => $seatId,
+                'reminder_tokens' => $tokens,
+                'table_state' => is_array($freshRoom->table_state) ? $freshRoom->table_state : [],
+            ],
+            'message' => 'Жетоны напоминаний обновлены.',
+        ]);
+    }
+
+    /**
      * Update distributed seat token roles for room table (storyteller only).
      */
     public function updateSeatTokenRoles(Request $request, string $identifier): JsonResponse
@@ -2509,6 +2651,7 @@ class RoomController extends Controller
             return array_values(array_map(
                 static function (array $seat) use ($isTravelerRoleId): array {
                     $nextSeat = $seat;
+                    unset($nextSeat['reminder_tokens']);
                     if (! $isTravelerRoleId($nextSeat['role_id'] ?? null)) {
                         $nextSeat['role_id'] = null;
                     }
@@ -2522,6 +2665,7 @@ class RoomController extends Controller
         return array_values(array_map(
             static function (array $seat) use ($viewerSeatId, $isTravelerRoleId): array {
                 $nextSeat = $seat;
+                unset($nextSeat['reminder_tokens']);
                 $seatId = is_numeric($nextSeat['id'] ?? null) ? (int) $nextSeat['id'] : 0;
                 $isTraveler = $isTravelerRoleId($nextSeat['role_id'] ?? null);
                 $isRoleRevealed = (bool) ($nextSeat['is_role_revealed'] ?? $nextSeat['role_revealed'] ?? false);

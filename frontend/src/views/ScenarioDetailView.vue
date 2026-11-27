@@ -1,20 +1,103 @@
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import 'emoji-picker-element'
+import russianEmojiI18n from 'emoji-picker-element/i18n/ru_RU'
 import apiClient from '@/lib/api'
 import { resolveBundledRoleImage, resolveRoleImage } from '@/lib/roleImages'
 import { useAuthStore } from '@/stores/auth'
+import { useThemeStore } from '@/stores/theme'
+import defaultAvatarImage from '@/assets/image/avatar.png'
+import lightDefaultAvatarImage from '@/assets/image/avatar-white.png'
 
 const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
+const themeStore = useThemeStore()
 const script = ref(null)
 const loading = ref(true)
 const errorMessage = ref('')
 const deleteDialogOpen = ref(false)
 const deleting = ref(false)
 const deleteError = ref('')
+const isFavorite = ref(false)
+const favoriteUpdating = ref(false)
+const favoriteError = ref('')
+const isLiked = ref(false)
+const likeUpdating = ref(false)
+const likeError = ref('')
+const comments = ref([])
+const commentsLoading = ref(false)
+const commentsError = ref('')
+const commentBody = ref('')
+const commentSubmitting = ref(false)
+const commentError = ref('')
+const deletingCommentId = ref(null)
+const emojiPickerOpen = ref(false)
+const emojiPickerContainer = ref(null)
+const commentTextarea = ref(null)
+const emojiPickerElement = ref(null)
+let activeEmojiPicker = null
 const defaultHeader = '/images/scripts/default-header.png'
+const defaultCommentAvatar = computed(() => (
+  themeStore.activeTheme.mode === 'light' ? lightDefaultAvatarImage : defaultAvatarImage
+))
+
+function handleCommentAvatarError(event) {
+  event.target.src = defaultCommentAvatar.value
+}
+
+function closeEmojiPickerOnOutsideClick(event) {
+  const container = emojiPickerContainer.value
+  const eventPath = event.composedPath?.() || []
+  if (container && !eventPath.includes(container) && !container.contains(event.target)) {
+    emojiPickerOpen.value = false
+  }
+}
+
+function insertCommentEmoji(event) {
+  const emoji = event.detail?.unicode
+  if (!emoji) return
+
+  const textarea = commentTextarea.value
+  const current = commentBody.value
+  const start = textarea?.selectionStart ?? current.length
+  const end = textarea?.selectionEnd ?? current.length
+  const updated = `${current.slice(0, start)}${emoji}${current.slice(end)}`
+  if (updated.length > 2000) return
+
+  commentBody.value = updated
+  emojiPickerOpen.value = false
+  nextTick(() => {
+    textarea?.focus()
+    const cursor = start + emoji.length
+    textarea?.setSelectionRange(cursor, cursor)
+  })
+}
+
+watch(emojiPickerOpen, async (isOpen) => {
+  if (!isOpen) {
+    activeEmojiPicker?.removeEventListener('emoji-click', insertCommentEmoji)
+    activeEmojiPicker = null
+    document.removeEventListener('pointerdown', closeEmojiPickerOnOutsideClick)
+    return
+  }
+
+  await nextTick()
+  document.addEventListener('pointerdown', closeEmojiPickerOnOutsideClick)
+  const picker = emojiPickerElement.value
+  if (!picker) return
+  picker.locale = 'ru'
+  picker.i18n = russianEmojiI18n
+  picker.dataSource = 'https://cdn.jsdelivr.net/npm/emoji-picker-element-data@^1/ru/emojibase/data.json'
+  picker.addEventListener('emoji-click', insertCommentEmoji)
+  activeEmojiPicker = picker
+})
+
+onBeforeUnmount(() => {
+  activeEmojiPicker?.removeEventListener('emoji-click', insertCommentEmoji)
+  document.removeEventListener('pointerdown', closeEmojiPickerOnOutsideClick)
+})
 
 const teamInfo = {
   townsfolk: { label: 'Горожане', icon: 'ri-sun-line' },
@@ -63,6 +146,14 @@ function displayDate(value) {
     : new Intl.DateTimeFormat('ru', { day: 'numeric', month: 'long', year: 'numeric' }).format(date)
 }
 
+function displayCommentDate(value) {
+  if (!value) return ''
+  const date = new Date(value)
+  return Number.isNaN(date.getTime())
+    ? ''
+    : new Intl.DateTimeFormat('ru', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(date)
+}
+
 function extractError(error) {
   const validationErrors = error?.response?.data?.errors
   if (validationErrors && typeof validationErrors === 'object') {
@@ -88,12 +179,115 @@ async function loadScript() {
       coverImage: String(result.cover_image || result.image || defaultHeader),
       json: Array.isArray(result.json) ? result.json : [],
       rolesCount: Number(result.roles_count || 0),
+      likes_count: Number(result.likes_count || 0),
+      comments_count: Number(result.comments_count || 0),
+    }
+    isLiked.value = Boolean(result.is_liked)
+    isFavorite.value = false
+    favoriteError.value = ''
+    likeError.value = ''
+    if (authStore.isAuthenticated && result.is_community) {
+      try {
+        const favoritesResponse = await apiClient.get('/me/favorite-scripts')
+        const favoriteIds = favoritesResponse?.data?.data?.script_ids
+        isFavorite.value = Array.isArray(favoriteIds)
+          && favoriteIds.some((id) => Number(id) === Number(result.id))
+      } catch {
+        isFavorite.value = false
+      }
+    }
+
+    commentsLoading.value = Boolean(result.is_community)
+    commentsError.value = ''
+    comments.value = []
+    if (result.is_community) {
+      try {
+        const commentsResponse = await apiClient.get(`/scripts/${result.id}/comments`)
+        if (String(route.params.id) === String(result.id)) {
+          comments.value = Array.isArray(commentsResponse?.data?.data) ? commentsResponse.data.data : []
+        }
+      } catch (error) {
+        commentsError.value = error?.response?.data?.message || 'Не удалось загрузить комментарии.'
+      } finally {
+        commentsLoading.value = false
+      }
     }
   } catch (error) {
     script.value = null
     errorMessage.value = extractError(error)
   } finally {
     loading.value = false
+  }
+}
+
+async function toggleLike() {
+  if (!script.value || !authStore.isAuthenticated || likeUpdating.value) return
+
+  likeUpdating.value = true
+  likeError.value = ''
+  try {
+    const response = isLiked.value
+      ? await apiClient.delete(`/scripts/${script.value.id}/like`)
+      : await apiClient.put(`/scripts/${script.value.id}/like`)
+    const result = response?.data?.data
+    isLiked.value = Boolean(result?.is_liked)
+    script.value.likes_count = Number(result?.likes_count ?? script.value.likes_count)
+  } catch (error) {
+    likeError.value = error?.response?.data?.message || 'Не удалось обновить отметку «Нравится».'
+  } finally {
+    likeUpdating.value = false
+  }
+}
+
+async function submitComment() {
+  const body = commentBody.value.trim()
+  if (!script.value || !authStore.isAuthenticated || !body || commentSubmitting.value) return
+
+  commentSubmitting.value = true
+  commentError.value = ''
+  try {
+    const { data } = await apiClient.post(`/scripts/${script.value.id}/comments`, { body })
+    if (data?.data) comments.value.unshift(data.data)
+    script.value.comments_count = Number(script.value.comments_count || 0) + 1
+    commentBody.value = ''
+  } catch (error) {
+    commentError.value = error?.response?.data?.message || 'Не удалось добавить комментарий.'
+  } finally {
+    commentSubmitting.value = false
+  }
+}
+
+async function deleteComment(comment) {
+  if (!comment?.can_delete || deletingCommentId.value !== null) return
+
+  deletingCommentId.value = Number(comment.id)
+  try {
+    await apiClient.delete(`/scripts/${script.value.id}/comments/${comment.id}`)
+    comments.value = comments.value.filter((item) => Number(item.id) !== Number(comment.id))
+    script.value.comments_count = Math.max(0, Number(script.value.comments_count || 0) - 1)
+  } catch (error) {
+    commentsError.value = error?.response?.data?.message || 'Не удалось удалить комментарий.'
+  } finally {
+    deletingCommentId.value = null
+  }
+}
+
+async function toggleFavorite() {
+  if (!script.value?.is_community || !authStore.isAuthenticated || favoriteUpdating.value) return
+
+  favoriteUpdating.value = true
+  favoriteError.value = ''
+  try {
+    if (isFavorite.value) {
+      await apiClient.delete(`/scripts/${script.value.id}/favorite`)
+    } else {
+      await apiClient.put(`/scripts/${script.value.id}/favorite`)
+    }
+    isFavorite.value = !isFavorite.value
+  } catch (error) {
+    favoriteError.value = error?.response?.data?.message || 'Не удалось обновить избранное.'
+  } finally {
+    favoriteUpdating.value = false
   }
 }
 
@@ -168,6 +362,29 @@ watch(() => route.params.id, loadScript)
         <header class="scenario-detail-hero">
           <img class="scenario-detail-cover" :src="script.coverImage" alt="" @error="$event.target.src = defaultHeader">
           <div class="scenario-detail-cover-shade"></div>
+          <div v-if="script.is_community" class="scenario-favorite-control">
+            <button
+              v-if="authStore.isAuthenticated"
+              class="scenario-favorite-button"
+              :class="{ 'is-active': isFavorite }"
+              type="button"
+              :disabled="favoriteUpdating"
+              :aria-pressed="isFavorite"
+              @click="toggleFavorite"
+            >
+              <i :class="isFavorite ? 'ri-heart-fill' : 'ri-heart-line'" aria-hidden="true"></i>
+              {{ favoriteUpdating ? 'Сохраняем…' : isFavorite ? 'В избранном' : 'В избранное' }}
+            </button>
+            <RouterLink
+              v-else
+              class="scenario-favorite-button"
+              :to="{ name: 'login', query: { redirect: route.fullPath } }"
+            >
+              <i class="ri-heart-line" aria-hidden="true"></i>
+              Войти, чтобы добавить
+            </RouterLink>
+            <p v-if="favoriteError" class="scenario-favorite-error" role="alert">{{ favoriteError }}</p>
+          </div>
           <div class="scenario-detail-hero-content">
             <span class="scenario-detail-kicker">{{ script.is_community ? 'Сценарий сообщества' : 'Базовый набор' }}</span>
             <h1>{{ script.name }}</h1>
@@ -182,8 +399,30 @@ watch(() => route.params.id, loadScript)
                 <i class="ri-download-2-line" aria-hidden="true"></i>
                 Скачать JSON
               </button>
+              <button
+                v-if="script.is_community && authStore.isAuthenticated"
+                class="scenario-like-button"
+                :class="{ 'is-active': isLiked }"
+                type="button"
+                :disabled="likeUpdating"
+                :aria-pressed="isLiked"
+                @click="toggleLike"
+              >
+                <i :class="isLiked ? 'ri-heart-fill' : 'ri-heart-line'" aria-hidden="true"></i>
+                {{ likeUpdating ? 'Сохраняем…' : 'Нравится' }}
+                <span>{{ script.likes_count }}</span>
+              </button>
+              <RouterLink
+                v-else-if="script.is_community"
+                class="scenario-like-button"
+                :to="{ name: 'login', query: { redirect: route.fullPath } }"
+              >
+                <i class="ri-heart-line" aria-hidden="true"></i>
+                Нравится <span>{{ script.likes_count }}</span>
+              </RouterLink>
               <span><i class="ri-shapes-line" aria-hidden="true"></i>{{ totalRoles }} ролей</span>
             </div>
+            <p v-if="script.is_community && likeError" class="scenario-social-error" role="alert">{{ likeError }}</p>
             <div v-if="isOwner" class="scenario-owner-actions">
               <RouterLink class="scenario-owner-edit" :to="{ name: 'scenario-edit', params: { id: script.id } }">
                 <i class="ri-edit-line" aria-hidden="true"></i> Редактировать
@@ -224,6 +463,95 @@ watch(() => route.params.id, loadScript)
           </section>
         </div>
         <div v-else class="scenario-detail-state">В этом сценарии пока нет ролей.</div>
+
+        <section v-if="script.is_community" class="scenario-comments" aria-labelledby="scenario-comments-title">
+          <header class="scenario-comments-heading">
+            <div>
+              <span class="scenario-comments-kicker"><i class="ri-chat-3-line" aria-hidden="true"></i> Обсуждение</span>
+              <h2 id="scenario-comments-title">Комментарии <span>{{ script.comments_count }}</span></h2>
+            </div>
+          </header>
+
+          <form v-if="authStore.isAuthenticated" class="scenario-comment-form" @submit.prevent="submitComment">
+            <label class="scenario-comment-field">
+              <span class="scenario-comment-avatar">
+                <img
+                  :src="authStore.user?.avatar || defaultCommentAvatar"
+                  alt=""
+                  @error="handleCommentAvatarError"
+                >
+              </span>
+              <textarea
+                ref="commentTextarea"
+                v-model="commentBody"
+                maxlength="2000"
+                rows="2"
+                placeholder="Напишите комментарий"
+                aria-label="Текст комментария"
+              ></textarea>
+            </label>
+            <div class="scenario-comment-form-footer">
+              <span>{{ commentBody.length }}/2000</span>
+              <div ref="emojiPickerContainer" class="scenario-comment-tools">
+                <button
+                  type="button"
+                  class="scenario-emoji-toggle"
+                  :aria-expanded="emojiPickerOpen"
+                  aria-label="Добавить эмодзи"
+                  title="Добавить эмодзи"
+                  @click="emojiPickerOpen = !emojiPickerOpen"
+                ><i class="ri-emotion-happy-line" aria-hidden="true"></i></button>
+                <div v-if="emojiPickerOpen" class="scenario-emoji-popover">
+                  <emoji-picker ref="emojiPickerElement" class="scenario-emoji-picker"></emoji-picker>
+                </div>
+              </div>
+              <button type="submit" :disabled="commentSubmitting || !commentBody.trim()">
+                <i :class="commentSubmitting ? 'ri-loader-4-line is-spinning' : 'ri-send-plane-line'" aria-hidden="true"></i>
+                {{ commentSubmitting ? 'Отправляем…' : 'Отправить' }}
+              </button>
+            </div>
+            <p v-if="commentError" class="scenario-social-error" role="alert">{{ commentError }}</p>
+          </form>
+          <RouterLink v-else class="scenario-comment-login" :to="{ name: 'login', query: { redirect: route.fullPath } }">
+            Войдите, чтобы оставить комментарий
+            <i class="ri-arrow-right-line" aria-hidden="true"></i>
+          </RouterLink>
+
+          <p v-if="commentsError" class="scenario-comments-error" role="alert">{{ commentsError }}</p>
+          <div v-if="commentsLoading" class="scenario-comments-state" role="status">
+            <i class="ri-loader-4-line is-spinning" aria-hidden="true"></i> Загружаем комментарии…
+          </div>
+          <div v-else-if="comments.length" class="scenario-comment-list">
+            <article v-for="comment in comments" :key="comment.id" class="scenario-comment">
+              <span class="scenario-comment-avatar">
+                <img
+                  :src="comment.user?.avatar || defaultCommentAvatar"
+                  alt=""
+                  @error="handleCommentAvatarError"
+                >
+              </span>
+              <div class="scenario-comment-content">
+                <header>
+                  <strong>{{ comment.user?.name || 'Пользователь' }}</strong>
+                  <time :datetime="comment.created_at">{{ displayCommentDate(comment.created_at) }}</time>
+                  <button
+                    v-if="comment.can_delete"
+                    type="button"
+                    :disabled="deletingCommentId === Number(comment.id)"
+                    aria-label="Удалить комментарий"
+                    @click="deleteComment(comment)"
+                  >
+                    <i class="ri-delete-bin-line" aria-hidden="true"></i>
+                  </button>
+                </header>
+                <p>{{ comment.body }}</p>
+              </div>
+            </article>
+          </div>
+          <div v-else-if="!commentsLoading" class="scenario-comments-state is-empty">
+            Пока нет комментариев. Начните обсуждение.
+          </div>
+        </section>
       </template>
     </div>
 

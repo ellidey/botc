@@ -8,15 +8,47 @@ use App\Models\Fabled;
 use App\Models\Role;
 use App\Models\Script;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 
 class ScriptController extends Controller
 {
+    public function favorites(Request $request): JsonResponse
+    {
+        $scriptIds = $request->user()
+            ->favoriteScripts()
+            ->whereNotNull('scripts.creator_id')
+            ->pluck('scripts.id')
+            ->map(static fn (mixed $id): int => (int) $id)
+            ->values();
+
+        return response()->json(['data' => ['script_ids' => $scriptIds]]);
+    }
+
+    public function addFavorite(Request $request, Script $script): JsonResponse
+    {
+        abort_if($script->creator_id === null, 422, 'Стандартные наборы нельзя добавлять в избранное.');
+
+        $request->user()->favoriteScripts()->syncWithoutDetaching([$script->id]);
+
+        return response()->json(['data' => ['script_id' => (int) $script->id, 'is_favorite' => true]]);
+    }
+
+    public function removeFavorite(Request $request, Script $script): JsonResponse
+    {
+        abort_if($script->creator_id === null, 422, 'Стандартные наборы нельзя добавлять в избранное.');
+
+        $request->user()->favoriteScripts()->detach($script->id);
+
+        return response()->json(['data' => ['script_id' => (int) $script->id, 'is_favorite' => false]]);
+    }
+
     public function index(): JsonResponse
     {
         $officialRoleIds = $this->officialRoleIds();
         $scripts = Script::query()
             ->with('creator:id,name,avatar')
+            ->withCount(['likes', 'comments', 'favoritedBy as favorites_count'])
             ->latest('created_at')
             ->latest('id')
             ->get()
@@ -26,15 +58,17 @@ class ScriptController extends Controller
         return response()->json(['data' => $scripts]);
     }
 
-    public function show(Script $script): JsonResponse
+    public function show(Request $request, Script $script): JsonResponse
     {
         $script->load('creator:id,name,avatar');
+        $script->loadCount(['likes', 'comments', 'favoritedBy as favorites_count']);
 
         return response()->json([
             'data' => $this->serializeScript(
                 $script,
                 includeJson: true,
                 officialRoleIds: $this->officialRoleIds(),
+                viewerId: $request->user() ? (int) $request->user()->id : null,
             ),
         ]);
     }
@@ -150,6 +184,7 @@ class ScriptController extends Controller
         Script $script,
         bool $includeJson = false,
         array $officialRoleIds = [],
+        ?int $viewerId = null,
     ): array
     {
         $scriptJson = $script->expandedJson();
@@ -187,6 +222,10 @@ class ScriptController extends Controller
             'custom_roles_count' => $customRolesCount,
             'team_counts' => $teamCounts,
             'created_at' => $script->created_at?->toIso8601String(),
+            'likes_count' => (int) ($script->likes_count ?? $script->likes()->count()),
+            'comments_count' => (int) ($script->comments_count ?? $script->comments()->count()),
+            'favorites_count' => (int) ($script->favorites_count ?? $script->favoritedBy()->count()),
+            'is_liked' => $viewerId !== null && $script->likes()->where('user_id', $viewerId)->exists(),
         ];
 
         if ($includeJson) {

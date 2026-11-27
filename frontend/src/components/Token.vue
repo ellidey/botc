@@ -1,6 +1,5 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useAttrs } from 'vue'
-import tokenImage from '@/assets/image/token.png'
 
 const props = defineProps({
   ariaLabel: {
@@ -144,7 +143,6 @@ onBeforeUnmount(() => {
     class="token"
     :class="{ 'is-selected': selected, [team]: true }"
     type="button"
-    :style="{ backgroundImage: `url(${tokenImage})` }"
     :aria-label="ariaLabel"
     :aria-describedby="hasTooltip ? tooltipId : undefined"
     @mouseenter="showTooltip"
@@ -153,15 +151,17 @@ onBeforeUnmount(() => {
     @blur="hideTooltip"
     @click="handleClick"
   >
-    <span v-if="hasOrderLabel" class="token-order-badge" aria-hidden="true">{{ normalizedOrderLabel }}</span>
-    <span v-if="imageSrc" class="token-role-icon" :style="{ backgroundImage: `url(${imageSrc})` }" aria-hidden="true"></span>
+    <span class="token-face">
+      <span v-if="hasOrderLabel" class="token-order-badge" aria-hidden="true">{{ normalizedOrderLabel }}</span>
+      <span v-if="imageSrc" class="token-role-icon" :style="{ backgroundImage: `url(${imageSrc})` }" aria-hidden="true"></span>
 
-    <svg v-if="arcLabel" class="token-role-arc" viewBox="0 0 100 116" aria-hidden="true">
-      <path :id="arcPathId" d="M -4 0 A 1 1 0 0 0 102 0" fill="none"></path>
-      <text :class="{ 'is-long': arcLabel.length > 12, 'is-very-long': arcLabel.length > 16 }">
-        <textPath :href="`#${arcPathId}`" startOffset="50%">{{ arcLabel }}</textPath>
-      </text>
-    </svg>
+      <svg v-if="arcLabel" class="token-role-arc" viewBox="0 0 100 116" aria-hidden="true">
+        <path :id="arcPathId" d="M -4 0 A 1 1 0 0 0 102 0" fill="none"></path>
+        <text :class="{ 'is-long': arcLabel.length > 12, 'is-very-long': arcLabel.length > 16 }">
+          <textPath :href="`#${arcPathId}`" startOffset="50%">{{ arcLabel }}</textPath>
+        </text>
+      </svg>
+    </span>
   </button>
 
   <Teleport to="body">

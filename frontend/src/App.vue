@@ -4,11 +4,14 @@ import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import SettingsModal from '@/components/SettingsModal.vue'
 import defaultAvatarImage from '@/assets/image/avatar.png'
+import lightDefaultAvatarImage from '@/assets/image/avatar-white.png'
 import logoImage from '@/assets/image/logo.svg'
+import { useThemeStore } from '@/stores/theme'
 
 const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
+const themeStore = useThemeStore()
 const navOpen = ref(false)
 const settingsModalOpen = ref(false)
 const logoutRedirecting = ref(false)
@@ -19,9 +22,10 @@ const routeTransitionKey = computed(() => `${String(route.name)}:${String(route.
 const isAuthenticated = computed(() => authStore.isAuthenticated)
 const isLogoutLoading = computed(() => authStore.loggingOut || logoutRedirecting.value)
 const userName = computed(() => authStore.user?.name || 'Гость')
-const userAvatar = computed(() => authStore.user?.avatar || defaultAvatarImage)
-const currentYear = new Date().getFullYear()
-
+const userAvatar = computed(() => {
+  if (authStore.user?.avatar) return authStore.user.avatar
+  return themeStore.activeTheme.mode === 'light' ? lightDefaultAvatarImage : defaultAvatarImage
+})
 function closeNav() {
   navOpen.value = false
 }
@@ -84,7 +88,7 @@ async function handleLogout() {
     <footer v-if="!isPlayRoute" class="site-footer">
       <RouterLink to="/" class="site-footer-brand"><span class="site-brand-logo" :style="{ '--site-logo-mask': `url(${logoImage})` }" aria-hidden="true"></span><span>Midnight Tower</span></RouterLink>
       <div class="site-footer-credits">
-        <p>© {{ currentYear }} ZeroOne. Создано ZeroOne для сообщества.</p>
+        <p>Создано ZeroOne для сообщества.</p>
         <a
           class="site-ccc-link"
           href="https://bloodontheclocktower.com/pages/community-created-content-policy"

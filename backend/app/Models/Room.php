@@ -317,6 +317,7 @@ class Room extends Model
                     'is_marked' => (bool) ($payload['is_marked'] ?? $payload['marked'] ?? $payload['isMarked'] ?? false),
                     'is_dead' => (bool) ($payload['is_dead'] ?? $payload['dead'] ?? $payload['isDead'] ?? false),
                     'is_vote_used' => (bool) ($payload['is_vote_used'] ?? $payload['vote_used'] ?? $payload['isVoteUsed'] ?? false),
+                    'reminder_tokens' => $this->normalizeReminderTokens($payload['reminder_tokens'] ?? []),
                 ];
             }
         }
@@ -330,6 +331,7 @@ class Room extends Model
                     'is_marked' => false,
                     'is_dead' => false,
                     'is_vote_used' => false,
+                    'reminder_tokens' => [],
                 ];
             }
         }
@@ -358,6 +360,48 @@ class Room extends Model
         unset($seat);
 
         return $normalizedSeats;
+    }
+
+    /**
+     * @return array<int, array{id: string, label: string, role_id: ?string}>
+     */
+    private function normalizeReminderTokens(mixed $value): array
+    {
+        if (! is_array($value)) {
+            return [];
+        }
+
+        $tokens = [];
+        foreach ($value as $index => $token) {
+            if (is_string($token)) {
+                $label = trim($token);
+                $roleId = null;
+                $id = $label === '' ? '' : 'legacy:'.$label;
+            } elseif (is_array($token)) {
+                $label = trim((string) ($token['label'] ?? ''));
+                $roleId = isset($token['role_id']) ? trim((string) $token['role_id']) : null;
+                $roleId = $roleId === '' ? null : $roleId;
+                $id = trim((string) ($token['id'] ?? ''));
+                if ($id === '' && $label !== '') {
+                    $id = ($roleId ?? 'custom:'.$label).':'.$index;
+                }
+            } else {
+                continue;
+            }
+
+            $label = mb_substr($label, 0, 60);
+            if ($label === '') {
+                continue;
+            }
+
+            $tokens[] = [
+                'id' => mb_substr($id, 0, 160),
+                'label' => $label,
+                'role_id' => $roleId,
+            ];
+        }
+
+        return $tokens;
     }
 
     /**

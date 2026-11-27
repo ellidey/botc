@@ -5,6 +5,7 @@ namespace App\Models;
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
@@ -68,6 +69,21 @@ class User extends Authenticatable
     public function createdScripts(): HasMany
     {
         return $this->hasMany(Script::class, 'creator_id');
+    }
+
+    public function favoriteScripts(): BelongsToMany
+    {
+        return $this->belongsToMany(Script::class, 'script_favorites')->withTimestamps();
+    }
+
+    public function likedScripts(): BelongsToMany
+    {
+        return $this->belongsToMany(Script::class, 'script_likes')->withTimestamps();
+    }
+
+    public function scriptComments(): HasMany
+    {
+        return $this->hasMany(ScriptComment::class);
     }
 
     /**

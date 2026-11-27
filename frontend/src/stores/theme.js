@@ -3,6 +3,16 @@ import Background from '@/assets/image/background.png'
 import NightCloud from '@/assets/image/clouds.webp'
 import NightCloudSand from '@/assets/image/sand/clouds.png'
 import NightCloudMist from '@/assets/image/mist/clouds.png'
+import DarkTokenFront from '@/assets/image/token.png'
+import LightTokenFront from '@/assets/image/token-white.png'
+import DarkTokenBack from '@/assets/image/token-back.png'
+import LightTokenBack from '@/assets/image/token-back-white.png'
+import DarkReminderToken from '@/assets/image/remember-token.png'
+import LightReminderToken from '@/assets/image/remember-token-white.png'
+import DarkOtherReminder from '@/assets/image/other-remember.png'
+import LightOtherReminder from '@/assets/image/other-remember-white.png'
+import DarkDefaultAvatar from '@/assets/image/avatar.png'
+import LightDefaultAvatar from '@/assets/image/avatar-white.png'
 
 import DarkSlateSeat1 from '@/assets/image/seat-1.png'
 import DarkSlateSeat2 from '@/assets/image/seat-2.png'
@@ -77,6 +87,11 @@ const THEME_PRESETS = [
       '--seat-image-4': `url("${DarkSlateSeat4}")`,
       '--seat-image-5': `url("${DarkSlateSeat5}")`,
       '--night-cloud': `url("${NightCloud}")`,
+      '--image-token-front': `url("${DarkTokenFront}")`,
+      '--image-token-back': `url("${DarkTokenBack}")`,
+      '--image-reminder-token': `url("${DarkReminderToken}")`,
+      '--image-other-reminder': `url("${DarkOtherReminder}")`,
+      '--image-default-avatar': `url("${DarkDefaultAvatar}")`,
     },
   },
   {
@@ -124,6 +139,11 @@ const THEME_PRESETS = [
       '--seat-image-4': `url("${DarkForestSeat4}")`,
       '--seat-image-5': `url("${DarkForestSeat5}")`,
       '--night-cloud': `url("${NightCloud}")`,
+      '--image-token-front': `url("${DarkTokenFront}")`,
+      '--image-token-back': `url("${DarkTokenBack}")`,
+      '--image-reminder-token': `url("${DarkReminderToken}")`,
+      '--image-other-reminder': `url("${DarkOtherReminder}")`,
+      '--image-default-avatar': `url("${DarkDefaultAvatar}")`,
     },
   },
   {
@@ -149,8 +169,8 @@ const THEME_PRESETS = [
       '--color-border-rgb': '219, 209, 192',
       '--color-accent-rgb': '121, 90, 48',
       '--color-danger-rgb': '180, 58, 54',
-      '--token-label-fill': '#F5F7FC',
-      '--token-label-stroke': 'rgba(7, 10, 14, 0.9)',
+      '--token-label-fill': '#302C26',
+      '--token-label-stroke': 'rgba(255, 253, 250, 0.82)',
       '--app-bg-overlay-top': 'rgba(245, 242, 236, 0.94)',
       '--app-bg-overlay-bottom': 'rgba(245, 242, 236, 0.98)',
       '--app-bg-glow-accent': 'rgba(121, 90, 48, 0.05)',
@@ -160,7 +180,7 @@ const THEME_PRESETS = [
       '--ui-on-primary': '#FFFFFF',
       '--ui-material': 'rgba(255, 253, 250, 0.88)',
       '--ui-inset': 'rgba(240, 235, 226, 0.75)',
-      '--ui-overlay': 'rgba(245, 242, 236, 0.4)',
+      '--ui-overlay': 'rgba(9, 10, 15, 0.58)',
       '--ui-shadow': '0 12px 40px rgba(34, 40, 54, 0.07), 0 2px 8px rgba(34, 40, 54, 0.03)',
       '--ui-modal-shadow': '0 8px 24px rgba(0, 0, 0, 0.10)',
       '--ui-highlight': 'rgba(255, 255, 255, 0.65)',
@@ -171,6 +191,11 @@ const THEME_PRESETS = [
       '--seat-image-4': `url("${LightSandSeat4}")`,
       '--seat-image-5': `url("${LightSandSeat5}")`,
       '--night-cloud': `url("${NightCloudSand}")`,
+      '--image-token-front': `url("${LightTokenFront}")`,
+      '--image-token-back': `url("${LightTokenBack}")`,
+      '--image-reminder-token': `url("${LightReminderToken}")`,
+      '--image-other-reminder': `url("${LightOtherReminder}")`,
+      '--image-default-avatar': `url("${LightDefaultAvatar}")`,
     },
   },
   {
@@ -196,8 +221,8 @@ const THEME_PRESETS = [
       '--color-border-rgb': '205, 216, 232',
       '--color-accent-rgb': '53, 98, 152',
       '--color-danger-rgb': '184, 56, 68',
-      '--token-label-fill': '#F5F7FC',
-      '--token-label-stroke': 'rgba(7, 10, 14, 0.9)',
+      '--token-label-fill': '#222B3A',
+      '--token-label-stroke': 'rgba(255, 255, 255, 0.84)',
       '--app-bg-overlay-top': 'rgba(240, 243, 247, 0.94)',
       '--app-bg-overlay-bottom': 'rgba(240, 243, 247, 0.98)',
       '--app-bg-glow-accent': 'rgba(53, 98, 152, 0.05)',
@@ -207,7 +232,7 @@ const THEME_PRESETS = [
       '--ui-on-primary': '#FFFFFF',
       '--ui-material': 'rgba(255, 255, 255, 0.88)',
       '--ui-inset': 'rgba(233, 238, 245, 0.75)',
-      '--ui-overlay': 'rgba(240, 243, 247, 0.4)',
+      '--ui-overlay': 'rgba(9, 10, 15, 0.58)',
       '--ui-shadow': '0 12px 40px rgba(34, 40, 54, 0.07), 0 2px 8px rgba(34, 40, 54, 0.03)',
       '--ui-modal-shadow': '0 8px 24px rgba(0, 0, 0, 0.10)',
       '--ui-highlight': 'rgba(255, 255, 255, 0.65)',
@@ -218,6 +243,11 @@ const THEME_PRESETS = [
       '--seat-image-4': `url("${LightMistSeat4}")`,
       '--seat-image-5': `url("${LightMistSeat5}")`,
       '--night-cloud': `url("${NightCloudMist}")`,
+      '--image-token-front': `url("${LightTokenFront}")`,
+      '--image-token-back': `url("${LightTokenBack}")`,
+      '--image-reminder-token': `url("${LightReminderToken}")`,
+      '--image-other-reminder': `url("${LightOtherReminder}")`,
+      '--image-default-avatar': `url("${LightDefaultAvatar}")`,
     },
   },
 ]

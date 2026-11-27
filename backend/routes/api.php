@@ -4,6 +4,7 @@ use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\RoomController;
 use App\Http\Controllers\Api\RoleController;
 use App\Http\Controllers\Api\ScriptController;
+use App\Http\Controllers\Api\ScriptInteractionController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/ping', function () {
@@ -31,14 +32,22 @@ Route::prefix('auth')->group(function (): void {
 Route::get('/rooms', [RoomController::class, 'index']);
 Route::get('/scripts', [ScriptController::class, 'index']);
 Route::get('/scripts/{script}', [ScriptController::class, 'show']);
+Route::get('/scripts/{script}/comments', [ScriptInteractionController::class, 'comments']);
 Route::get('/roles', [RoleController::class, 'index']);
 Route::get('/travelers', [RoomController::class, 'travelers']);
 Route::get('/fabled', [RoomController::class, 'fabled']);
 
 Route::middleware(['auth:sanctum', 'sanctum.sliding'])->group(function (): void {
     Route::get('/rooms/current', [RoomController::class, 'current']);
+    Route::get('/me/favorite-scripts', [ScriptController::class, 'favorites']);
     Route::post('/rooms', [RoomController::class, 'store']);
     Route::post('/scripts', [ScriptController::class, 'store']);
+    Route::put('/scripts/{script}/favorite', [ScriptController::class, 'addFavorite']);
+    Route::delete('/scripts/{script}/favorite', [ScriptController::class, 'removeFavorite']);
+    Route::put('/scripts/{script}/like', [ScriptInteractionController::class, 'like']);
+    Route::delete('/scripts/{script}/like', [ScriptInteractionController::class, 'unlike']);
+    Route::post('/scripts/{script}/comments', [ScriptInteractionController::class, 'storeComment']);
+    Route::delete('/scripts/{script}/comments/{comment}', [ScriptInteractionController::class, 'destroyComment']);
     Route::put('/scripts/{script}', [ScriptController::class, 'update']);
     Route::delete('/scripts/{script}', [ScriptController::class, 'destroy']);
     Route::get('/rooms/{identifier}', [RoomController::class, 'show']);
@@ -51,6 +60,7 @@ Route::middleware(['auth:sanctum', 'sanctum.sliding'])->group(function (): void 
     Route::get('/rooms/{identifier}/night-info/{seatId}', [RoomController::class, 'nightInfoHistory']);
     Route::patch('/rooms/{identifier}/chairs', [RoomController::class, 'updateSeatsConfig']);
     Route::patch('/rooms/{identifier}/seat-token-roles', [RoomController::class, 'updateSeatTokenRoles']);
+    Route::patch('/rooms/{identifier}/reminder-tokens', [RoomController::class, 'updateSeatReminderTokens']);
     Route::patch('/rooms/{identifier}/script', [RoomController::class, 'updateScript']);
     Route::patch('/rooms/{identifier}/fabled', [RoomController::class, 'updateFabled']);
     Route::patch('/rooms/{identifier}/status', [RoomController::class, 'updateStatus']);

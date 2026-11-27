@@ -13,6 +13,7 @@
   --ring-size: var(--table-ring-size, 85vh);
   --seat-orbit: calc(var(--ring-size) * 0.45);
   position: absolute;
+  z-index: 182;
   left: 50%;
   top: 50%;
   width: var(--ring-size);
@@ -211,7 +212,7 @@
   pointer-events: none;
 
   &.is-over-token {
-    z-index: 22;
+    z-index: 185;
   }
 }
 
@@ -236,6 +237,11 @@
 
   &.is-over-token {
     z-index: 19;
+  }
+
+  &.is-display-miss {
+    width: 8vh;
+    height: 8vh;
   }
 }
 
@@ -278,9 +284,15 @@
   display: block;
   color: rgba(var(--color-accent-rgb), 0.96);
   transform: rotate(var(--raised-hand-content-rotation, 0deg));
+  animation: table-raised-hand-cross-in 180ms ease-out both;
   filter:
     drop-shadow(0 1px 2px rgba(0, 0, 0, 0.78))
     drop-shadow(0 0 10px rgba(var(--color-accent-rgb), 0.22));
+}
+
+@keyframes table-raised-hand-cross-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
 .table-raised-hand-enter-active,
@@ -304,6 +316,15 @@
     scale(0.74);
 }
 
+.table-seat-raised-hand.is-display-miss.table-raised-hand-enter-from,
+.table-seat-raised-hand.is-display-miss.table-raised-hand-leave-to {
+  transform:
+    translate(-50%, -50%)
+    translate(var(--raised-hand-offset-x, 0px), var(--raised-hand-offset-y, 0px))
+    rotate(var(--raised-hand-rotation, 0deg))
+    scale(1);
+}
+
 .table-seat-token {
   --token-size: var(--seat-token-size);
   position: absolute;
@@ -315,7 +336,7 @@
   cursor: pointer;
 
   &.is-nomination-token-hidden {
-    filter: grayscale(0.9) saturate(0.35) brightness(0.45);
+    filter: none;
   }
 
   &.is-nomination-token-marked {
@@ -326,6 +347,200 @@
     animation: table-seat-role-deal-flip 940ms linear both;
     animation-delay: var(--role-deal-delay, 0ms);
     will-change: transform;
+  }
+}
+
+.table-reminder-layer {
+  position: absolute;
+  z-index: 183;
+  inset: 0;
+  pointer-events: none;
+}
+
+.table-reminder-ray {
+  position: absolute;
+  z-index: 1;
+  transform: rotate(var(--reminder-ray-angle, 0rad));
+  transform-origin: 0 50%;
+  pointer-events: none;
+}
+
+.table-reminder-ray:hover {
+  z-index: 2;
+}
+
+.table-reminder-token-wrap {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: var(--reminder-size, 34px);
+  height: var(--reminder-size, 34px);
+  transform: translate(-50%, -50%) rotate(var(--reminder-counter-angle, 0rad));
+  pointer-events: auto;
+  transition: left 260ms cubic-bezier(0.22, 0.72, 0.24, 1), transform 200ms ease;
+}
+
+.table-reminder-token-wrap:hover,
+.table-reminder-token-wrap:focus-within {
+  z-index: 200 !important;
+}
+
+.table-reminder-token {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  appearance: none;
+  padding: 3px;
+  display: grid;
+  place-items: center;
+  overflow: visible;
+  border: 1px solid rgba(240, 243, 248, 0.56);
+  border-radius: 50%;
+  color: #f3f0e9;
+  background-color: transparent;
+  background-image: var(--reminder-token-image);
+  background-position: center;
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+  box-shadow: inset 0 0 0 1px rgba(10, 12, 16, 0.36), 0 3px 10px rgba(0, 0, 0, 0.34);
+  cursor: pointer;
+  animation: table-reminder-token-appear 180ms ease-out both;
+  transition: transform 160ms ease, filter 160ms ease;
+}
+
+.table-reminder-token-role-icon {
+  position: absolute;
+  top: 42%;
+  left: 50%;
+  width: 86%;
+  height: 86%;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background-image: var(--reminder-role-image);
+  background-position: center;
+  background-size: contain;
+  background-repeat: no-repeat;
+  pointer-events: none;
+}
+
+.table-reminder-token-default-icon {
+  position: absolute;
+  top: 36%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  color: rgba(255, 255, 255, 0.86);
+  font-size: clamp(18px, calc(var(--reminder-size, 44px) * 0.5), 28px);
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.82));
+  pointer-events: none;
+}
+
+.table-reminder-token-label-arc {
+  position: absolute;
+  left: 0;
+  bottom: -46%;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.table-reminder-token-label-arc text {
+  fill: var(--color-text, #fff);
+  font-size: clamp(12px, calc(var(--reminder-size, 44px) * 0.32), 22px);
+  font-weight: 600;
+  text-anchor: middle;
+  stroke: none;
+  stroke-width: 0;
+}
+
+.table-reminder-token-label-arc text.is-long {
+  font-size: clamp(11px, calc(var(--reminder-size, 44px) * 0.27), 19px);
+}
+
+.table-reminder-token-label-arc text.is-very-long {
+  font-size: clamp(10px, calc(var(--reminder-size, 44px) * 0.23), 17px);
+}
+
+.table-reminder-token:hover {
+  filter: brightness(1.12);
+}
+
+.table-reminder-token-remove {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.86);
+  border-radius: 50%;
+  color: #fff;
+  background: #b64049;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.42);
+  opacity: 0;
+  transform: scale(0.7);
+  pointer-events: none;
+  cursor: pointer;
+  transition: opacity 120ms ease, transform 120ms ease;
+}
+
+.table-reminder-token-wrap:hover .table-reminder-token-remove,
+.table-reminder-token-wrap:focus-within .table-reminder-token-remove {
+  opacity: 1;
+  transform: scale(1);
+  pointer-events: auto;
+}
+
+.table-reminder-token-remove i {
+  font-size: 13px;
+  line-height: 1;
+}
+
+.table-reminder-token-add {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: var(--reminder-size, 34px);
+  height: var(--reminder-size, 34px);
+  display: grid;
+  place-items: center;
+  transform: translate(-50%, -50%) rotate(var(--reminder-counter-angle, 0rad));
+  border: 1px solid rgba(240, 243, 248, 0.56);
+  border-radius: 50%;
+  color: var(--color-text, #302c26);
+  background-color: transparent;
+  background-image: var(--reminder-token-image);
+  background-position: center;
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+  box-shadow: inset 0 0 0 1px rgba(10, 12, 16, 0.36), 0 3px 10px rgba(0, 0, 0, 0.34);
+  opacity: 0;
+  cursor: pointer;
+  pointer-events: auto;
+  transition: left 180ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 150ms ease, transform 150ms ease, filter 150ms ease;
+}
+
+.table-reminder-token-add:hover,
+.table-reminder-token-add:focus-visible,
+.table-reminder-token-add.is-visible {
+  opacity: 1;
+  filter: brightness(1.12);
+}
+
+.table-reminder-token-add i {
+  font-size: 20px;
+  line-height: 1;
+}
+
+@keyframes table-reminder-token-appear {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
   }
 }
 
@@ -616,7 +831,7 @@
 .table-nomination-overlay {
   position: absolute;
   inset: 0;
-  z-index: 12;
+  z-index: 184;
   pointer-events: none;
   opacity: 1;
 }
@@ -625,13 +840,13 @@
   position: absolute;
   left: 12px;
   bottom: 12px;
-  z-index: 24;
+  z-index: 200;
   display: grid;
   grid-template-columns: minmax(0, max-content);
   gap: 8px;
 
   &.is-player {
-    z-index: 23;
+    z-index: 201;
   }
 }
 
@@ -708,7 +923,7 @@
 .table-nomination-countdown {
   position: absolute;
   inset: 0;
-  z-index: 26;
+  z-index: 210;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -755,17 +970,17 @@
 }
 
 .table-nomination-clock-1 {
-  width: 30vh;
-  height: 30vh;
+  width: var(--nomination-clock-size-1, 30vh);
+  height: var(--nomination-clock-size-1, 30vh);
   animation: fade-in 1s ease-out, rotate-ccw 120s infinite linear;
   background-image: url("../../image/clock-1.png");
   background-size: 100%;
-  z-index: 1;
+  z-index: 21;
 }
 .table-nomination-clock-2 {
-  width: 21.5vh;
-  height: 21.5vh;
-  z-index: 2;
+  width: var(--nomination-clock-size-2, 21.5vh);
+  height: var(--nomination-clock-size-2, 21.5vh);
+  z-index: 22;
   animation: arrow-cw 1s ease-out, rotate-cw 60s infinite linear;
   background-image: url("../../image/clock-2.png");
   background-size: 100%;
@@ -795,13 +1010,13 @@
   }
 }
 .table-nomination-clock-3 {
-  width: 9vh;
-  height: 9vh;
+  width: var(--nomination-clock-size-3, 9vh);
+  height: var(--nomination-clock-size-3, 9vh);
   z-index: 3;
 }
 .table-nomination-clock-4 {
-  width: 5vh;
-  height: 5vh;
+  width: var(--nomination-clock-size-4, 5vh);
+  height: var(--nomination-clock-size-4, 5vh);
   z-index: 4;
 }
 
@@ -816,7 +1031,7 @@
   opacity: 1;
   filter: drop-shadow(0 3px 10px rgba(0, 0, 0, 0.35));
   will-change: transform, opacity;
-  z-index: 20;
+  z-index: 23;
 
   &.table-nomination-arrow--main {
     animation: arrow-cw 1s ease-out;
@@ -1008,7 +1223,7 @@
   display: inline-flex;
   flex-direction: column;
   align-items: stretch;
-  z-index: 20;
+  z-index: 300;
   width: max-content;
   max-width: calc(100% - 16px);
   padding: 4px;

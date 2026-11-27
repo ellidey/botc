@@ -1,6 +1,8 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted } from 'vue'
 import defaultAvatarImage from '@/assets/image/avatar.png'
+import lightDefaultAvatarImage from '@/assets/image/avatar-white.png'
+import { useThemeStore } from '@/stores/theme'
 
 const props = defineProps({
   members: {
@@ -10,6 +12,10 @@ const props = defineProps({
 })
 
 const emit = defineEmits(['close'])
+const themeStore = useThemeStore()
+const themedDefaultAvatarImage = computed(() => (
+  themeStore.activeTheme.mode === 'light' ? lightDefaultAvatarImage : defaultAvatarImage
+))
 
 function closeModal() {
   emit('close')
@@ -66,7 +72,7 @@ const sortedMembers = computed(() =>
       avatar:
         typeof member.avatar === 'string' && member.avatar.trim().length > 0
           ? member.avatar.trim()
-          : defaultAvatarImage,
+          : themedDefaultAvatarImage.value,
       isOnline: member.isOnline !== false,
       seatLabel: formatSeatLabel(member.table_seat),
       order: seatOrder(member.table_seat),
@@ -90,7 +96,7 @@ function handleAvatarError(event) {
     return
   }
 
-  imageElement.src = defaultAvatarImage
+  imageElement.src = themedDefaultAvatarImage.value
 }
 
 onMounted(() => {

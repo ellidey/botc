@@ -2,7 +2,9 @@
 import gongSoundUrl from '@/assets/sound/the-sound-of-a-gong.wav'
 import {playAudioElementWithVolume} from '@/lib/sound'
 import {useSettingsStore} from '@/stores/settings'
+import {useThemeStore} from '@/stores/theme'
 import { resolveRoleImage } from '@/lib/roleImages'
+import lightDefaultAvatarImage from '@/assets/image/avatar-white.png'
 
 const ROOM_PRESENCE_REFRESH_MS = 5000
 const ROOM_TIMER_TICK_MS = 250
@@ -163,7 +165,45 @@ function mapScriptRoles(script) {
       firstNightReminder: normalizeReminder(role.firstNightReminder),
       otherNight: normalizeOrder(role.otherNight),
       otherNightReminder: normalizeReminder(role.otherNightReminder),
+      reminders: normalizeReminderList(role.reminders),
+      remindersGlobal: normalizeReminderList(role.remindersGlobal ?? role.reminders_global),
       setup: role?.setup,
+    }))
+}
+
+function normalizeReminderList(value) {
+  if (Array.isArray(value)) {
+    return value.map((item) => String(item ?? '').trim()).filter(Boolean)
+  }
+  return typeof value === 'string' && value.trim() ? [value.trim()] : []
+}
+
+function normalizeReminderToken(value, index = 0) {
+  if (typeof value === 'string') {
+    const label = value.trim().slice(0, 60)
+    return label ? { id: `legacy:${label}`, label, role_id: null } : null
+  }
+  if (!value || typeof value !== 'object') return null
+
+  const label = String(value.label ?? '').trim().slice(0, 60)
+  if (!label) return null
+  const roleId = String(value.role_id ?? '').trim() || null
+  const ownerId = roleId ?? `custom:${label}`
+  const id = String(value.id ?? '').trim() || `${ownerId}:${index}`
+  return { id, label, role_id: roleId }
+}
+
+function mapScriptReminderRoles(script) {
+  const roles = Array.isArray(script?.json) ? script.json : []
+  return roles
+    .filter((role) => role && typeof role === 'object' && String(role.name ?? '').trim())
+    .map((role, index) => ({
+      id: String(role.id ?? `${role.team ?? 'role'}-${role.name}-${index}`),
+      name: String(role.name).trim(),
+      team: String(role.team ?? '').trim(),
+      image: resolveRoleImage(role),
+      reminders: normalizeReminderList(role.reminders),
+      remindersGlobal: normalizeReminderList(role.remindersGlobal ?? role.reminders_global),
     }))
 }
 
@@ -264,6 +304,10 @@ export function usePlayRoom({
   onGameUuidChanged,
 }) {
   const settingsStore = useSettingsStore()
+  const themeStore = useThemeStore()
+  const themedDefaultAvatarImage = computed(() => (
+    themeStore.activeTheme.mode === 'light' ? lightDefaultAvatarImage : defaultAvatarImage
+  ))
   const emitEventMessage = typeof onEventMessage === 'function' ? onEventMessage : () => {}
   const emitCommonMessage = typeof onCommonMessage === 'function' ? onCommonMessage : () => {}
   const emitPrivateMessage = typeof onPrivateMessage === 'function' ? onPrivateMessage : () => {}
@@ -272,7 +316,11 @@ export function usePlayRoom({
   const emitGameUuidChanged = typeof onGameUuidChanged === 'function' ? onGameUuidChanged : () => {}
 
   const storytellerName = ref('Р’РµРґСѓС‰РёР№')
-  const storytellerAvatar = ref(defaultAvatarImage)
+  const storytellerAvatar = ref(themedDefaultAvatarImage.value)
+
+  watch(themedDefaultAvatarImage, (nextImage, previousImage) => {
+    if (storytellerAvatar.value === previousImage) storytellerAvatar.value = nextImage
+  })
 
   const roomScript = ref({
     id: null,
@@ -282,8 +330,10 @@ export function usePlayRoom({
     color: null,
   })
   const roomScriptRoles = ref([])
+  const roomScriptReminderRoles = ref([])
   const roomScriptImageFailed = ref(false)
   const availableScripts = ref([])
+  const favoriteScripts = ref([])
   const availableTravelers = ref([])
   const availableFabled = ref([])
   const roomTimer = ref(createEmptyRoomTimerState())
@@ -291,6 +341,7 @@ export function usePlayRoom({
   const roomMarkedSeatIds = ref([])
   const roomDeadSeatIds = ref([])
   const roomDeadVoteUsedSeatIds = ref([])
+  const roomSeatReminderTokens = ref({})
   const roomSeatRoleRevealMap = ref({})
   const roomNightInfoSeatIds = ref([])
   const roomFabled = ref([])
@@ -542,6 +593,9 @@ export function usePlayRoom({
           is_marked: Boolean(item.is_marked ?? item.marked ?? false),
           is_dead: Boolean(item.is_dead ?? item.dead ?? false),
           is_vote_used: Boolean(item.is_vote_used ?? item.vote_used ?? item.isVoteUsed ?? false),
+          ...(Array.isArray(item.reminder_tokens) ? {
+            reminder_tokens: item.reminder_tokens.map((token, index) => normalizeReminderToken(token, index)).filter(Boolean),
+          } : {}),
         })
         return
       }
@@ -595,6 +649,7 @@ export function usePlayRoom({
     const markedSeatIds = []
     const deadSeatIds = []
     const deadVoteUsedSeatIds = []
+    const remindersBySeatId = {}
 
     normalizedState.forEach((seat) => {
       const seatId = Number(seat.id)
@@ -619,6 +674,10 @@ export function usePlayRoom({
       if (seat.is_vote_used) {
         deadVoteUsedSeatIds.push(seatId)
       }
+
+      if (Array.isArray(seat.reminder_tokens) && seat.reminder_tokens.length) {
+        remindersBySeatId[seatId] = [...seat.reminder_tokens]
+      }
     })
 
     applyRoomSeatIds(seatIds)
@@ -626,6 +685,9 @@ export function usePlayRoom({
     applyRoomSeatTokenRoleIds(seatRoleIds)
     roomDeadSeatIds.value = deadSeatIds
     roomDeadVoteUsedSeatIds.value = deadVoteUsedSeatIds
+    if (normalizedState.some((seat) => Array.isArray(seat.reminder_tokens))) {
+      roomSeatReminderTokens.value = remindersBySeatId
+    }
 
     if (options.applyMarked !== false) {
       applyRoomMarkedSeatIds(markedSeatIds)
@@ -693,6 +755,7 @@ export function usePlayRoom({
   function applyRoomScript(script) {
     roomScript.value = mapRoomScript(script)
     roomScriptRoles.value = mapScriptRoles(script)
+    roomScriptReminderRoles.value = mapScriptReminderRoles(script)
     roomScriptImageFailed.value = false
   }
 
@@ -747,7 +810,7 @@ export function usePlayRoom({
 
     const nextName = String(user.name ?? '').trim()
     storytellerName.value = nextName || 'Р’РµРґСѓС‰РёР№'
-    storytellerAvatar.value = user.avatar || defaultAvatarImage
+    storytellerAvatar.value = user.avatar || themedDefaultAvatarImage.value
   }
 
   async function loadStorytellerInfo() {
@@ -778,7 +841,7 @@ export function usePlayRoom({
   }
 
   function handleStorytellerAvatarError() {
-    storytellerAvatar.value = defaultAvatarImage
+    storytellerAvatar.value = themedDefaultAvatarImage.value
   }
 
   function handleRoomScriptImageError() {
@@ -1150,6 +1213,7 @@ export function usePlayRoom({
     applyRoomNightInfoSeatIds([])
     applyRoomFabled([])
     roomSeatRoleRevealMap.value = {}
+    roomSeatReminderTokens.value = {}
     connectedMemberIds = new Set()
     hasPresenceRoster = false
     stopRoomTimerTicker()
@@ -1174,6 +1238,7 @@ export function usePlayRoom({
       applyRoomStatus(event?.status)
       applyRoomGameUuid(event?.game_uuid)
       applyRoomNomination(event?.nomination ?? null)
+      roomSeatReminderTokens.value = {}
       const tableStateApplied = applyRoomTableState(event?.table_state)
       if (!tableStateApplied) {
         applyRoomMarkedSeatIds(event?.marked_seat_ids, event?.marked_seat_id)
@@ -1681,6 +1746,25 @@ export function usePlayRoom({
     }
   }
 
+  async function updateRoomSeatReminderTokensOnServer(seatId, reminderTokens) {
+    if (!authStore.isAuthenticated || !isStorytellerUser.value) return null
+    const identifier = roomIdentifier.value
+    const normalizedSeatId = Number(seatId)
+    if (!identifier || !Number.isInteger(normalizedSeatId) || normalizedSeatId < 1 || normalizedSeatId > MAX_TABLE_SEAT_ID) return null
+
+    try {
+      const { data } = await apiClient.patch(`/rooms/${encodeURIComponent(identifier)}/reminder-tokens`, {
+        seat_id: normalizedSeatId,
+        reminder_tokens: Array.isArray(reminderTokens) ? reminderTokens.map((token, index) => normalizeReminderToken(token, index)).filter(Boolean) : [],
+      })
+      applyRoomTableState(data?.data?.table_state)
+      return roomSeatReminderTokens.value[normalizedSeatId] ?? []
+    } catch {
+      await loadRoomPresence({ silent: true })
+      return null
+    }
+  }
+
   async function loadAvailableScripts(options = {}) {
     const { force = false } = options
 
@@ -1688,7 +1772,7 @@ export function usePlayRoom({
       return availableScripts.value
     }
 
-    if (!force && availableScripts.value.length > 0) {
+    if (!force && Array.isArray(availableScripts.value) && availableScripts.value.length > 0) {
       return availableScripts.value
     }
 
@@ -1701,13 +1785,30 @@ export function usePlayRoom({
 
       const nextScripts = Array.isArray(data?.data) ? data.data : []
       availableScripts.value = nextScripts
+        .filter((script) => script && script.is_community !== true)
         .map((script) => mapAvailableScript(script))
         .filter((script) => script && typeof script === 'object')
+
+      try {
+        const favoritesResponse = await apiClient.get('/me/favorite-scripts')
+        const favoriteIds = new Set(
+          Array.isArray(favoritesResponse?.data?.data?.script_ids)
+            ? favoritesResponse.data.data.script_ids.map(Number)
+            : [],
+        )
+        favoriteScripts.value = nextScripts
+          .filter((script) => script && script.is_community === true && favoriteIds.has(Number(script.id)))
+          .map((script) => mapAvailableScript(script))
+          .filter((script) => script && typeof script === 'object')
+      } catch {
+        favoriteScripts.value = []
+      }
 
       return availableScripts.value
     } catch {
       if (force) {
         availableScripts.value = []
+        favoriteScripts.value = []
       }
 
       return availableScripts.value
@@ -2490,12 +2591,14 @@ export function usePlayRoom({
     storytellerAvatar,
     roomScript,
     roomScriptRoles,
+    roomScriptReminderRoles,
     roomScriptImageFailed,
     roomTimer,
     roomNomination,
     roomMarkedSeatIds,
     roomDeadSeatIds,
     roomDeadVoteUsedSeatIds,
+    roomSeatReminderTokens,
     roomNightInfoSeatIds,
     roomFabled,
     roomStatus,
@@ -2503,6 +2606,7 @@ export function usePlayRoom({
     roomTimerDisplaySeconds,
     roomTimerFormatted,
     availableScripts,
+    favoriteScripts,
     availableTravelers,
     availableFabled,
     isStorytellerUser,
@@ -2534,6 +2638,7 @@ export function usePlayRoom({
     toggleDeadVoteOnServer,
     updateRoomSeatIdsOnServer,
     updateRoomSeatTokenRolesOnServer,
+    updateRoomSeatReminderTokensOnServer,
     markRoomNightInfoSeatId,
     takeSeat,
     leaveSeatOnServer,

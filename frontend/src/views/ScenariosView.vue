@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import apiClient from '@/lib/api'
 import { useAuthStore } from '@/stores/auth'
@@ -11,10 +11,13 @@ const router = useRouter()
 const authStore = useAuthStore()
 
 const scripts = ref([])
+const favoriteScriptIds = ref(new Set())
 const loading = ref(true)
 const errorMessage = ref('')
 const search = ref('')
 const category = ref('all')
+const currentPage = ref(1)
+const pageSize = 12
 const sortBy = ref('newest')
 const sortMenuOpen = ref(false)
 const sortMenuRef = ref(null)
@@ -26,17 +29,22 @@ const filters = computed(() => [
   { id: 'builds', label: 'Базовые' },
   { id: 'custom', label: 'Авторские' },
   ...(isAuthenticated.value ? [{ id: 'mine', label: 'Мои сценарии' }] : []),
+  ...(isAuthenticated.value ? [{ id: 'favorites', label: 'Избранное' }] : []),
 ])
 
 const sortOptions = [
   { id: 'newest', label: 'Сначала новые' },
   { id: 'name', label: 'По названию' },
   { id: 'roles', label: 'Больше ролей' },
+  { id: 'discussed', label: 'По обсуждаемым' },
+  { id: 'likes', label: 'По лайкам' },
+  { id: 'favorites', label: 'По избранным' },
 ]
 
 const filteredScripts = computed(() => {
   const term = search.value.trim().toLocaleLowerCase('ru')
   const filtered = scripts.value.filter((script) => {
+    if (category.value === 'favorites' && !favoriteScriptIds.value.has(script.id)) return false
     if (category.value === 'mine' && Number(script.creator?.id) !== Number(authStore.user?.id)) return false
     if (category.value === 'official' && script.isCommunity) return false
     if (category.value === 'custom' && (!script.isCommunity || script.customRolesCount === 0)) return false
@@ -53,19 +61,32 @@ const filteredScripts = computed(() => {
   return filtered.sort((left, right) => {
     if (sortBy.value === 'name') return left.name.localeCompare(right.name, 'ru')
     if (sortBy.value === 'roles') return right.rolesCount - left.rolesCount
+    if (sortBy.value === 'discussed') return right.commentsCount - left.commentsCount
+    if (sortBy.value === 'likes') return right.likesCount - left.likesCount
+    if (sortBy.value === 'favorites') return right.favoritesCount - left.favoritesCount
     return new Date(right.createdAt || 0) - new Date(left.createdAt || 0)
   })
 })
 
 const communityCount = computed(() => scripts.value.filter((script) => script.isCommunity).length)
+const pageCount = computed(() => Math.ceil(filteredScripts.value.length / pageSize))
+const pagedScripts = computed(() => {
+  const start = (currentPage.value - 1) * pageSize
+  return filteredScripts.value.slice(start, start + pageSize)
+})
 const currentSortLabel = computed(() => sortOptions.find((option) => option.id === sortBy.value)?.label || sortOptions[0].label)
 const filterCounts = computed(() => ({
   all: scripts.value.length,
   official: scripts.value.filter((script) => !script.isCommunity).length,
   custom: scripts.value.filter((script) => script.isCommunity && script.customRolesCount > 0).length,
   builds: scripts.value.filter((script) => script.isCommunity && script.customRolesCount === 0).length,
+  favorites: favoriteScriptIds.value.size,
   mine: scripts.value.filter((script) => Number(script.creator?.id) === Number(authStore.user?.id)).length,
 }))
+
+watch([search, category, sortBy], () => {
+  currentPage.value = 1
+})
 
 function normalizeScript(script) {
   const teams = script?.team_counts && typeof script.team_counts === 'object' ? script.team_counts : {}
@@ -80,6 +101,9 @@ function normalizeScript(script) {
     isCommunity: Boolean(script?.is_community),
     creator: script?.creator || null,
     rolesCount: Number(script?.roles_count || 0),
+    likesCount: Number(script?.likes_count || 0),
+    commentsCount: Number(script?.comments_count || 0),
+    favoritesCount: Number(script?.favorites_count || 0),
     customRolesCount: Number(script?.custom_roles_count || 0),
     teamCounts: teams,
     createdAt: String(script?.created_at || ''),
@@ -104,9 +128,20 @@ async function fetchScripts() {
   try {
     const { data } = await apiClient.get('/scripts', { params: { _t: Date.now() } })
     scripts.value = (Array.isArray(data?.data) ? data.data : []).map(normalizeScript)
+    favoriteScriptIds.value = new Set()
+    if (isAuthenticated.value) {
+      try {
+        const favoritesResponse = await apiClient.get('/me/favorite-scripts')
+        const ids = favoritesResponse?.data?.data?.script_ids
+        favoriteScriptIds.value = new Set(Array.isArray(ids) ? ids.map(Number) : [])
+      } catch {
+        favoriteScriptIds.value = new Set()
+      }
+    }
   } catch (error) {
     errorMessage.value = errorFrom(error, 'Не удалось загрузить сценарии.')
     scripts.value = []
+    favoriteScriptIds.value = new Set()
   } finally {
     loading.value = false
   }
@@ -229,7 +264,7 @@ onBeforeUnmount(() => {
             v-for="filter in filters"
             :key="filter.id"
             type="button"
-            :class="{ 'is-active': category === filter.id }"
+            :class="{ 'is-active': category === filter.id, 'is-pushed-right': filter.id === 'favorites' }"
             :aria-pressed="category === filter.id"
             @click="category = filter.id"
           >
@@ -248,7 +283,7 @@ onBeforeUnmount(() => {
           <button type="button" @click="fetchScripts">Попробовать снова</button>
         </div>
         <div v-else-if="filteredScripts.length" class="scenario-grid">
-          <article v-for="(script, index) in filteredScripts" :key="script.id" class="scenario-card" :style="{ '--card-index': index }">
+          <article v-for="(script, index) in pagedScripts" :key="script.id" class="scenario-card" :style="{ '--card-index': index }">
             <button class="scenario-card-art" type="button" :aria-label="`Открыть сценарий ${script.name}`" @click="router.push({ name: 'scenario-detail', params: { id: script.id } })">
               <img v-if="script.coverImage" :src="script.coverImage" :alt="''" loading="lazy">
               <span v-else class="scenario-art-fallback"><i class="ri-moon-clear-line" aria-hidden="true"></i></span>
@@ -256,7 +291,11 @@ onBeforeUnmount(() => {
               <span class="scenario-art-chip" :class="script.isCommunity ? 'is-community' : 'is-official'">
                 {{ script.isCommunity ? 'От игроков' : 'Базовый набор' }}
               </span>
-              <span class="scenario-art-open"><i class="ri-arrow-up-right-line" aria-hidden="true"></i></span>
+              <span v-if="script.isCommunity" class="scenario-card-social" aria-label="Оценки, обсуждение и избранное">
+                <span :aria-label="`Лайки: ${script.likesCount}`"><i class="ri-heart-line" aria-hidden="true"></i>{{ script.likesCount }}</span>
+                <span :aria-label="`Комментарии: ${script.commentsCount}`"><i class="ri-chat-3-line" aria-hidden="true"></i>{{ script.commentsCount }}</span>
+                <span :aria-label="`В избранном: ${script.favoritesCount}`"><i class="ri-bookmark-line" aria-hidden="true"></i>{{ script.favoritesCount }}</span>
+              </span>
             </button>
 
             <div class="scenario-card-body">
@@ -288,11 +327,33 @@ onBeforeUnmount(() => {
         </div>
         <div v-else class="scenario-state is-empty">
           <i class="ri-search-eye-line" aria-hidden="true"></i>
-          <strong>{{ search ? 'Ничего не нашлось' : 'Здесь пока тихо' }}</strong>
-          <span>{{ search ? 'Попробуй изменить запрос или выбрать другой раздел.' : 'Поделись первым сценарием, который создало сообщество.' }}</span>
+          <strong>{{ search ? 'Ничего не нашлось' : category === 'favorites' ? 'Избранное пока пусто' : 'Здесь пока тихо' }}</strong>
+          <span>{{ search ? 'Попробуй изменить запрос или выбрать другой раздел.' : category === 'favorites' ? 'Добавляй понравившиеся сценарии в избранное, чтобы быстро находить их здесь.' : 'Поделись первым сценарием, который создало сообщество.' }}</span>
           <button v-if="search" type="button" @click="search = ''; category = 'all'">Сбросить фильтры</button>
+          <button v-else-if="category === 'favorites'" type="button" class="scenario-empty-action" @click="category = 'all'">Все сценарии</button>
           <button v-else type="button" class="scenario-empty-action" @click="requestUpload">Опубликовать сценарий</button>
         </div>
+
+        <nav v-if="!loading && !errorMessage && pageCount > 1" class="scenario-pagination" aria-label="Страницы сценариев">
+          <button type="button" aria-label="Предыдущая страница" :disabled="currentPage === 1" @click="currentPage--">
+            <i class="ri-arrow-left-s-line" aria-hidden="true"></i>
+          </button>
+          <button
+            v-for="pageNumber in pageCount"
+            :key="pageNumber"
+            type="button"
+            :aria-label="`Страница ${pageNumber}`"
+            :aria-current="currentPage === pageNumber ? 'page' : undefined"
+            :class="{ 'is-active': currentPage === pageNumber }"
+            @click="currentPage = pageNumber"
+          >
+            {{ pageNumber }}
+          </button>
+          <button type="button" aria-label="Следующая страница" :disabled="currentPage === pageCount" @click="currentPage++">
+            <i class="ri-arrow-right-s-line" aria-hidden="true"></i>
+          </button>
+          <span>Показано {{ pagedScripts.length }} из {{ filteredScripts.length }}</span>
+        </nav>
       </section>
     </div>
 

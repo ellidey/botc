@@ -38,6 +38,16 @@
   isolation: isolate;
 }
 
+.scenario-favorite-control {
+  position: absolute;
+  z-index: 2;
+  top: 22px;
+  right: 22px;
+  display: grid;
+  justify-items: end;
+  gap: 5px;
+}
+
 .scenario-detail-cover,
 .scenario-detail-cover-shade {
   position: absolute;
@@ -103,6 +113,7 @@
 
 .scenario-detail-hero-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 16px;
   margin-top: 22px;
@@ -115,6 +126,289 @@
   color: rgba(255, 255, 255, .82);
   font-size: 13px;
 }
+
+.scenario-like-button {
+  min-height: 40px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 13px;
+  border: 1px solid rgba(255, 255, 255, .26);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, .1);
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  backdrop-filter: blur(10px);
+  transition: background .18s ease, transform .18s ease, border-color .18s ease;
+}
+
+.scenario-like-button:hover:not(:disabled) {
+  transform: translateY(-1px);
+  background: rgba(255, 255, 255, .2);
+}
+
+.scenario-like-button.is-active {
+  border-color: rgba(255, 145, 166, .62);
+  background: rgba(218, 67, 99, .28);
+}
+
+.scenario-like-button.is-active i { color: #ffb1c0; }
+.scenario-like-button:disabled { opacity: .62; cursor: wait; }
+.scenario-like-button > span { min-width: 18px; text-align: center; }
+.scenario-social-error { margin: 8px 0 0; color: #ffc5c5; font-size: 12px; }
+
+.scenario-comments {
+  display: grid;
+  gap: 18px;
+  margin-top: 36px;
+  padding: clamp(20px, 3vw, 30px);
+  border: 1px solid var(--color-border);
+  border-radius: 22px;
+  background: rgba(var(--color-surface-rgb), .52);
+}
+
+.scenario-comments-heading h2 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 5px 0 0;
+  font-size: clamp(22px, 3vw, 30px);
+  letter-spacing: -.035em;
+}
+
+.scenario-comments-heading h2 > span {
+  min-width: 25px;
+  height: 25px;
+  display: inline-grid;
+  place-items: center;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--ui-inset);
+  color: var(--color-text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.scenario-comments-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--color-accent);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.scenario-comment-form {
+  display: grid;
+  gap: 6px;
+  padding: 11px;
+  border: 1px solid var(--color-border);
+  border-radius: 16px;
+  background: var(--ui-inset);
+}
+
+.scenario-comment-field {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+}
+
+.scenario-comment-avatar {
+  width: 38px;
+  height: 38px;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 50%;
+  background: rgba(var(--color-accent-rgb), .13);
+  color: var(--color-text-muted);
+  font-size: 17px;
+}
+
+.scenario-comment-avatar img { width: 100%; height: 100%; object-fit: cover; }
+
+.scenario-comment-field textarea {
+  width: 100%;
+  min-height: 52px;
+  resize: vertical;
+  padding: 5px 2px;
+  border: 0 !important;
+  border-radius: 0;
+  outline: 0 !important;
+  box-shadow: none !important;
+  background: transparent !important;
+  color: var(--color-text);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.scenario-comment-field textarea::placeholder { color: var(--color-text-muted); }
+.scenario-comment-field textarea:focus,
+.scenario-comment-field textarea:focus-visible { border: 0 !important; outline: 0 !important; box-shadow: none !important; }
+
+.scenario-comment-form-footer {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-left: 49px;
+}
+
+.scenario-comment-form-footer > span { color: var(--color-text-muted); font-size: 11px; }
+
+.scenario-comment-form-footer > button {
+  min-height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 11px;
+  background: var(--color-accent);
+  color: var(--color-bg);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: opacity .18s ease, transform .18s ease;
+}
+
+.scenario-comment-form-footer > button:hover:not(:disabled) { transform: translateY(-1px); }
+.scenario-comment-form-footer > button:disabled { opacity: .45; cursor: default; }
+
+.scenario-comment-tools { position: relative; margin-left: auto; }
+
+.scenario-comment-tools .scenario-emoji-toggle {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--color-text-muted);
+  font-size: 19px;
+  cursor: pointer;
+  transition: color .18s ease, background .18s ease, transform .18s ease;
+}
+
+.scenario-comment-tools .scenario-emoji-toggle:hover,
+.scenario-comment-tools .scenario-emoji-toggle[aria-expanded="true"] {
+  background: rgba(var(--color-accent-rgb), .12);
+  color: var(--color-accent);
+}
+
+.scenario-comment-tools .scenario-emoji-toggle:hover { transform: translateY(-1px); }
+
+.scenario-emoji-popover {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 9px);
+  z-index: 30;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: 15px;
+  background: var(--color-surface);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, .2);
+  animation: scenario-emoji-appear .16s ease-out both;
+}
+
+.scenario-emoji-picker {
+  display: block;
+  width: min(330px, calc(100vw - 48px));
+  height: 350px;
+  --background: var(--color-surface);
+  --border-color: var(--color-border);
+  --border-radius: 14px;
+  --button-active-background: rgba(var(--color-accent-rgb), .16);
+  --button-hover-background: rgba(var(--color-accent-rgb), .1);
+  --category-emoji-padding: 7px;
+  --emoji-padding: 5px;
+  --input-border-color: rgba(var(--color-border-rgb), .72);
+  --input-border-radius: 11px;
+  --input-font-color: var(--color-text);
+  --input-placeholder-color: var(--color-text-muted);
+  --outline-color: transparent;
+  --text-color: var(--color-text);
+  --secondary-text-color: var(--color-text-muted);
+}
+
+@keyframes scenario-emoji-appear {
+  from { opacity: 0; transform: translateY(5px) scale(.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.scenario-comment-login {
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 14px;
+  border-radius: 13px;
+  background: var(--ui-inset);
+  color: var(--color-text-muted);
+  font-size: 13px;
+  text-decoration: none;
+  transition: color .18s ease, background .18s ease;
+}
+
+.scenario-comment-login:hover { color: var(--color-text); background: rgba(var(--color-accent-rgb), .1); }
+.scenario-comment-login i { color: var(--color-accent); }
+
+.scenario-comment-list { display: grid; gap: 9px; }
+
+.scenario-comment {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  padding: 14px;
+  border: 1px solid rgba(var(--color-border-rgb), .76);
+  border-radius: 15px;
+  background: rgba(var(--color-surface-rgb), .56);
+}
+
+.scenario-comment-content { min-width: 0; flex: 1 1 auto; }
+
+.scenario-comment-content > header {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.scenario-comment-content > header strong { color: var(--color-text); font-size: 13px; font-weight: 650; }
+.scenario-comment-content > header time { color: var(--color-text-muted); font-size: 11px; }
+
+.scenario-comment-content > header button {
+  width: 28px;
+  height: 28px;
+  display: inline-grid;
+  place-items: center;
+  margin-left: auto;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+  transition: color .18s ease, background .18s ease;
+}
+
+.scenario-comment-content > header button:hover:not(:disabled) { color: var(--color-danger); background: rgba(var(--color-danger-rgb), .1); }
+.scenario-comment-content > header button:disabled { opacity: .5; cursor: wait; }
+.scenario-comment-content > p { margin: 7px 0 0; color: var(--color-text); font-size: 14px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.scenario-comments-state { padding: 18px; color: var(--color-text-muted); font-size: 13px; text-align: center; }
+.scenario-comments-state i { color: var(--color-accent); }
+.scenario-comments-error { margin: 0; color: var(--color-danger); font-size: 12px; }
 
 .scenario-owner-actions {
   display: flex;
@@ -266,6 +560,54 @@
 .scenario-detail-download:disabled {
   opacity: .55;
   cursor: not-allowed;
+}
+
+.scenario-favorite-button {
+  min-height: 40px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 14px;
+  border: 1px solid rgba(255, 255, 255, .3);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, .12);
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  text-decoration: none;
+  cursor: pointer;
+  backdrop-filter: blur(12px);
+  transition: background .18s ease, transform .18s ease, border-color .18s ease;
+}
+
+.scenario-favorite-button:hover:not(:disabled) {
+  transform: translateY(-2px);
+  background: rgba(255, 255, 255, .22);
+}
+
+.scenario-favorite-button.is-active {
+  border-color: rgba(255, 145, 166, .62);
+  background: rgba(218, 67, 99, .28);
+}
+
+.scenario-favorite-button.is-active i {
+  color: #ffb1c0;
+}
+
+.scenario-favorite-button:disabled {
+  opacity: .6;
+  cursor: wait;
+}
+
+.scenario-favorite-error {
+  max-width: min(340px, calc(100vw - 64px));
+  margin: 0;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: rgba(8, 10, 16, .72);
+  color: #ffc5c5;
+  font-size: 12px;
 }
 
 .scenario-detail-groups {
@@ -468,7 +810,12 @@
   }
 
   .scenario-detail-hero-content {
-    padding: 24px 21px;
+    padding: 82px 21px 24px;
+  }
+
+  .scenario-favorite-control {
+    top: 14px;
+    right: 14px;
   }
 
   .scenario-role-grid {
@@ -483,6 +830,7 @@
 @media (prefers-reduced-motion: reduce) {
   .scenario-detail-back,
   .scenario-detail-download,
+  .scenario-favorite-button,
   .scenario-role-card {
     transition: none;
   }

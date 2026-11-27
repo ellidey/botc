@@ -8,11 +8,11 @@
     "description": "В начале игры вы узнаёте одного доброго игрока.",
     "image": "/images/scripts/roles/experimental/steward_g.webp",
     "first_night": null,
-    "first_night_reminder": "Point to the player marked *KNOW*.",
+    "first_night_reminder": "Укажите на игрока с жетоном *ЗНАЕТ*.",
     "other_night": null,
     "other_night_reminder": null,
     "reminders": [
-      "Know"
+      "Знает"
     ],
     "reminders_global": null,
     "setup": false,
@@ -27,12 +27,12 @@
     "description": "В начале игры вы узнаёте двух игроков, которые не являются Демоном.",
     "image": "/images/scripts/roles/experimental/knight_g.webp",
     "first_night": null,
-    "first_night_reminder": "Point to the 2 players marked *KNOW*.",
+    "first_night_reminder": "Укажите на двух игроков с жетоном *ЗНАЕТ*.",
     "other_night": null,
     "other_night_reminder": null,
     "reminders": [
-      "Know",
-      "Know"
+      "Знает",
+      "Знает"
     ],
     "reminders_global": null,
     "setup": false,
@@ -47,13 +47,13 @@
     "description": "В начале игры вы узнаёте трёх игроков. Ровно один из них — злой.",
     "image": "/images/scripts/roles/experimental/noble_g.webp",
     "first_night": null,
-    "first_night_reminder": "Point to the 3 players marked *KNOW*.",
+    "first_night_reminder": "Укажите на трёх игроков с жетоном *ЗНАЕТ*.",
     "other_night": null,
     "other_night_reminder": null,
     "reminders": [
-      "Know",
-      "Know",
-      "Know"
+      "Знает",
+      "Знает",
+      "Знает"
     ],
     "reminders_global": null,
     "setup": false,
@@ -68,7 +68,7 @@
     "description": "В начале игры вы узнаёте, с какой стороны от вас находится ближайший злой игрок: по часовой стрелке или против. Если расстояние одинаковое, информация выбирается произвольно.",
     "image": "/images/scripts/roles/experimental/shugenja_g.webp",
     "first_night": null,
-    "first_night_reminder": "Point clockwise or anticlockwise.",
+    "first_night_reminder": "Укажите по часовой стрелке или против.",
     "other_night": null,
     "other_night_reminder": null,
     "reminders": null,
@@ -85,12 +85,12 @@
     "description": "В начале игры вы узнаёте одного Горожанина, который есть в игре. Если вы были безумны, считая себя этим персонажем, после его смерти вы получаете его способность.",
     "image": "/images/scripts/roles/experimental/pixie_g.webp",
     "first_night": null,
-    "first_night_reminder": "Show the Townsfolk character token marked *MAD*.",
+    "first_night_reminder": "Покажите жетон Горожанина с отметкой *БЕЗУМЕН*.",
     "other_night": null,
     "other_night_reminder": null,
     "reminders": [
-      "Mad",
-      "Has Ability"
+      "Безумен",
+      "Есть способность"
     ],
     "reminders_global": null,
     "setup": false,
@@ -105,11 +105,11 @@
     "description": "В начале игры вы узнаёте одного злого игрока. Если он умирает, этой ночью вы узнаёте другого злого игрока. [Один Горожанин — злой]",
     "image": "/images/scripts/roles/experimental/bountyhunter_g.webp",
     "first_night": null,
-    "first_night_reminder": "Point to the player marked *KNOW*. ",
+    "first_night_reminder": "Укажите на игрока с жетоном *ЗНАЕТ*.",
     "other_night": null,
-    "other_night_reminder": "If the player marked *KNOW* died today or tonight, point to the new player marked *KNOW*.",
+    "other_night_reminder": "Если отмеченный жетоном *ЗНАЕТ* игрок умер сегодня или этой ночью, укажите на нового игрока с этой отметкой.",
     "reminders": [
-      "Know"
+      "Знает"
     ],
     "reminders_global": null,
     "setup": true,
@@ -124,9 +124,9 @@
     "description": "Каждую ночь вы узнаёте, с каким игроком, по мнению Рассказчика, вам важнее всего поговорить.",
     "image": "/images/scripts/roles/experimental/highpriestess_g.webp",
     "first_night": null,
-    "first_night_reminder": "Point to a player.",
+    "first_night_reminder": "Укажите на игрока.",
     "other_night": null,
-    "other_night_reminder": "Point to a player.",
+    "other_night_reminder": "Укажите на игрока.",
     "reminders": null,
     "reminders_global": null,
     "setup": false,
@@ -141,11 +141,11 @@
     "description": "Каждую ночь вы узнаёте игрока, тип персонажа которого отличается от типа, узнанного прошлой ночью. [+0 или +1 Изгой]",
     "image": "/images/scripts/roles/experimental/balloonist_g.webp",
     "first_night": null,
-    "first_night_reminder": "Point to any player. :reminder:",
+    "first_night_reminder": "Укажите на любого игрока. :reminder:",
     "other_night": null,
-    "other_night_reminder": "Point to a player with a different character type to the previously shown player. :reminder:",
+    "other_night_reminder": "Укажите на игрока с другим типом персонажа, чем у игрока, показанного прошлой ночью. :reminder:",
     "reminders": [
-      "Know"
+      "Знает"
     ],
     "reminders_global": null,
     "setup": true,
@@ -160,9 +160,9 @@
     "description": "Каждую ночь вы узнаёте, какая команда, по мнению Рассказчика, побеждает: добро, зло или ни одна из них.",
     "image": "/images/scripts/roles/experimental/general_g.webp",
     "first_night": null,
-    "first_night_reminder": "Give a thumb signal.",
+    "first_night_reminder": "Подайте сигнал большим пальцем.",
     "other_night": null,
-    "other_night_reminder": "Give a thumb signal.",
+    "other_night_reminder": "Подайте сигнал большим пальцем.",
     "reminders": null,
     "reminders_global": null,
     "setup": false,
@@ -177,13 +177,13 @@
     "description": "Каждую ночь выберите игрока: если это Приспешник, он узнаёт об этом. Все выбранные Приспешники теряют способность.",
     "image": "/images/scripts/roles/experimental/preacher_g.webp",
     "first_night": null,
-    "first_night_reminder": "The Preacher chooses a player. :reminder: If they chose a Minion: Put the Preacher to sleep. Wake the target. Show the *THIS CHARACTER SELECTED YOU* & Preacher tokens.",
+    "first_night_reminder": "Проповедник выбирает игрока. :reminder: Если он выбрал Приспешника, уложите Проповедника спать. Разбудите цель. Покажите жетоны *ЭТОТ ПЕРСОНАЖ ВЫБРАЛ ВАС* и Проповедника.",
     "other_night": null,
-    "other_night_reminder": "The Preacher chooses a player. :reminder: If they chose a Minion: Put the Preacher to sleep. Wake the target. Show the *THIS CHARACTER SELECTED YOU* & Preacher tokens.",
+    "other_night_reminder": "Проповедник выбирает игрока. :reminder: Если он выбрал Приспешника, уложите Проповедника спать. Разбудите цель. Покажите жетоны *ЭТОТ ПЕРСОНАЖ ВЫБРАЛ ВАС* и Проповедника.",
     "reminders": [
-      "No Ability",
-      "No Ability",
-      "No Ability"
+      "Нет способности",
+      "Нет способности",
+      "Нет способности"
     ],
     "reminders_global": null,
     "setup": false,
@@ -198,11 +198,11 @@
     "description": "Каждую ночь выберите игрока: вы узнаёте его мировоззрение. [+0–2 Деревенских дурачка; один из дополнительных Дурачков пьян]",
     "image": "/images/scripts/roles/experimental/villageidiot_g.webp",
     "first_night": null,
-    "first_night_reminder": "If there are multiple Village Idiots, mark one as *DRUNK*. :reminder: Wake the Village Idiots one at a time to choose a player. Give a thumb signal.",
+    "first_night_reminder": "Если в игре несколько Деревенских дурачков, отметьте одного как *ПЬЯН*. :reminder: Будите Деревенских дурачков по одному, чтобы они выбрали игрока. Подайте сигнал большим пальцем.",
     "other_night": null,
-    "other_night_reminder": "Wake the Village Idiots one at a time to choose a player. Give a thumb signal.",
+    "other_night_reminder": "Будите Деревенских дурачков по одному, чтобы они выбрали игрока. Подайте сигнал большим пальцем.",
     "reminders": [
-      "Drunk"
+      "Пьян"
     ],
     "reminders_global": null,
     "setup": true,
@@ -217,9 +217,9 @@
     "description": "Каждую ночь, если мёртвых игроков столько же, сколько живых, или больше, вы узнаёте одного живого персонажа. Демон знает, что вы — Король.",
     "image": "/images/scripts/roles/experimental/king_g.webp",
     "first_night": null,
-    "first_night_reminder": "Wake the Demon: Show the *THIS PLAYER IS* & King tokens, then point to the King.",
+    "first_night_reminder": "Разбудите Демона: покажите жетоны *ЭТОТ ИГРОК* и Короля, затем укажите на Короля.",
     "other_night": null,
-    "other_night_reminder": "If the dead equal or outnumber the living, show the character token of a living player.",
+    "other_night_reminder": "Если мёртвых не меньше, чем живых, покажите жетон персонажа одного из живых игроков.",
     "reminders": null,
     "reminders_global": null,
     "setup": false,
@@ -234,9 +234,9 @@
     "description": "Каждую ночь вы принимаете мировоззрение одного из живых соседей. Если все добрые игроки решат вступить в ваш культ, ваша команда побеждает.",
     "image": "/images/scripts/roles/experimental/cultleader_g.webp",
     "first_night": null,
-    "first_night_reminder": "The Cult Leader might change alignment. If so, show the *YOU ARE* info token & give a thumb signal.",
+    "first_night_reminder": "Мировоззрение Лидера культа может измениться. Если это произошло, покажите жетон *ВЫ* и подайте сигнал большим пальцем.",
     "other_night": null,
-    "other_night_reminder": "The Cult Leader might change alignment. If so, show the *YOU ARE* info token & give a thumb signal.",
+    "other_night_reminder": "Мировоззрение Лидера культа может измениться. Если это произошло, покажите жетон *ВЫ* и подайте сигнал большим пальцем.",
     "reminders": null,
     "reminders_global": null,
     "setup": false,
@@ -253,10 +253,10 @@
     "first_night": null,
     "first_night_reminder": null,
     "other_night": null,
-    "other_night_reminder": "The Acrobat chooses a player. :reminder:",
+    "other_night_reminder": "Акробат выбирает игрока. :reminder:",
     "reminders": [
-      "Dead",
-      "Chosen"
+      "Умер",
+      "Выбран"
     ],
     "reminders_global": null,
     "setup": false,
@@ -273,10 +273,10 @@
     "first_night": null,
     "first_night_reminder": null,
     "other_night": null,
-    "other_night_reminder": "The Lycanthrope chooses a player. :reminder:",
+    "other_night_reminder": "Ликантроп выбирает игрока. :reminder:",
     "reminders": [
-      "Faux Paw",
-      "Dead"
+      "Ложный след",
+      "Умер"
     ],
     "reminders_global": null,
     "setup": false,
@@ -308,11 +308,11 @@
     "description": "Один раз за игру ночью выберите, какие Приспешники или какой Демон будут в игре.",
     "image": "/images/scripts/roles/experimental/engineer_g.webp",
     "first_night": null,
-    "first_night_reminder": "The Engineer might choose Minions or Demons. Put the Engineer to sleep. Wake the target(s) one at a time. Show the *YOU ARE* info token & their new character token. :reminder:",
+    "first_night_reminder": "Инженер может выбрать Приспешников или Демонов. Уложите Инженера спать. Будите выбранных игроков по одному. Покажите жетон *ВЫ* и новый жетон персонажа. :reminder:",
     "other_night": null,
-    "other_night_reminder": "The Engineer might choose Minions or Demons. Put the Engineer to sleep. Wake the target(s) one at a time. Show the *YOU ARE* info token & their new character token. :reminder:",
+    "other_night_reminder": "Инженер может выбрать Приспешников или Демонов. Уложите Инженера спать. Будите выбранных игроков по одному. Покажите жетон *ВЫ* и новый жетон персонажа. :reminder:",
     "reminders": [
-      "No Ability"
+      "Нет способности"
     ],
     "reminders_global": null,
     "setup": false,
@@ -327,11 +327,11 @@
     "description": "Один раз за игру ночью выберите игрока: он узнаёт, что вы — Ночной страж.",
     "image": "/images/scripts/roles/experimental/nightwatchman_g.webp",
     "first_night": null,
-    "first_night_reminder": "The Nightwatchman might choose a player. Put the Nightwatchman to sleep. Wake the target. Show the *THIS PLAYER IS* & Nightwatchman tokens, then point to the Nightwatchman. :reminder:",
+    "first_night_reminder": "Ночной страж может выбрать игрока. Уложите Ночного стража спать. Разбудите цель. Покажите жетоны *ЭТОТ ИГРОК* и Ночного стража, затем укажите на Ночного стража. :reminder:",
     "other_night": null,
-    "other_night_reminder": "The Nightwatchman might choose a player. Put the Nightwatchman to sleep. Wake the target. Show the *THIS PLAYER IS* & Nightwatchman tokens, then point to the Nightwatchman. :reminder:",
+    "other_night_reminder": "Ночной страж может выбрать игрока. Уложите Ночного стража спать. Разбудите цель. Покажите жетоны *ЭТОТ ИГРОК* и Ночного стража, затем укажите на Ночного стража. :reminder:",
     "reminders": [
-      "No Ability"
+      "Нет способности"
     ],
     "reminders_global": null,
     "setup": false,
@@ -346,11 +346,11 @@
     "description": "Один раз за игру ночью выберите живого игрока: если это Дева, она становится Горожанином, которого нет в игре. [+Дева]",
     "image": "/images/scripts/roles/experimental/huntsman_g.webp",
     "first_night": null,
-    "first_night_reminder": "The Huntsman might choose a player. :reminder: If they chose the Damsel: Put the Huntsman to sleep. Wake the target. Show the *YOU ARE* info token & their new character token.",
+    "first_night_reminder": "Охотник может выбрать игрока. :reminder: Если он выбрал Деву, уложите Охотника спать. Разбудите цель. Покажите жетон *ВЫ* и новый жетон персонажа.",
     "other_night": null,
-    "other_night_reminder": "The Huntsman might choose a player. :reminder: If they chose the Damsel: Put the Huntsman to sleep. Wake the target. Show the *YOU ARE* info token & their new character token.",
+    "other_night_reminder": "Охотник может выбрать игрока. :reminder: Если он выбрал Деву, уложите Охотника спать. Разбудите цель. Покажите жетон *ВЫ* и новый жетон персонажа.",
     "reminders": [
-      "No Ability"
+      "Нет способности"
     ],
     "reminders_global": null,
     "setup": true,
@@ -369,7 +369,7 @@
     "other_night": null,
     "other_night_reminder": null,
     "reminders": [
-      "No Ability"
+      "Нет способности"
     ],
     "reminders_global": null,
     "setup": false,
@@ -386,9 +386,9 @@
     "first_night": null,
     "first_night_reminder": null,
     "other_night": null,
-    "other_night_reminder": "If the Princess nominated the player who was executed today, wake the Demon as normal, but no one dies to the Demon's ability. :reminder:",
+    "other_night_reminder": "Если Принцесса выдвинула на казнь игрока, которого сегодня казнили, разбудите Демона как обычно, но его способность не убьёт игрока. :reminder:",
     "reminders": [
-      "Doesn't Kill"
+      "Не убивает"
     ],
     "reminders_global": null,
     "setup": false,
@@ -403,12 +403,12 @@
     "description": "Вы обладаете способностью Приспешника. Используя её, вы можете получить подсказку Рассказчика выбрать иначе.",
     "image": "/images/scripts/roles/experimental/alchemist_g.webp",
     "first_night": null,
-    "first_night_reminder": "Show the *YOU ARE* info token and a Minion token.",
+    "first_night_reminder": "Покажите жетон *ВЫ* и жетон Приспешника.",
     "other_night": null,
     "other_night_reminder": null,
     "reminders": null,
     "reminders_global": [
-      "Is The Alchemist"
+      "Алхимик"
     ],
     "setup": false,
     "special": null
@@ -426,8 +426,8 @@
     "other_night": null,
     "other_night_reminder": null,
     "reminders": [
-      "Poisoned",
-      "Lunch"
+      "Отравлен",
+      "Обед"
     ],
     "reminders_global": null,
     "setup": false,
@@ -442,9 +442,9 @@
     "description": "Вы не знаете свою способность. Каждый день тайно попытайтесь угадать её: вы узнаёте, насколько близко подошли к ответу.",
     "image": "/images/scripts/roles/experimental/amnesiac_g.webp",
     "first_night": null,
-    "first_night_reminder": "Do whatever needs to be done to satisfy the Amnesiac's ability.",
+    "first_night_reminder": "Сделайте всё необходимое для выполнения способности Амнезика.",
     "other_night": null,
-    "other_night_reminder": "Do whatever needs to be done to satisfy the Amnesiac's ability.",
+    "other_night_reminder": "Сделайте всё необходимое для выполнения способности Амнезика.",
     "reminders": [
       "?",
       "?",
@@ -465,7 +465,7 @@
     "first_night": null,
     "first_night_reminder": null,
     "other_night": null,
-    "other_night_reminder": "If the Farmer died tonight, wake a living good player. Show the *YOU ARE* info token and a Farmer token.",
+    "other_night_reminder": "Если Фермер умер этой ночью, разбудите живого доброго игрока. Покажите жетон *ВЫ* и жетон Фермера.",
     "reminders": null,
     "reminders_global": null,
     "setup": false,
@@ -482,7 +482,7 @@
     "first_night": null,
     "first_night_reminder": null,
     "other_night": null,
-    "other_night_reminder": "If the Demon killed the King, point to the Demon player.",
+    "other_night_reminder": "Если Демон убил Короля, укажите на игрока-Демона.",
     "reminders": null,
     "reminders_global": null,
     "setup": true,
@@ -499,9 +499,9 @@
     "first_night": null,
     "first_night_reminder": null,
     "other_night": null,
-    "other_night_reminder": "If the Banshee was killed by the Demon tonight, announce that the Banshee has died. :reminder:",
+    "other_night_reminder": "Если Банши этой ночью убил Демон, объявите о смерти Банши. :reminder:",
     "reminders": [
-      "Has Ability"
+      "Есть способность"
     ],
     "reminders_global": null,
     "setup": false,
@@ -516,7 +516,7 @@
     "description": "Демон считает вас Приспешником, а Приспешники считают вас Демоном.",
     "image": "/images/scripts/roles/experimental/magician_g.webp",
     "first_night": null,
-    "first_night_reminder": "During Minion Info, point to the Magician and the Demon. During Demon Info, point to the Magician and the Minions.",
+    "first_night_reminder": "Во время информации для Приспешников укажите на Мага и Демона. Во время информации для Демона укажите на Мага и Приспешников.",
     "other_night": null,
     "other_night_reminder": null,
     "reminders": null,
@@ -533,11 +533,11 @@
     "description": "Приспешники и Демон не знают друг друга. Если вы умираете, этой ночью они узнают друг друга.",
     "image": "/images/scripts/roles/experimental/poppygrower_g.webp",
     "first_night": null,
-    "first_night_reminder": "Skip Minion Info and Demon Info. Wake the Demon. Show the *THESE CHARACTERS ARE NOT IN PLAY* token. Show 3 not-in-play good character tokens.",
+    "first_night_reminder": "Пропустите этапы информации для Приспешников и Демона. Разбудите Демона. Покажите жетон *ЭТИХ ПЕРСОНАЖЕЙ НЕТ В ИГРЕ*. Покажите три жетона добрых персонажей, которых нет в игре.",
     "other_night": null,
-    "other_night_reminder": "If the Poppy Grower died today or tonight, wake all Minions. Show the *THIS IS THE DEMON* token. Point to the Demon. Put the Minions to sleep. Wake the Demon. Show the *THESE ARE YOUR MINIONS* token. Point to the Minions.",
+    "other_night_reminder": "Если Маковод умер сегодня или этой ночью, разбудите всех Приспешников. Покажите жетон *ЭТО ДЕМОН*. Укажите на Демона. Уложите Приспешников спать. Разбудите Демона. Покажите жетон *ЭТО ВАШИ ПРИСПЕШНИКИ*. Укажите на Приспешников.",
     "reminders": [
-      "Evil Wakes"
+      "Зло просыпается"
     ],
     "reminders_global": null,
     "setup": false,
@@ -590,11 +590,11 @@
     "description": "В первую ночь выберите игрока, кроме себя: вы принимаете его мировоззрение, но не узнаёте какое. Это происходит, даже если вы пьяны или отравлены.",
     "image": "/images/scripts/roles/experimental/ogre_g.webp",
     "first_night": null,
-    "first_night_reminder": "The Ogre chooses a player. :reminder:",
+    "first_night_reminder": "Огр выбирает игрока. :reminder:",
     "other_night": null,
     "other_night_reminder": null,
     "reminders": [
-      "Friend"
+      "Друг"
     ],
     "reminders_global": null,
     "setup": false,
@@ -613,7 +613,7 @@
     "other_night": null,
     "other_night_reminder": null,
     "reminders": [
-      "May Not Nominate"
+      "Не может выдвигать"
     ],
     "reminders_global": null,
     "setup": false,
@@ -630,9 +630,9 @@
     "first_night": null,
     "first_night_reminder": null,
     "other_night": null,
-    "other_night_reminder": "If the Plague Doctor died, the Storyteller gained a Minion ability. If you haven’t done this yet, do so now. :reminder:",
+    "other_night_reminder": "Если Чумной доктор умер, Рассказчик получил способность Приспешника. Если вы ещё этого не сделали, сделайте сейчас. :reminder:",
     "reminders": [
-      "Storyteller Ability"
+      "Способность Рассказчика"
     ],
     "reminders_global": null,
     "setup": false,
@@ -649,9 +649,9 @@
     "first_night": null,
     "first_night_reminder": null,
     "other_night": null,
-    "other_night_reminder": "If the Hatter died, wake the Minions & Demons. Each may choose a new character. If they do, show the *YOU ARE* token & their new character token.",
+    "other_night_reminder": "Если Шляпник умер, разбудите Приспешников и Демонов. Каждый может выбрать нового персонажа. Если выбрал, покажите жетон *ВЫ* и новый жетон персонажа.",
     "reminders": [
-      "Tea Party Tonight"
+      "Чаепитие этой ночью"
     ],
     "reminders_global": null,
     "setup": false,
@@ -700,11 +700,11 @@
     "description": "Все Приспешники знают, что Дева в игре. Если Приспешник публично назовёт вас (один раз), ваша команда проигрывает.",
     "image": "/images/scripts/roles/experimental/damsel_g.webp",
     "first_night": null,
-    "first_night_reminder": "During Minion Info, show the Minions the Damsel token. If you haven't done this yet, do so now. If the Damsel was chosen by the Huntsman, show the *YOU ARE* info token & their new character token.",
+    "first_night_reminder": "Во время информации для Приспешников покажите им жетон Девы. Если вы ещё этого не сделали, сделайте сейчас. Если Охотник выбрал Деву, покажите жетон *ВЫ* и новый жетон персонажа.",
     "other_night": null,
-    "other_night_reminder": "If the Damsel was chosen by the Huntsman, show the *YOU ARE* info token & their new character token.",
+    "other_night_reminder": "Если Охотник выбрал Деву, покажите жетон *ВЫ* и новый жетон персонажа.",
     "reminders": [
-      "Guess Used"
+      "Попытка использована"
     ],
     "reminders_global": null,
     "setup": false,
@@ -719,7 +719,7 @@
     "description": "Каждый Приспешник получает три блефа.",
     "image": "/images/scripts/roles/experimental/snitch_g.webp",
     "first_night": null,
-    "first_night_reminder": "Wake each Minion. Show the *THESE CHARACTERS ARE NOT IN PLAY* token. Show 3 not-in-play character tokens.",
+    "first_night_reminder": "Разбудите каждого Приспешника. Покажите жетон *ЭТИХ ПЕРСОНАЖЕЙ НЕТ В ИГРЕ*. Покажите три жетона персонажей, которых нет в игре.",
     "other_night": null,
     "other_night_reminder": null,
     "reminders": null,
@@ -757,8 +757,8 @@
     "other_night": null,
     "other_night_reminder": null,
     "reminders": [
-      "Drunk",
-      "Guess Used"
+      "Пьян",
+      "Попытка использована"
     ],
     "reminders_global": null,
     "setup": false,
@@ -773,12 +773,12 @@
     "description": "В начале игры вы узнаёте секретное слово. Первый добрый игрок, который произнесёт его, этой ночью становится злым.",
     "image": "/images/scripts/roles/experimental/mezepheles_e.webp",
     "first_night": null,
-    "first_night_reminder": "Show the secret word.",
+    "first_night_reminder": "Покажите секретное слово.",
     "other_night": null,
-    "other_night_reminder": "If a good player said the secret word, wake the player. Show the *YOU ARE* info token & give a thumbs-down. :reminder: :reminder:",
+    "other_night_reminder": "Если добрый игрок произнёс секретное слово, разбудите его. Покажите жетон *ВЫ* и подайте сигнал большим пальцем вниз. :reminder: :reminder:",
     "reminders": [
-      "Turns Evil",
-      "No Ability"
+      "Стал злым",
+      "Нет способности"
     ],
     "reminders_global": null,
     "setup": false,
@@ -793,12 +793,12 @@
     "description": "Каждую ночь выберите двух игроков: завтра первый должен быть безумен, считая второго злым, иначе один или оба могут умереть.",
     "image": "/images/scripts/roles/experimental/harpy_e.webp",
     "first_night": null,
-    "first_night_reminder": "The Harpy chooses 2 players. :reminder: :reminder: Put the Harpy to sleep. Wake the 1st target. Show the *THIS CHARACTER SELECTED YOU* token, the Harpy token, then point to the 2nd target.",
+    "first_night_reminder": "Гарпия выбирает двух игроков. :reminder: :reminder: Уложите Гарпию спать. Разбудите первую цель. Покажите жетон *ЭТОТ ПЕРСОНАЖ ВЫБРАЛ ВАС* и жетон Гарпии, затем укажите на вторую цель.",
     "other_night": null,
-    "other_night_reminder": "The Harpy chooses 2 players. :reminder: :reminder: Put the Harpy to sleep. Wake the 1st target. Show the *THIS CHARACTER SELECTED YOU* token, the Harpy token, then point to the 2nd target.",
+    "other_night_reminder": "Гарпия выбирает двух игроков. :reminder: :reminder: Уложите Гарпию спать. Разбудите первую цель. Покажите жетон *ЭТОТ ПЕРСОНАЖ ВЫБРАЛ ВАС* и жетон Гарпии, затем укажите на вторую цель.",
     "reminders": [
-      "Mad",
-      "2nd"
+      "Безумен",
+      "Второй"
     ],
     "reminders_global": null,
     "setup": false,
@@ -813,11 +813,11 @@
     "description": "Каждую ночь выберите игрока: если вы выдвинете его и его казнят, его команда проигрывает. Все узнают, если вы выбрали нового игрока.",
     "image": "/images/scripts/roles/experimental/fearmonger_e.webp",
     "first_night": null,
-    "first_night_reminder": "The Fearmonger chooses a player. :reminder: Announce that the Fearmonger has chosen a player.",
+    "first_night_reminder": "Сеятель страха выбирает игрока. :reminder: Объявите, что Сеятель страха выбрал игрока.",
     "other_night": null,
-    "other_night_reminder": "The Fearmonger chooses a player. :reminder: If the target is different to last night, announce that the Fearmonger has chosen a player.",
+    "other_night_reminder": "Сеятель страха выбирает игрока. :reminder: Если цель отличается от прошлой ночи, объявите, что Сеятель страха выбрал игрока.",
     "reminders": [
-      "Fear"
+      "Страх"
     ],
     "reminders_global": null,
     "setup": false,
@@ -849,9 +849,9 @@
     "description": "Один раз за игру решите загадать желание. Если оно исполнится, у этого может быть цена, и останется намёк на её природу.",
     "image": "/images/scripts/roles/experimental/wizard_e.webp",
     "first_night": null,
-    "first_night_reminder": "Do whatever needs to be done to satisfy the Wizard's ability.",
+    "first_night_reminder": "Сделайте всё необходимое для выполнения способности Волшебника.",
     "other_night": null,
-    "other_night_reminder": "Do whatever needs to be done to satisfy the Wizard's ability.",
+    "other_night_reminder": "Сделайте всё необходимое для выполнения способности Волшебника.",
     "reminders": [
       "?",
       "?"
@@ -869,12 +869,12 @@
     "description": "В первую ночь посмотрите Гримуар и выберите игрока: он отравлен. Один добрый игрок знает, что Вдова в игре.",
     "image": "/images/scripts/roles/experimental/widow_e.webp",
     "first_night": null,
-    "first_night_reminder": "Show the Grimoire for as long as the Widow needs. The Widow chooses a player. :reminder: Put the Widow to sleep. Wake the player marked *KNOW* & show the Widow token. :reminder:",
+    "first_night_reminder": "Показывайте гримуар Вдове столько, сколько потребуется. Вдова выбирает игрока. :reminder: Уложите Вдову спать. Разбудите игрока с жетоном *ЗНАЕТ* и покажите жетон Вдовы. :reminder:",
     "other_night": null,
     "other_night_reminder": null,
     "reminders": [
-      "Poisoned",
-      "Know"
+      "Отравлен",
+      "Знает"
     ],
     "reminders_global": null,
     "setup": false,
@@ -889,13 +889,13 @@
     "description": "В ночь X все Горожане отравлены до заката. [X Изгоев]",
     "image": "/images/scripts/roles/experimental/xaan_e.webp",
     "first_night": null,
-    "first_night_reminder": "If X is 1, mark the Xaan with the *X* reminder token. :reminder: :reminder:",
+    "first_night_reminder": "Если X равно 1, отметьте Ксаана жетоном *X*. :reminder: :reminder:",
     "other_night": null,
-    "other_night_reminder": "Change the Xaan reminder token to the relevant night. If it is night X, mark the Xaan with the *X* reminder token. :reminder: :reminder:",
+    "other_night_reminder": "Измените жетон Ксаана на соответствующую ночь. Если сейчас ночь X, отметьте Ксаана жетоном *X*. :reminder: :reminder:",
     "reminders": [
-      "Night 1",
-      "Night 2",
-      "Night 3",
+      "Ночь 1",
+      "Ночь 2",
+      "Ночь 3",
       "X"
     ],
     "reminders_global": null,
@@ -911,12 +911,12 @@
     "description": "Вы считаете себя добрым персонажем, но это не так. Демон знает, кто вы. [Вы сосед Демона]",
     "image": "/images/scripts/roles/experimental/marionette_e.webp",
     "first_night": null,
-    "first_night_reminder": "Wake the Demon. Show the *THIS PLAYER IS* & Marionette tokens. Point to the Marionette.",
+    "first_night_reminder": "Разбудите Демона. Покажите жетоны *ЭТОТ ИГРОК* и Марионетки. Укажите на Марионетку.",
     "other_night": null,
     "other_night_reminder": null,
     "reminders": null,
     "reminders_global": [
-      "Is The Marionette"
+      "Марионетка"
     ],
     "setup": true,
     "special": null
@@ -930,9 +930,9 @@
     "description": "Ночью вы можете по желанию открыть глаза. Вы просыпаетесь вместе с другими злыми игроками.",
     "image": "/images/scripts/roles/experimental/wraith_e.webp",
     "first_night": null,
-    "first_night_reminder": "Wake the Wraith whenever other evil players wake.",
+    "first_night_reminder": "Будите Призрака каждый раз, когда просыпаются другие злые игроки.",
     "other_night": null,
-    "other_night_reminder": "Wake the Wraith whenever other evil players wake.",
+    "other_night_reminder": "Будите Призрака каждый раз, когда просыпаются другие злые игроки.",
     "reminders": null,
     "reminders_global": null,
     "setup": false,
@@ -947,13 +947,13 @@
     "description": "Вы получаете три блефа. В третью ночь выберите игрока: он становится злым Демоном на ваш выбор. [Демона нет в игре]",
     "image": "/images/scripts/roles/experimental/summoner_e.webp",
     "first_night": null,
-    "first_night_reminder": "Show the *THESE CHARACTERS ARE NOT IN PLAY* token. Show 3 not-in-play good character tokens.",
+    "first_night_reminder": "Покажите жетон *ЭТИХ ПЕРСОНАЖЕЙ НЕТ В ИГРЕ*. Покажите три жетона добрых персонажей, которых нет в игре.",
     "other_night": null,
-    "other_night_reminder": "Change the Summoner reminder token to the relevant night. :reminder: If it is night 3, the Summoner chooses a player & a Demon character. Put the Summoner to sleep. Wake the target. Show the *YOU ARE* and Demon tokens & give a thumbs-down.",
+    "other_night_reminder": "Измените жетон Призывателя на соответствующую ночь. :reminder: Если сейчас третья ночь, Призыватель выбирает игрока и персонажа-Демона. Уложите Призывателя спать. Разбудите цель. Покажите жетоны *ВЫ* и Демона, затем подайте сигнал большим пальцем вниз.",
     "reminders": [
-      "Night 1",
-      "Night 2",
-      "Night 3"
+      "Ночь 1",
+      "Ночь 2",
+      "Ночь 3"
     ],
     "reminders_global": null,
     "setup": true,
@@ -972,7 +972,7 @@
     "other_night": null,
     "other_night_reminder": null,
     "reminders": [
-      "Claimed"
+      "Назвался"
     ],
     "reminders_global": null,
     "setup": false,
@@ -1004,7 +1004,7 @@
     "description": "Все знают, что вы — Визирь. Днём вы не можете умереть. Если голосовал добрый игрок, вы можете немедленно провести казнь.",
     "image": "/images/scripts/roles/experimental/vizier_e.webp",
     "first_night": null,
-    "first_night_reminder": "Announce which player is the Vizier.",
+    "first_night_reminder": "Объявите, кто из игроков — Визирь.",
     "other_night": null,
     "other_night_reminder": null,
     "reminders": null,
@@ -1021,12 +1021,12 @@
     "description": "Во время голосования все игроки держат глаза закрытыми, а результат голосования остаётся тайным. Каждую ночь решите, будете ли вы пьяны до заката.",
     "image": "/images/scripts/roles/experimental/organgrinder_e.webp",
     "first_night": null,
-    "first_night_reminder": "The Organ Grinder either nods their head yes to be drunk, or shakes their head no to be sober. :reminder:",
+    "first_night_reminder": "Шарманщик кивает, если хочет быть пьяным, или качает головой, если хочет быть трезвым. :reminder:",
     "other_night": null,
-    "other_night_reminder": "The Organ Grinder either nods their head yes to be drunk, or shakes their head no to be sober. :reminder:",
+    "other_night_reminder": "Шарманщик кивает, если хочет быть пьяным, или качает головой, если хочет быть трезвым. :reminder:",
     "reminders": [
-      "About To Die",
-      "Drunk"
+      "Скоро умрёт",
+      "Пьян"
     ],
     "reminders_global": null,
     "setup": false,
@@ -1041,7 +1041,7 @@
     "description": "Демон (даже если он пьян или отравлен) обладает способностью доброго персонажа, которого нет в игре. Вы оба знаете, чья это способность.",
     "image": "/images/scripts/roles/experimental/boffin_e.webp",
     "first_night": null,
-    "first_night_reminder": "Wake the Boffin and the Demon. Show the *THIS CHARACTER SELECTED YOU* & Boffin tokens, then the not-in-play good character token.",
+    "first_night_reminder": "Разбудите Бофина и Демона. Покажите жетоны *ЭТОТ ПЕРСОНАЖ ВЫБРАЛ ВАС* и Бофина, затем жетон доброго персонажа, которого нет в игре.",
     "other_night": null,
     "other_night_reminder": null,
     "reminders": null,
@@ -1058,13 +1058,13 @@
     "description": "В начале игры вы узнаёте секретную фразу. За каждое её публичное произнесение сегодня может умереть игрок.",
     "image": "/images/scripts/roles/experimental/yaggababble_e.webp",
     "first_night": null,
-    "first_night_reminder": "Show the Yaggababble their secret phrase.",
+    "first_night_reminder": "Покажите Ягабабблу его секретную фразу.",
     "other_night": null,
-    "other_night_reminder": "For each time the Yaggababble said their phrase today, a player might die. :reminder:",
+    "other_night_reminder": "За каждое произнесение Ягабабблом своей фразы сегодня может умереть игрок. :reminder:",
     "reminders": [
-      "Dead",
-      "Dead",
-      "Dead"
+      "Умер",
+      "Умер",
+      "Умер"
     ],
     "reminders_global": null,
     "setup": false,
@@ -1079,13 +1079,13 @@
     "description": "Каждую ночь Приспешники выбирают, кто присмотрит за Малышом-монстром и будет считаться Демоном. Каждую ночь* может умереть игрок. [+1 Приспешник]",
     "image": "/images/scripts/roles/experimental/lilmonsta_e.webp",
     "first_night": null,
-    "first_night_reminder": "Wake the Minions. They choose a player. :reminder: Put the Minions to sleep. Wake the target. Show the *YOU ARE* & Lil' Monsta tokens.",
+    "first_night_reminder": "Разбудите Приспешников. Они выбирают игрока. :reminder: Уложите Приспешников спать. Разбудите цель. Покажите жетоны *ВЫ* и Малыша Монстра.",
     "other_night": null,
-    "other_night_reminder": "Wake the Minions. They choose a player. :reminder: Put the Minions to sleep. Wake the target. Show the *YOU ARE* & Lil' Monsta tokens. A player might die. :reminder:",
+    "other_night_reminder": "Разбудите Приспешников. Они выбирают игрока. :reminder: Уложите Приспешников спать. Разбудите цель. Покажите жетоны *ВЫ* и Малыша Монстра. Игрок может умереть. :reminder:",
     "reminders": null,
     "reminders_global": [
-      "Is The Demon",
-      "Dead"
+      "Демон",
+      "Умер"
     ],
     "setup": true,
     "special": null
@@ -1101,9 +1101,9 @@
     "first_night": null,
     "first_night_reminder": null,
     "other_night": null,
-    "other_night_reminder": "The Ojo chooses a character. :reminder:",
+    "other_night_reminder": "Охо выбирает персонажа. :reminder:",
     "reminders": [
-      "Dead"
+      "Умер"
     ],
     "reminders_global": null,
     "setup": false,
@@ -1118,11 +1118,11 @@
     "description": "Каждую ночь* выберите игрока: он умирает. [Вы выбираете, какие игроки станут Приспешниками. От −? до +? Изгоев]",
     "image": "/images/scripts/roles/experimental/kazali_e.webp",
     "first_night": null,
-    "first_night_reminder": "The Kazali chooses which players are which Minions. Wake each target. Show the *YOU ARE* and Minion tokens & give a thumbs-down.",
+    "first_night_reminder": "Казали выбирает, кто станет Приспешником. Будите выбранных игроков по очереди. Покажите жетон *ВЫ* и жетоны Приспешников, затем подайте сигнал большим пальцем вниз.",
     "other_night": null,
-    "other_night_reminder": "The Kazali chooses a player. :reminder:",
+    "other_night_reminder": "Казали выбирает игрока. :reminder:",
     "reminders": [
-      "Dead"
+      "Умер"
     ],
     "reminders_global": null,
     "setup": true,
@@ -1139,10 +1139,10 @@
     "first_night": null,
     "first_night_reminder": null,
     "other_night": null,
-    "other_night_reminder": "A player might die. :reminder:",
+    "other_night_reminder": "Игрок может умереть. :reminder:",
     "reminders": [
-      "Dead",
-      "About To Die"
+      "Умер",
+      "Скоро умрёт"
     ],
     "reminders_global": null,
     "setup": true,
@@ -1157,11 +1157,11 @@
     "description": "Каждую ночь* выберите игрока: он умирает. [Злые персонажи стоят в ряд. Вы находитесь посередине. +1 Приспешник. От −? до +? Изгоев]",
     "image": "/images/scripts/roles/experimental/lordoftyphon_e.webp",
     "first_night": null,
-    "first_night_reminder": "Wake the Lord of Typhon's neighbors. Show the *YOU ARE* and Minion tokens & give a thumbs-down.",
+    "first_night_reminder": "Разбудите соседей Владыки Тифона. Покажите жетон *ВЫ* и жетоны Приспешников, затем подайте сигнал большим пальцем вниз.",
     "other_night": null,
-    "other_night_reminder": "The Lord of Typhon chooses a player. :reminder:",
+    "other_night_reminder": "Владыка Тифона выбирает игрока. :reminder:",
     "reminders": [
-      "Dead"
+      "Умер"
     ],
     "reminders_global": null,
     "setup": true,
@@ -1176,12 +1176,12 @@
     "description": "Каждую ночь* выберите игрока: он умирает. В начале игры вы выбираете игрока и отравляете его. Вы умираете тогда и только тогда, когда он мёртв.",
     "image": "/images/scripts/roles/experimental/lleech_e.webp",
     "first_night": null,
-    "first_night_reminder": "The Lleech chooses a player. :reminder:",
+    "first_night_reminder": "Пиявка выбирает игрока. :reminder:",
     "other_night": null,
-    "other_night_reminder": "The Lleech chooses a player. :reminder:",
+    "other_night_reminder": "Пиявка выбирает игрока. :reminder:",
     "reminders": [
-      "Dead",
-      "Poisoned"
+      "Умер",
+      "Отравлен"
     ],
     "reminders_global": null,
     "setup": false,
@@ -1198,7 +1198,7 @@
     "first_night": null,
     "first_night_reminder": null,
     "other_night": null,
-    "other_night_reminder": "The Al-Hadikhia chooses 3 players. :reminder: :reminder: :reminder: In order, wake each target. They nod or shake their head. Put them to sleep before waking the next target.",
+    "other_night_reminder": "Аль-Хадихия выбирает трёх игроков. :reminder: :reminder: :reminder: По очереди разбудите каждую цель. Игроки кивают или качают головой. Уложите каждого спать, прежде чем будить следующего.",
     "reminders": [
       "1",
       "2",
@@ -1219,11 +1219,11 @@
     "first_night": null,
     "first_night_reminder": null,
     "other_night": null,
-    "other_night_reminder": "Change the Riot reminder token to the relevant day. :reminder: If it is night 3, you may wake the Minions. Show the *YOU ARE* & Riot tokens.",
+    "other_night_reminder": "Измените жетон Бунта на соответствующий день. :reminder: Если сейчас третья ночь, можно разбудить Приспешников. Покажите жетоны *ВЫ* и Бунта.",
     "reminders": [
-      "Day 1",
-      "Day 2",
-      "Day 3"
+      "День 1",
+      "День 2",
+      "День 3"
     ],
     "reminders_global": null,
     "setup": false,
@@ -1238,16 +1238,16 @@
     "description": "Если казнят больше одного доброго игрока, зло побеждает. Все знают, что вы в игре. Если наступает шестой день, зло побеждает.",
     "image": "/images/scripts/roles/experimental/leviathan_e.webp",
     "first_night": null,
-    "first_night_reminder": "Announce that the Leviathan is in play. :reminder:",
+    "first_night_reminder": "Объявите, что Левиафан в игре. :reminder:",
     "other_night": null,
-    "other_night_reminder": "Change the Leviathan reminder token to the relevant day. :reminder: You may announce that the Leviathan is in play.",
+    "other_night_reminder": "Измените жетон Левиафана на соответствующий день. :reminder: Можно объявить, что Левиафан в игре.",
     "reminders": [
-      "Day 1",
-      "Day 2",
-      "Day 3",
-      "Day 4",
-      "Day 5",
-      "Good Player Executed"
+      "День 1",
+      "День 2",
+      "День 3",
+      "День 4",
+      "День 5",
+      "Казнён добрый игрок"
     ],
     "reminders_global": null,
     "setup": false,
@@ -1264,9 +1264,9 @@
     "first_night": null,
     "first_night_reminder": null,
     "other_night": null,
-    "other_night_reminder": "Before dawn, choose a player not marked *NOT ME*. Wake the target. Show the *YOU ARE* info token & their new character token.",
+    "other_night_reminder": "Перед рассветом выберите игрока без отметки *НЕ Я*. Разбудите цель. Покажите жетон *ВЫ* и новый жетон персонажа.",
     "reminders": [
-      "Not Me"
+      "Не я"
     ],
     "reminders_global": null,
     "setup": false,
@@ -1302,7 +1302,7 @@
     "other_night": null,
     "other_night_reminder": null,
     "reminders": [
-      "Amigo"
+      "Друг"
     ],
     "reminders_global": null,
     "setup": false,

@@ -36,6 +36,7 @@ import TimeOfDayModal from '@/components/TimeOfDayModal.vue'
 import WakeInfoModal from '@/components/WakeInfoModal.vue'
 import NightInfoExchangeModal from '@/components/NightInfoExchangeModal.vue'
 import FabledSelectModal from '@/components/FabledSelectModal.vue'
+import ReminderTokensModal from '@/components/ReminderTokensModal.vue'
 import { usePlayUiState } from '@/features/play/usePlayUiState'
 import { usePlayChat } from '@/features/play/usePlayChat'
 import { usePlayBluffs } from '@/features/play/usePlayBluffs'
@@ -62,6 +63,13 @@ let clearAllSeatTokenRolesHandler = () => {}
 let clearAllBluffsHandler = () => {}
 
 const roomIdentifier = computed(() => String(route.params.identifier ?? '').trim())
+const localSeatReminderTokens = ref({})
+const localReminderStorageKey = computed(() => {
+  const userId = Number(authStore.user?.id ?? 0)
+  return roomIdentifier.value && userId > 0
+    ? `botc:local-reminders:${roomIdentifier.value}:${userId}`
+    : ''
+})
 const roleDealError = ref('')
 const playMenuTab = ref('game')
 const leaveConfirmOpen = ref(false)
@@ -86,6 +94,57 @@ const incomingNightInfoSeatPickerActive = ref(false)
 const incomingNightInfoQueue = ref([])
 const incomingNightInfoCurrent = ref(null)
 const incomingNightInfoSubmitting = ref(false)
+const reminderTokensModalOpen = ref(false)
+const reminderTokensSeatId = ref(null)
+const reminderTokensSubmitting = ref(false)
+
+function normalizeLocalReminderTokens(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
+
+  return Object.fromEntries(Object.entries(value).map(([seatId, tokens]) => {
+    const normalizedSeatId = Number(seatId)
+    if (!Number.isInteger(normalizedSeatId) || normalizedSeatId < 1 || !Array.isArray(tokens)) {
+      return [seatId, []]
+    }
+
+    const tokenById = new Map()
+    tokens.forEach((token, index) => {
+      const label = String(typeof token === 'string' ? token : token?.label ?? '').trim().slice(0, 60)
+      if (!label) return
+      const roleId = typeof token === 'string' ? null : String(token?.role_id ?? '').trim() || null
+      const ownerId = roleId ?? `custom:${label}`
+      const id = typeof token === 'string'
+        ? `legacy:${label}`
+        : String(token?.id ?? '').trim() || `${ownerId}:${index}`
+      tokenById.set(id, { id, label, role_id: roleId })
+    })
+
+    return [String(normalizedSeatId), [...tokenById.values()]]
+  }).filter(([, tokens]) => tokens.length > 0))
+}
+
+watch(localReminderStorageKey, (storageKey) => {
+  localSeatReminderTokens.value = {}
+  if (!storageKey || typeof window === 'undefined') return
+
+  try {
+    const savedTokens = window.localStorage.getItem(storageKey)
+    localSeatReminderTokens.value = savedTokens
+      ? normalizeLocalReminderTokens(JSON.parse(savedTokens))
+      : {}
+  } catch {
+    localSeatReminderTokens.value = {}
+  }
+}, { immediate: true })
+
+watch([localReminderStorageKey, localSeatReminderTokens], ([storageKey, tokens]) => {
+  if (!storageKey || typeof window === 'undefined') return
+  try {
+    window.localStorage.setItem(storageKey, JSON.stringify(tokens))
+  } catch {
+    // Local reminder storage is optional when browser storage is unavailable.
+  }
+}, { deep: true })
 
 const {
   voiceOpen,
@@ -138,18 +197,21 @@ const {
   storytellerAvatar,
   roomScript,
   roomScriptRoles,
+  roomScriptReminderRoles,
   roomScriptImageFailed,
   roomTimer,
   roomNomination,
   roomMarkedSeatIds,
   roomDeadSeatIds,
   roomDeadVoteUsedSeatIds,
+  roomSeatReminderTokens,
   roomNightInfoSeatIds,
   roomStatus,
   roomGameUuid,
   roomTimerDisplaySeconds,
   roomTimerFormatted,
   availableScripts,
+  favoriteScripts,
   availableTravelers,
   availableFabled,
   isStorytellerUser,
@@ -181,6 +243,7 @@ const {
   toggleDeadVoteOnServer,
   updateRoomSeatIdsOnServer,
   updateRoomSeatTokenRolesOnServer,
+  updateRoomSeatReminderTokensOnServer,
   markRoomNightInfoSeatId,
   takeSeat,
   leaveSeatOnServer,
@@ -853,6 +916,24 @@ const visibleNightInfoSeatStates = computed(() => {
 const isNightInfoSeatPickerActive = computed(() =>
   wakeInfoSeatPickerActive.value || incomingNightInfoSeatPickerActive.value || storytellerNightReplySeatPickerActive.value,
 )
+const tableReminderRoles = computed(() => Object.values(seatTokenRolesBySeatId.value ?? {}))
+const displayedReminderTokensBySeat = computed(() => isStorytellerUser.value
+  ? (roomSeatReminderTokens.value ?? {})
+  : (localSeatReminderTokens.value ?? {}))
+const localReminderTokenIds = computed(() => isStorytellerUser.value
+  ? []
+  : Object.values(localSeatReminderTokens.value ?? {}).flat()
+    .map((token) => String(token?.id ?? '').trim())
+    .filter(Boolean))
+const usedReminderTokens = computed(() => {
+  const tokenById = new Map()
+  Object.values(displayedReminderTokensBySeat.value).flat().forEach((token, index) => {
+    if (!token || typeof token !== 'object') return
+    const id = String(token.id ?? '').trim() || `legacy:${token.label ?? index}`
+    if (id) tokenById.set(id, token)
+  })
+  return [...tokenById.values()]
+})
 const wakeInfoTargetRole = computed(() => {
   const seatId = Number(wakeInfoSeatId.value ?? 0)
   if (!Number.isInteger(seatId) || seatId < 1) {
@@ -2301,6 +2382,86 @@ async function handleOccupiedSeatAction(payload) {
 
 }
 
+function openReminderTokensModalForSeat(seatId) {
+  const normalizedSeatId = Number(seatId)
+  if (!authStore.isAuthenticated || !Number.isInteger(normalizedSeatId) || normalizedSeatId < 1) return
+  reminderTokensSeatId.value = normalizedSeatId
+  reminderTokensModalOpen.value = true
+}
+
+function closeReminderTokensModal() {
+  if (reminderTokensSubmitting.value) return
+  reminderTokensModalOpen.value = false
+  reminderTokensSeatId.value = null
+}
+
+async function saveReminderTokens(tokens) {
+  if (!authStore.isAuthenticated || reminderTokensSubmitting.value) return
+  const seatId = Number(reminderTokensSeatId.value ?? 0)
+  if (!Number.isInteger(seatId) || seatId < 1) return
+
+  reminderTokensSubmitting.value = true
+  try {
+    if (!isStorytellerUser.value) {
+      const normalizedTokens = normalizeLocalReminderTokens({ [seatId]: tokens })[String(seatId)] ?? []
+      const nextTokensBySeat = { ...localSeatReminderTokens.value }
+      const selectedIds = new Set(normalizedTokens.map((token) => token.id))
+
+      Object.entries(nextTokensBySeat).forEach(([otherSeatId, otherTokens]) => {
+        if (Number(otherSeatId) === seatId) return
+        nextTokensBySeat[otherSeatId] = otherTokens.filter((token) => !selectedIds.has(token.id))
+      })
+
+      nextTokensBySeat[seatId] = normalizedTokens
+      localSeatReminderTokens.value = normalizeLocalReminderTokens(nextTokensBySeat)
+      reminderTokensModalOpen.value = false
+      reminderTokensSeatId.value = null
+      return
+    }
+
+    const result = await updateRoomSeatReminderTokensOnServer(seatId, tokens)
+    if (result !== null) {
+      reminderTokensModalOpen.value = false
+      reminderTokensSeatId.value = null
+    }
+  } finally {
+    reminderTokensSubmitting.value = false
+  }
+}
+
+async function removeReminderToken(payload) {
+  if (!authStore.isAuthenticated || reminderTokensSubmitting.value) return
+  const seatId = Number(payload?.seatId ?? 0)
+  const rawToken = payload?.token
+  const tokenId = rawToken && typeof rawToken === 'object'
+    ? String(rawToken.id ?? '').trim()
+    : `legacy:${String(rawToken ?? '').trim()}`
+  if (!Number.isInteger(seatId) || seatId < 1 || !tokenId || tokenId === 'legacy:') return
+
+  if (!isStorytellerUser.value) {
+    const currentLocalTokens = localSeatReminderTokens.value?.[seatId] ?? []
+    if (!currentLocalTokens.some((token) => String(token?.id ?? '') === tokenId)) return
+    localSeatReminderTokens.value = normalizeLocalReminderTokens({
+      ...localSeatReminderTokens.value,
+      [seatId]: currentLocalTokens.filter((token) => String(token?.id ?? '') !== tokenId),
+    })
+    return
+  }
+
+  const currentTokens = roomSeatReminderTokens.value?.[seatId] ?? []
+  const tokenIndex = currentTokens.findIndex((token) => String(token?.id ?? '') === tokenId)
+  if (tokenIndex < 0) return
+  const nextTokens = [...currentTokens]
+  nextTokens.splice(tokenIndex, 1)
+
+  reminderTokensSubmitting.value = true
+  try {
+    await updateRoomSeatReminderTokensOnServer(seatId, nextTokens)
+  } finally {
+    reminderTokensSubmitting.value = false
+  }
+}
+
 async function confirmLeaveGame() {
   if (leaveConfirmSubmitting.value) {
     return
@@ -2456,6 +2617,7 @@ onBeforeUnmount(() => {
       'chat-open': chatOpen,
       'bluffs-open': canSeeBluffsSpoiler && bluffsOpen,
       'legends-open': canSeeLegendsSpoiler && legendsOpen,
+      'is-menu-open': playNavOpen,
       'is-night-phase': isNightPhase,
     }"
   >
@@ -2639,6 +2801,9 @@ onBeforeUnmount(() => {
         :members="roomMembers"
         :seat-ids="tableSeatIds"
         :seat-token-roles="seatTokenRolesBySeatId"
+        :reminder-tokens="displayedReminderTokensBySeat"
+        :reminder-role-catalog="roomScriptReminderRoles"
+        :removable-reminder-token-ids="localReminderTokenIds"
         :seat-token-orders="tableSeatTokenOrders"
         :night-info-seat-states="visibleNightInfoSeatStates"
         :dead-seat-ids="roomDeadSeatIds"
@@ -2647,6 +2812,7 @@ onBeforeUnmount(() => {
         :can-take-seat="isSpectatorUser"
         :taking-seat="seatUpdating"
         :can-manage-seats="isStorytellerUser"
+        :can-manage-reminder-tokens="authStore.isAuthenticated"
         :managing-seats="tableSeatMenuBusy"
         :current-user-id="authStore.user?.id ?? 0"
         :current-user-table-seat="authStore.user?.table_seat ?? ''"
@@ -2661,6 +2827,8 @@ onBeforeUnmount(() => {
         @take-seat="takeSeat"
         @remove-seat="handleRemoveSeatFromTable"
         @occupied-seat-action="handleOccupiedSeatAction"
+        @reminder-add="openReminderTokensModalForSeat"
+        @reminder-remove="removeReminderToken"
         @seat-token-click="handleSeatTokenClick"
         @wake-seat-pick="handleWakeInfoSeatPicked"
         @nomination-begin="handleNominationBegin"
@@ -2676,6 +2844,18 @@ onBeforeUnmount(() => {
           <p>Загружаем игровой стол...</p>
         </div>
       </div>
+      <ReminderTokensModal
+        :visible="reminderTokensModalOpen && authStore.isAuthenticated"
+        :seat-id="Number(reminderTokensSeatId ?? 0)"
+        :all-roles="roomScriptReminderRoles"
+        :table-roles="tableReminderRoles"
+        :active-npcs="roomFabled"
+        :tokens="displayedReminderTokensBySeat[Number(reminderTokensSeatId ?? 0)] ?? []"
+        :used-tokens="usedReminderTokens"
+        :submitting="reminderTokensSubmitting"
+        @close="closeReminderTokensModal"
+        @save="saveReminderTokens"
+      />
     </main>
 
     <section class="play-status-cards" aria-label="Статус игры">
@@ -2768,6 +2948,7 @@ onBeforeUnmount(() => {
       <ScriptSelectModal
         v-if="scriptSelectModalOpen && isStorytellerUser"
         :scripts="availableScripts"
+        :favorite-scripts="favoriteScripts"
         :current-script-id="roomScript.id"
         :loading="scriptsLoading"
         :submitting="scriptUpdating"

@@ -71,6 +71,10 @@
   :deep(.table-ring) { z-index: 2; }
 }
 
+.play-page.is-menu-open:not(.is-night-phase) .table-main {
+  z-index: 120;
+}
+
 @keyframes play-night-clouds-drift {
   from {
     background-position-x: -1200px;

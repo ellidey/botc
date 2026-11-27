@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "axios": "^1.13.5",
+    "emoji-picker-element": "^1.30.0",
     "laravel-echo": "^2.3.0",
     "pinia": "^3.0.4",
     "pusher-js": "^8.4.0",

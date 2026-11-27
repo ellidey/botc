@@ -7,18 +7,20 @@ import NightInfoThumbUpIcon from '@/components/NightInfoThumbUpIcon.vue'
 import NominationSkullIcon from '@/components/NominationSkullIcon.vue'
 import Token from '@/components/Token.vue'
 import clockSoundUrl from '@/assets/sound/clock.wav'
-import defaultAvatarImage from '@/assets/image/avatar.png'
 import nominationArrowMainImage from '@/assets/image/arrow-main.png'
 import nominationArrowNominateImage from '@/assets/image/arrow-nomination.png'
 import nominationArrowSecondaryImage from '@/assets/image/arrow-secondary.png'
 import seatTokenShroudImage from '@/assets/image/shroud.png'
+import goodReminderImage from '@/assets/image/good.webp'
+import evilReminderImage from '@/assets/image/evil.webp'
 import { playAudioElementWithVolume } from '@/lib/sound'
 import { useSettingsStore } from '@/stores/settings'
 
 const DEFAULT_TABLE_SEAT_IDS = Array.from({ length: 12 }, (_, index) => index + 1)
 const MAX_VISIBLE_TABLE_SEAT_COUNT = 20
 const MAX_SELECTABLE_TABLE_SEAT_COUNT = 12
-const NOMINATION_TOKEN_FLIP_ANIMATION_MS = 500
+const NOMINATION_TOKEN_FADE_ANIMATION_MS = 250
+const NOMINATION_TOKEN_ANIMATION_TOTAL_MS = NOMINATION_TOKEN_FADE_ANIMATION_MS
 const NOMINATION_TOKEN_FLIP_STAGGER_MS = 50
 const ROLE_DEAL_ANIMATION_MS = 940
 const ROLE_DEAL_ANIMATION_STAGGER_MS = 54
@@ -43,6 +45,14 @@ const props = defineProps({
   canManageSeats: {
     type: Boolean,
     default: false,
+  },
+  canManageReminderTokens: {
+    type: Boolean,
+    default: false,
+  },
+  removableReminderTokenIds: {
+    type: Array,
+    default: () => [],
   },
   isNightPhase: {
     type: Boolean,
@@ -71,6 +81,14 @@ const props = defineProps({
   seatTokenRoles: {
     type: Object,
     default: () => ({}),
+  },
+  reminderTokens: {
+    type: Object,
+    default: () => ({}),
+  },
+  reminderRoleCatalog: {
+    type: Array,
+    default: () => [],
   },
   seatTokenOrders: {
     type: Object,
@@ -126,6 +144,8 @@ const emit = defineEmits([
   'nomination-close',
   'toggle-raised-hand',
   'dead-vote-used',
+  'reminder-add',
+  'reminder-remove',
 ])
 const settingsStore = useSettingsStore()
 
@@ -146,6 +166,8 @@ const nominationTokenFlippingSeatIds = ref([])
 const nominationTokenFlipDelayBySeatId = ref({})
 const nominationTokenMaskedSeatIds = ref([])
 const nominationMarkedSeatIds = ref([])
+const expandedReminderSeatIds = ref(new Set())
+const hoveredPlayerReminderSeatIds = ref(new Set())
 const nominationSweepSeatVoteMarkers = ref({})
 const nominationSweepVoteCounter = ref(0)
 const nominationSyncSweepMarkerStepIndex = ref(null)
@@ -670,6 +692,200 @@ function seatTokenRole(seatId) {
   return role && typeof role === 'object' ? role : null
 }
 
+function reminderTokensForSeat(seatId) {
+  const tokens = props.reminderTokens?.[seatId]
+  if (!Array.isArray(tokens)) return []
+
+  return tokens.map((token, index) => {
+    if (typeof token === 'string') {
+      const label = token.trim()
+      return label ? { id: `legacy:${label}`, label, role_id: null } : null
+    }
+    if (!token || typeof token !== 'object') return null
+
+    const label = String(token.label ?? '').trim()
+    if (!label) return null
+    return {
+      id: String(token.id ?? '').trim() || `legacy:${label}:${index}`,
+      label,
+      role_id: String(token.role_id ?? '').trim() || null,
+    }
+  }).filter(Boolean)
+}
+
+function reminderTokenSize(geometry = tableGeometry.value) {
+  const seatCount = tableSeats.value.length
+  const seatScale = Math.max(0.88, Math.min(1.08, 1 + (12 - seatCount) * 0.01))
+  return geometry.size * 0.066 * seatScale
+}
+
+function reminderRayStyle(seat) {
+  const geometry = tableGeometry.value
+  const size = reminderTokenSize(geometry)
+  const seatAngle = Math.atan2(seat.y, seat.x)
+  const angle = seatAngle + Math.PI
+  const tokenCount = reminderTokensForSeat(seat.id).length
+  const firstRadius = geometry.tokenOrbit - geometry.tokenSize / 2 - 8 - size / 2
+  const expandedStride = size + 8
+  const width = Math.max(firstRadius + size, (tokenCount + 1) * expandedStride + size)
+
+  return {
+    left: `${geometry.size / 2 + Math.cos(seatAngle) * firstRadius}px`,
+    top: `${geometry.size / 2 + Math.sin(seatAngle) * firstRadius - (size + 16) / 2}px`,
+    width: `${width}px`,
+    height: `${size + 16}px`,
+    '--reminder-ray-angle': `${angle}rad`,
+    '--reminder-counter-angle': `${-angle}rad`,
+    '--reminder-size': `${size}px`,
+    '--reminder-token-image': 'var(--image-reminder-token)',
+  }
+}
+
+function reminderRoleForToken(token) {
+  const normalizedToken = String(token?.label ?? token ?? '').trim()
+  if (!normalizedToken) return null
+
+  if (String(token?.id ?? '').startsWith('custom:')) return null
+
+  const roleId = String(token?.role_id ?? '').trim()
+  if (roleId) {
+    return props.reminderRoleCatalog.find((role) => String(role?.id ?? '').trim() === roleId) ?? null
+  }
+
+  return props.reminderRoleCatalog.find((role) => {
+    const reminders = [
+      ...(Array.isArray(role?.reminders) ? role.reminders : []),
+      ...(Array.isArray(role?.remindersGlobal) ? role.remindersGlobal : []),
+      ...(Array.isArray(role?.reminders_global) ? role.reminders_global : []),
+    ]
+    return reminders.some((reminder) => String(reminder ?? '').trim() === normalizedToken)
+  }) ?? null
+}
+
+function reminderTokenIconImage(token) {
+  const label = String(token?.label ?? token ?? '').trim()
+  if (label === 'Добро') return goodReminderImage
+  if (label === 'Зло') return evilReminderImage
+  if (String(token?.id ?? '').startsWith('custom:')) return 'var(--image-other-reminder)'
+
+  const roleImage = reminderRoleForToken(token)?.image
+  if (typeof roleImage === 'string' && roleImage.trim()) return roleImage.trim()
+  return ''
+}
+
+function reminderTokenStyle(seat, index, token = '') {
+  const geometry = tableGeometry.value
+  const size = reminderTokenSize(geometry)
+  const expanded = expandedReminderSeatIds.value.has(seat.id)
+  const stride = expanded ? size + 8 : Math.max(10, size * 0.22)
+  const seatAngle = Math.atan2(seat.y, seat.x)
+  const iconImage = reminderTokenIconImage(token)
+
+  return {
+    left: `${index * stride}px`,
+    top: '50%',
+    '--reminder-size': `${size}px`,
+    '--reminder-counter-angle': `${-(seatAngle + Math.PI)}rad`,
+    '--reminder-role-image': iconImage.startsWith('var(')
+      ? iconImage
+      : iconImage ? `url("${iconImage}")` : 'none',
+    zIndex: index + 1,
+  }
+}
+
+function reminderTokenLabelId(seatId, tokenIndex) {
+  return `reminder-label-${seatId}-${tokenIndex}`
+}
+
+function openReminderTokenPicker(seatId) {
+  if (!props.canManageReminderTokens) return
+  const seat = tableSeatById.value.get(Number(seatId))
+  if (!seat) return
+  emit('reminder-add', Number(seatId))
+}
+
+function expandReminderTokens(seatId) {
+  const nextExpandedSeatIds = new Set(expandedReminderSeatIds.value)
+  nextExpandedSeatIds.add(Number(seatId))
+  expandedReminderSeatIds.value = nextExpandedSeatIds
+}
+
+function collapseReminderTokens() {
+  expandedReminderSeatIds.value = new Set()
+  hoveredPlayerReminderSeatIds.value = new Set()
+}
+
+function collapseReminderTokensForSeat(seatId) {
+  const normalizedSeatId = Number(seatId)
+  const nextHoveredSeatIds = new Set(hoveredPlayerReminderSeatIds.value)
+  nextHoveredSeatIds.delete(normalizedSeatId)
+  hoveredPlayerReminderSeatIds.value = nextHoveredSeatIds
+
+  const nextExpandedSeatIds = new Set(expandedReminderSeatIds.value)
+  nextExpandedSeatIds.delete(normalizedSeatId)
+  expandedReminderSeatIds.value = nextExpandedSeatIds
+}
+
+function handleReminderPlayerLeave(event, seatId) {
+  const normalizedSeatId = Number(seatId)
+  const nextHoveredSeatIds = new Set(hoveredPlayerReminderSeatIds.value)
+  nextHoveredSeatIds.delete(normalizedSeatId)
+  hoveredPlayerReminderSeatIds.value = nextHoveredSeatIds
+
+  const relatedRay = event.relatedTarget?.closest?.('.table-reminder-ray')
+  if (Number(relatedRay?.dataset.seatId) === normalizedSeatId) return
+  collapseReminderTokensForSeat(normalizedSeatId)
+}
+
+function expandReminderTokensFromPlayer(seatId) {
+  const normalizedSeatId = Number(seatId)
+  const nextHoveredSeatIds = new Set(hoveredPlayerReminderSeatIds.value)
+  nextHoveredSeatIds.add(normalizedSeatId)
+  hoveredPlayerReminderSeatIds.value = nextHoveredSeatIds
+  expandReminderTokens(normalizedSeatId)
+}
+
+function handleReminderPointerMove(event) {
+  if (expandedReminderSeatIds.value.size === 0) return
+  const canvas = tableCanvasRef.value
+  if (!canvas) {
+    collapseReminderTokens()
+    return
+  }
+
+  const bounds = canvas.getBoundingClientRect()
+  const geometry = tableGeometry.value
+  const offsetX = event.clientX - bounds.left - bounds.width / 2
+  const offsetY = event.clientY - bounds.top - bounds.height / 2
+  const nextExpandedSeatIds = new Set(expandedReminderSeatIds.value)
+
+  nextExpandedSeatIds.forEach((seatId) => {
+    if (hoveredPlayerReminderSeatIds.value.has(seatId)) return
+
+    const seat = tableSeatById.value.get(seatId)
+    if (!seat) {
+      nextExpandedSeatIds.delete(seatId)
+      return
+    }
+
+    const size = reminderTokenSize(geometry)
+    const seatAngle = Math.atan2(seat.y, seat.x)
+    const alongRay = geometry.tokenOrbit - (offsetX * Math.cos(seatAngle) + offsetY * Math.sin(seatAngle))
+    const acrossRay = Math.abs(-offsetX * Math.sin(seatAngle) + offsetY * Math.cos(seatAngle))
+    const tokenCount = reminderTokensForSeat(seatId).length
+    const rayStart = geometry.tokenSize / 2 + 8
+    const rayEnd = rayStart + size + ((tokenCount + 1) * (size + 8))
+
+    if (alongRay < rayStart || alongRay > rayEnd || acrossRay > (size + 16) / 2) {
+      nextExpandedSeatIds.delete(seatId)
+    }
+  })
+
+  if (nextExpandedSeatIds.size !== expandedReminderSeatIds.value.size) {
+    expandedReminderSeatIds.value = nextExpandedSeatIds
+  }
+}
+
 function isRoleDealAnimating(seatId) {
   return roleDealAnimatingSeatIds.value.includes(Number(seatId))
 }
@@ -877,7 +1093,7 @@ function markNominationTokenMasked(seatId) {
 
 function handleSeatTokenAnimationEnd(seatId, event) {
   const animationName = String(event?.animationName ?? '')
-  if (!animationName.includes('token-seat-nomination-flip')) {
+  if (!animationName.includes('token-seat-nomination-fade')) {
     return
   }
 
@@ -913,7 +1129,10 @@ function seatRaisedHandStyle(seat) {
   const x = Number(seat?.x ?? 0)
   const y = Number(seat?.y ?? 0)
   const vectorLength = Math.hypot(x, y) || 1
-  const inwardDistance = nominationActive.value ? 95 : 185
+  const raisedHandKind = seatRaisedHandDisplay(seat?.id).kind
+  const inwardDistance = raisedHandKind === 'miss'
+    ? Math.max(0, tableGeometry.value.playerOrbit - tableGeometry.value.tokenOrbit)
+    : (nominationActive.value ? 95 : 185)
   const inwardX = (-x / vectorLength) * inwardDistance
   const inwardY = (-y / vectorLength) * inwardDistance
   const inwardAngleDegrees = (Math.atan2(-y, -x) * 180) / Math.PI
@@ -921,10 +1140,10 @@ function seatRaisedHandStyle(seat) {
   return {
     '--raised-hand-offset-x': `${inwardX.toFixed(2)}px`,
     '--raised-hand-offset-y': `${inwardY.toFixed(2)}px`,
-    '--raised-hand-offset-x-start': `${(inwardX * 0.34).toFixed(2)}px`,
-    '--raised-hand-offset-y-start': `${(inwardY * 0.34).toFixed(2)}px`,
+    '--raised-hand-offset-x-start': `${(inwardX * (raisedHandKind === 'miss' ? 1 : 0.34)).toFixed(2)}px`,
+    '--raised-hand-offset-y-start': `${(inwardY * (raisedHandKind === 'miss' ? 1 : 0.34)).toFixed(2)}px`,
     '--raised-hand-rotation': `${(inwardAngleDegrees + 90).toFixed(2)}deg`,
-    '--raised-hand-rotation-start': `${(inwardAngleDegrees + 108).toFixed(2)}deg`,
+    '--raised-hand-rotation-start': `${(inwardAngleDegrees + (raisedHandKind === 'miss' ? 90 : 108)).toFixed(2)}deg`,
     '--raised-hand-content-rotation': `${(-(inwardAngleDegrees + 90)).toFixed(2)}deg`,
   }
 }
@@ -1313,7 +1532,7 @@ function applyNominationRuntimeFromSyncedState(options = {}) {
 
   const nowMs = currentSyncedNominationNowMs()
   const tokenFlipStartedAtMs = parseIsoTimeMs(process.started_at)
-  const tokenFlipAnimationMs = Math.max(0, Number(process.token_flip_animation_ms ?? NOMINATION_TOKEN_FLIP_ANIMATION_MS))
+  const tokenFlipAnimationMs = Math.max(0, Number(process.token_flip_animation_ms ?? NOMINATION_TOKEN_ANIMATION_TOTAL_MS))
   const tokenFlipStaggerMs = Math.max(0, Number(process.token_flip_stagger_ms ?? NOMINATION_TOKEN_FLIP_STAGGER_MS))
   const tokenFlipSeatIds = normalizeSeatIdsPreserveOrder(process.token_flip_seat_ids)
 
@@ -1519,7 +1738,7 @@ function triggerNominationTokenFlip() {
   })
 
   const totalDurationMs =
-    NOMINATION_TOKEN_FLIP_ANIMATION_MS +
+    NOMINATION_TOKEN_ANIMATION_TOTAL_MS +
     ((flippableSeatIds.length - 1) * NOMINATION_TOKEN_FLIP_STAGGER_MS) +
     20
 
@@ -1555,7 +1774,7 @@ function scheduleNominationTokenMasking() {
     const timeoutId = window.setTimeout(() => {
       markNominationTokenMasked(seatId)
       nominationTokenMaskTimeoutIds = nominationTokenMaskTimeoutIds.filter((id) => id !== timeoutId)
-    }, safeDelay + NOMINATION_TOKEN_FLIP_ANIMATION_MS)
+    }, safeDelay + NOMINATION_TOKEN_ANIMATION_TOTAL_MS)
 
     nominationTokenMaskTimeoutIds.push(timeoutId)
   })
@@ -1784,6 +2003,31 @@ function handleNominationTargetButtonClick(seatId) {
   startNomination(seatId)
 }
 
+function nominationVisualScale() {
+  const seatCount = renderedSeatCount.value
+  if (seatCount <= 7) {
+    return 0.55 + (clampNumber((seatCount - 3) / 4, 0, 1) * 0.15)
+  }
+  if (seatCount <= 12) {
+    return 0.7 + (clampNumber((seatCount - 7) / 5, 0, 1) * 0.17)
+  }
+  if (seatCount <= 18) {
+    return 0.87 + (clampNumber((seatCount - 12) / 6, 0, 1) * 0.17)
+  }
+
+  return 1.04 + (clampNumber((seatCount - 18) / 2, 0, 1) * 0.04)
+}
+
+function nominationClockStyle() {
+  const scale = nominationVisualScale()
+  return {
+    '--nomination-clock-size-1': `${(30 * scale).toFixed(2)}vh`,
+    '--nomination-clock-size-2': `${(21.5 * scale).toFixed(2)}vh`,
+    '--nomination-clock-size-3': `${(9 * scale).toFixed(2)}vh`,
+    '--nomination-clock-size-4': `${(5 * scale).toFixed(2)}vh`,
+  }
+}
+
 function nominationArrowStyle(kind) {
   if (!nominationActive.value) {
     return {}
@@ -1811,10 +2055,13 @@ function nominationArrowStyle(kind) {
     }
   }
 
+  const arrowScale = nominationVisualScale()
+  const baseArrowSizeVh = isMainArrow ? 8.45 : isNomination ? 7.8 : 5.2
+
   return {
     '--nomination-seat-x': seat.x.toFixed(6),
     '--nomination-seat-y': seat.y.toFixed(6),
-    '--nomination-arrow-length': isMainArrow ? 'calc(65vh * 0.13)' : isNomination ? 'calc(65vh * 0.12)' : 'calc(65vh * 0.08)',
+    '--nomination-arrow-length': `${(baseArrowSizeVh * arrowScale).toFixed(2)}vh`,
     '--nomination-arrow-rotation': `${rotationDegrees}deg`,
   }
 }
@@ -2138,7 +2385,7 @@ function tableSeatStyle(seat) {
   }
 
   if (member) {
-    const avatarImage = cssImageUrl(member.avatar) || cssImageUrl(defaultAvatarImage)
+    const avatarImage = cssImageUrl(member.avatar) || 'var(--image-default-avatar)'
     background = avatarImage
     transform = 'none'
   }
@@ -2171,7 +2418,7 @@ function tableSeatStyle(seat) {
 </script>
 
 <template>
-  <section ref="tableCanvasRef" class="table-canvas" :style="{ '--table-ring-size': `${tableGeometry.size}px` }">
+  <section ref="tableCanvasRef" class="table-canvas" :style="{ '--table-ring-size': `${tableGeometry.size}px` }" @pointerleave="collapseReminderTokens" @pointermove="handleReminderPointerMove">
     <div class="table-ring" :aria-label="`Игровой стол на ${renderedSeatCount} мест`">
       <div
         v-for="seat in tableSeats"
@@ -2205,6 +2452,8 @@ function tableSeatStyle(seat) {
           :arc-label="isNominationTokenMasked(seat.id) ? '' : (seatTokenRole(seat.id)?.name ?? '')"
           :order-label="isNominationTokenMasked(seat.id) ? '' : seatTokenOrderLabel(seat.id)"
           :tooltip="isNominationTokenMasked(seat.id) ? '' : (seatTokenRole(seat.id)?.ability ?? '')"
+          @pointerenter="expandReminderTokensFromPlayer(seat.id)"
+          @pointerleave="handleReminderPlayerLeave($event, seat.id)"
           @animationend="handleSeatTokenAnimationEnd(seat.id, $event)"
           @click="handleSeatTokenClick(seat.id)"
         />
@@ -2233,6 +2482,62 @@ function tableSeatStyle(seat) {
         </div>
       </div>
 
+      <div v-if="props.canManageReminderTokens" class="table-reminder-layer" aria-label="Жетоны напоминаний">
+        <div
+          v-for="seat in tableSeats"
+          :key="`reminder-line-${seat.id}`"
+          class="table-reminder-ray"
+          :data-seat-id="seat.id"
+          :style="reminderRayStyle(seat)"
+          :aria-label="`Линия напоминаний места ${seat.id}`"
+        >
+          <div
+            v-for="(reminder, reminderIndex) in reminderTokensForSeat(seat.id)"
+            :key="`${seat.id}:${reminder.id}`"
+            class="table-reminder-token-wrap"
+            :style="reminderTokenStyle(seat, reminderIndex, reminder)"
+            @pointerenter="expandReminderTokens(seat.id)"
+          >
+            <button
+              type="button"
+              class="table-reminder-token"
+              :title="reminder.label"
+              :aria-label="`Изменить жетон напоминания: ${reminder.label}`"
+              @click.stop="openReminderTokenPicker(seat.id)"
+            >
+              <span v-if="reminderTokenIconImage(reminder)" class="table-reminder-token-role-icon" aria-hidden="true" />
+              <i v-else class="table-reminder-token-default-icon ri-price-tag-3-line" aria-hidden="true" />
+              <svg class="table-reminder-token-label-arc" viewBox="0 0 100 116" aria-hidden="true">
+                <path :id="reminderTokenLabelId(seat.id, reminderIndex)" d="M -4 0 A 1 1 0 0 0 102 0" fill="none" />
+                <text :class="{ 'is-long': reminder.label.length > 12, 'is-very-long': reminder.label.length > 16 }">
+                  <textPath :href="`#${reminderTokenLabelId(seat.id, reminderIndex)}`" startOffset="50%">{{ reminder.label }}</textPath>
+                </text>
+              </svg>
+            </button>
+            <button
+              v-if="props.canManageSeats || props.removableReminderTokenIds.includes(reminder.id)"
+              type="button"
+              class="table-reminder-token-remove"
+              :aria-label="`Удалить жетон ${reminder.label}`"
+              title="Удалить жетон"
+              @click.stop="emit('reminder-remove', { seatId: seat.id, token: reminder })"
+            >
+              <i class="ri-delete-bin-6-line" aria-hidden="true" />
+            </button>
+          </div>
+          <button
+            type="button"
+            class="table-reminder-token-add"
+            :class="{ 'is-visible': expandedReminderSeatIds.has(seat.id) }"
+            :style="reminderTokenStyle(seat, reminderTokensForSeat(seat.id).length)"
+            :aria-label="`Добавить жетон напоминания для места ${seat.id}`"
+            title="Добавить жетон напоминания"
+            @pointerenter="expandReminderTokens(seat.id)"
+            @click.stop="openReminderTokenPicker(seat.id)"
+          ><i class="ri-add-line" aria-hidden="true" /></button>
+        </div>
+      </div>
+
       <div
         v-for="seat in tableSeats"
         :key="`table-player-${seat.id}`"
@@ -2252,6 +2557,8 @@ function tableSeatStyle(seat) {
         }"
         :style="tableSeatStyle(seat)"
         @click="handleSeatClick($event, seat.id)"
+        @pointerenter="expandReminderTokensFromPlayer(seat.id)"
+        @pointerleave="handleReminderPlayerLeave($event, seat.id)"
         @contextmenu="handleSeatContextMenu($event, seat.id)"
       >
         <div class="table-player-avatar">
@@ -2337,7 +2644,7 @@ function tableSeatStyle(seat) {
     </div>
 
     <transition name="table-nomination">
-      <div v-if="nominationActive" class="table-nomination-overlay" aria-hidden="true">
+      <div v-if="nominationActive" class="table-nomination-overlay" :style="nominationClockStyle()" aria-hidden="true">
         <div class="table-nomination-clock table-nomination-clock-1">
         </div>
         <div class="table-nomination-clock table-nomination-clock-2">

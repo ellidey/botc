@@ -26,6 +26,30 @@ return new class extends Migration
             $table->index('name');
         });
 
+        Schema::create('script_favorites', function (Blueprint $table): void {
+            $table->foreignId('user_id')->constrained()->cascadeOnDelete();
+            $table->foreignId('script_id')->constrained()->cascadeOnDelete();
+            $table->timestamps();
+            $table->primary(['user_id', 'script_id']);
+        });
+
+        Schema::create('script_likes', function (Blueprint $table): void {
+            $table->foreignId('user_id')->constrained()->cascadeOnDelete();
+            $table->foreignId('script_id')->constrained()->cascadeOnDelete();
+            $table->timestamps();
+            $table->primary(['user_id', 'script_id']);
+        });
+
+        Schema::create('script_comments', function (Blueprint $table): void {
+            $table->id();
+            $table->foreignId('user_id')->constrained()->cascadeOnDelete();
+            $table->foreignId('script_id')->constrained()->cascadeOnDelete();
+            $table->text('body');
+            $table->timestamps();
+
+            $table->index(['script_id', 'created_at']);
+        });
+
         Schema::create('roles', function (Blueprint $table): void {
             $table->id();
             $table->string('code', 50)->unique();
@@ -91,6 +115,9 @@ return new class extends Migration
      */
     public function down(): void
     {
+        Schema::dropIfExists('script_favorites');
+        Schema::dropIfExists('script_comments');
+        Schema::dropIfExists('script_likes');
         Schema::dropIfExists('roles');
         Schema::dropIfExists('scripts');
     }

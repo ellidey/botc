@@ -10,8 +10,11 @@ import investigatorImage from '@/assets/image/Trouble Brewing/investigator.webp'
 import monkImage from '@/assets/image/Trouble Brewing/monk.webp'
 import impImage from '@/assets/image/Trouble Brewing/imp.webp'
 import defaultAvatarImage from '@/assets/image/avatar.png'
+import lightDefaultAvatarImage from '@/assets/image/avatar-white.png'
+import { useThemeStore } from '@/stores/theme'
 
 const authStore = useAuthStore()
+const themeStore = useThemeStore()
 const isBlockedByAuth = computed(() => !authStore.isAuthenticated)
 
 const avatarFileName = ref('')
@@ -34,7 +37,10 @@ const profileEmail = computed(() => {
   return email && email.length ? email : '—'
 })
 
-const profileAvatar = computed(() => authStore.user?.avatar || defaultAvatarImage)
+const profileAvatar = computed(() => {
+  if (authStore.user?.avatar) return authStore.user.avatar
+  return themeStore.activeTheme.mode === 'light' ? lightDefaultAvatarImage : defaultAvatarImage
+})
 const isAvatarUpdating = computed(() => authStore.updatingAvatar)
 const isNameUpdating = computed(() => authStore.updatingName)
 const isEmailUpdating = computed(() => authStore.updatingEmail)

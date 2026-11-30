@@ -56,7 +56,7 @@ return new class extends Migration
                 'name' => 'Контрабандист',
                 'image' => '/images/fabled/bootlegger.webp',
                 'description' => 'В этом сценарии есть авторские персонажи или правила.',
-                'type' => Fabled::TYPE_STORYTELLER,
+                'type' => Fabled::TYPE_CHRONICLER,
                 'created_at' => $now,
                 'updated_at' => $now,
             ],

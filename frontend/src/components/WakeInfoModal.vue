@@ -148,6 +148,7 @@ const wakeModalTitle = computed(() => {
 
 const wakeTargetRoleName = computed(() => String(props.targetRole?.name ?? '').trim() || 'Роль не выбрана')
 const wakeTargetRoleImage = computed(() => String(props.targetRole?.image ?? '').trim())
+const canSendGrimoire = computed(() => ['spy', 'widow'].includes(String(props.targetRole?.id ?? '').trim().toLowerCase()))
 const wakeTargetRoleReminder = computed(() => {
   if (!props.targetRole || typeof props.targetRole !== 'object') {
     return ''
@@ -720,6 +721,15 @@ defineExpose({
               >
                 <i :class="card.icon" aria-hidden="true"></i>
                 <span>{{ card.label }}</span>
+              </button>
+              <button
+                v-if="canSendGrimoire"
+                type="button"
+                class="wake-info-action-card"
+                @click="pushCard({ kind: 'grimoire', label: 'Просмотреть гримуар', icon: 'ri-book-3-line' })"
+              >
+                <i class="ri-book-3-line" aria-hidden="true"></i>
+                <span>Просмотреть гримуар</span>
               </button>
             </div>
 

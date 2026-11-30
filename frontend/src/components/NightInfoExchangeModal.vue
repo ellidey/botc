@@ -85,9 +85,13 @@ const props = defineProps({
     type: Boolean,
     default: false,
   },
+  canSendGrimoire: {
+    type: Boolean,
+    default: false,
+  },
 })
 
-const emit = defineEmits(['close', 'pick-player', 'submit-sequence', 'update-bluff-roles'])
+const emit = defineEmits(['close', 'pick-player', 'submit-sequence', 'update-bluff-roles', 'open-grimoire'])
 
 const selectedCards = ref([])
 const rolePickerOpen = ref(false)
@@ -300,6 +304,7 @@ const historyEntries = computed(() => {
               imageSrc: String(message.imageSrc ?? '').trim(),
               tone: String(message.tone ?? '').trim(),
               lineBreak: typeof message.lineBreak === 'boolean' ? message.lineBreak : undefined,
+              grimoire: message.grimoire && typeof message.grimoire === 'object' ? message.grimoire : null,
             }))
             .filter((message) => message.label.length > 0)
         : []
@@ -771,7 +776,17 @@ defineExpose({
                         class="wake-info-preview-break"
                         aria-hidden="true"
                       ></span>
+                      <button
+                        v-if="card.kind === 'grimoire' && card.grimoire"
+                        type="button"
+                        class="wake-info-preview-item night-info-exchange-message-item night-info-exchange-grimoire-button"
+                        @click="emit('open-grimoire', card.grimoire)"
+                      >
+                        <i class="ri-book-3-line" aria-hidden="true"></i>
+                        <span>Просмотреть гримуар</span>
+                      </button>
                       <div
+                        v-else
                         class="wake-info-preview-item night-info-exchange-message-item"
                         :class="[card.tone ? `is-tone-${card.tone}` : '', `is-${card.kind}`]"
                       >
@@ -865,6 +880,15 @@ defineExpose({
                 >
                   <i :class="card.icon" aria-hidden="true"></i>
                   <span>{{ card.label }}</span>
+                </button>
+                <button
+                  v-if="canSendGrimoire"
+                  type="button"
+                  class="wake-info-action-card"
+                  @click="pushCard({ kind: 'grimoire', label: 'Просмотреть гримуар', icon: 'ri-book-3-line' })"
+                >
+                  <i class="ri-book-3-line" aria-hidden="true"></i>
+                  <span>Просмотреть гримуар</span>
                 </button>
               </div>
 

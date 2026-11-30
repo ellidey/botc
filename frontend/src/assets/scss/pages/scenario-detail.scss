@@ -717,11 +717,9 @@
 .scenario-bootlegger-rules {
   grid-column: 1 / -1;
   width: 100%;
-  margin-top: 14px;
-  padding: 12px 13px;
-  border: 1px solid rgba(var(--color-accent-rgb), .2);
-  border-radius: 13px;
-  background: rgba(var(--color-accent-rgb), .075);
+  margin-top: 10px;
+  padding: 12px 0 0;
+  border-top: 1px solid rgba(var(--color-border-rgb), .58);
 }
 
 .scenario-bootlegger-rules-heading {
@@ -729,7 +727,7 @@
   align-items: center;
   gap: 7px;
   color: var(--color-accent);
-  font-size: 12px;
+  font-size: 14px;
 }
 
 .scenario-bootlegger-rules ol {
@@ -745,8 +743,8 @@
   position: relative;
   padding-left: 25px;
   color: var(--color-text);
-  font-size: 12px;
-  line-height: 1.5;
+  font-size: 14px;
+  line-height: 1.55;
   counter-increment: bootlegger-rule;
 }
 
@@ -764,6 +762,72 @@
   content: counter(bootlegger-rule);
   font-size: 10px;
   font-weight: 700;
+}
+
+.scenario-djinn-rules {
+  grid-column: 1 / -1;
+  width: 100%;
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 12px 0 0;
+  border-top: 1px solid rgba(var(--color-border-rgb), .58);
+}
+
+.scenario-djinn-rules-heading {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--color-accent);
+  font-size: 14px;
+}
+
+.scenario-djinn-rules > article {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(var(--color-border-rgb), .48);
+}
+
+.scenario-djinn-rule-pair {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.scenario-djinn-rule-pair > span {
+  min-width: 0;
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+}
+
+.scenario-djinn-rule-pair img {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.scenario-djinn-rule-pair small {
+  max-width: 62px;
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-size: 9px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scenario-djinn-rule-pair > i { color: var(--color-accent); font-size: 13px; }
+
+.scenario-djinn-rules > article > p {
+  margin: 0;
+  color: var(--color-text);
+  font-size: 14px;
+  line-height: 1.55;
 }
 
 .scenario-detail-state {

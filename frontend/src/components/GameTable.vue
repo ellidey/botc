@@ -58,6 +58,14 @@ const props = defineProps({
     type: Boolean,
     default: false,
   },
+  grimoireRevealState: {
+    type: String,
+    default: '',
+  },
+  grimoireRevealedSeatIds: {
+    type: Array,
+    default: () => [],
+  },
   wakeSeatPickActive: {
     type: Boolean,
     default: false,
@@ -137,6 +145,7 @@ const emit = defineEmits([
   'remove-seat',
   'occupied-seat-action',
   'seat-token-click',
+  'grimoire-reveal-seat',
   'wake-seat-pick',
   'nomination-begin',
   'nomination-process-start',
@@ -692,6 +701,14 @@ function seatTokenRole(seatId) {
   return role && typeof role === 'object' ? role : null
 }
 
+function isGrimoireSeatRevealed(seatId) {
+  return props.grimoireRevealedSeatIds.some((value) => Number(value) === Number(seatId))
+}
+
+function isGrimoireSeatMasked(seatId) {
+  return props.grimoireRevealState === 'masked' && !isGrimoireSeatRevealed(seatId)
+}
+
 function reminderTokensForSeat(seatId) {
   const tokens = props.reminderTokens?.[seatId]
   if (!Array.isArray(tokens)) return []
@@ -1125,14 +1142,20 @@ function seatTokenFlipDelayMs(seatId) {
   return `${Math.round(delay)}ms`
 }
 
+function grimoireTokenDelayMs(seatId) {
+  const index = tableSeats.value.findIndex((seat) => Number(seat.id) === Number(seatId))
+  return `${Math.max(0, index) * 28}ms`
+}
+
 function seatRaisedHandStyle(seat) {
   const x = Number(seat?.x ?? 0)
   const y = Number(seat?.y ?? 0)
   const vectorLength = Math.hypot(x, y) || 1
   const raisedHandKind = seatRaisedHandDisplay(seat?.id).kind
+  const tokenCenterOffset = Math.max(0, tableGeometry.value.playerOrbit - tableGeometry.value.tokenOrbit)
   const inwardDistance = raisedHandKind === 'miss'
-    ? Math.max(0, tableGeometry.value.playerOrbit - tableGeometry.value.tokenOrbit)
-    : (nominationActive.value ? 95 : 185)
+    ? tokenCenterOffset
+    : (nominationActive.value ? tokenCenterOffset : 185)
   const inwardX = (-x / vectorLength) * inwardDistance
   const inwardY = (-y / vectorLength) * inwardDistance
   const inwardAngleDegrees = (Math.atan2(-y, -x) * 180) / Math.PI
@@ -1140,10 +1163,10 @@ function seatRaisedHandStyle(seat) {
   return {
     '--raised-hand-offset-x': `${inwardX.toFixed(2)}px`,
     '--raised-hand-offset-y': `${inwardY.toFixed(2)}px`,
-    '--raised-hand-offset-x-start': `${(inwardX * (raisedHandKind === 'miss' ? 1 : 0.34)).toFixed(2)}px`,
-    '--raised-hand-offset-y-start': `${(inwardY * (raisedHandKind === 'miss' ? 1 : 0.34)).toFixed(2)}px`,
+    '--raised-hand-offset-x-start': `${(inwardX * (raisedHandKind === 'miss' ? 1 : 0.88)).toFixed(2)}px`,
+    '--raised-hand-offset-y-start': `${(inwardY * (raisedHandKind === 'miss' ? 1 : 0.88)).toFixed(2)}px`,
     '--raised-hand-rotation': `${(inwardAngleDegrees + 90).toFixed(2)}deg`,
-    '--raised-hand-rotation-start': `${(inwardAngleDegrees + (raisedHandKind === 'miss' ? 90 : 108)).toFixed(2)}deg`,
+    '--raised-hand-rotation-start': `${(inwardAngleDegrees + (raisedHandKind === 'miss' ? 90 : 96)).toFixed(2)}deg`,
     '--raised-hand-content-rotation': `${(-(inwardAngleDegrees + 90)).toFixed(2)}deg`,
   }
 }
@@ -2119,6 +2142,15 @@ function handleSeatTokenClick(seatId) {
   }
 
   closeSeatContextMenu()
+  if (props.grimoireRevealState === 'masked') {
+    if (props.canManageSeats && seatTokenRole(normalizedSeatId) && !isGrimoireSeatRevealed(normalizedSeatId)) {
+      emit('grimoire-reveal-seat', normalizedSeatId)
+    }
+    return
+  }
+  if (props.grimoireRevealState === 'revealed') {
+    return
+  }
   emit('seat-token-click', normalizedSeatId)
 }
 
@@ -2437,21 +2469,23 @@ function tableSeatStyle(seat) {
           :class="{
             'is-dead': isSeatDead(seat.id),
             'is-role-deal-animating': isRoleDealAnimating(seat.id),
-            'is-nomination-token-hidden': isNominationTokenMasked(seat.id),
+            'is-nomination-token-hidden': isNominationTokenMasked(seat.id) || isGrimoireSeatMasked(seat.id),
             'is-nomination-token-flipping': isNominationTokenFlipping(seat.id),
             'is-nomination-token-marked': isNominationMarkedSeat(seat.id),
+            'is-grimoire-token': ['masked', 'revealed'].includes(props.grimoireRevealState),
           }"
           :style="{
             '--nomination-token-flip-delay': seatTokenFlipDelayMs(seat.id),
             '--token-order-right': seat.x > 0 ? '-20%' : '87%',
             '--role-deal-delay': seatRoleDealDelayMs(seat.id),
+            '--grimoire-token-delay': grimoireTokenDelayMs(seat.id),
           }"
           :aria-label="seatTokenAriaLabel(seat.id)"
           :team="seatTokenRole(seat.id)?.team ?? 'townsfolk'"
-          :image-src="isNominationTokenMasked(seat.id) ? '' : (seatTokenRole(seat.id)?.image ?? '')"
-          :arc-label="isNominationTokenMasked(seat.id) ? '' : (seatTokenRole(seat.id)?.name ?? '')"
-          :order-label="isNominationTokenMasked(seat.id) ? '' : seatTokenOrderLabel(seat.id)"
-          :tooltip="isNominationTokenMasked(seat.id) ? '' : (seatTokenRole(seat.id)?.ability ?? '')"
+          :image-src="isNominationTokenMasked(seat.id) || isGrimoireSeatMasked(seat.id) ? '' : (seatTokenRole(seat.id)?.image ?? '')"
+          :arc-label="isNominationTokenMasked(seat.id) || isGrimoireSeatMasked(seat.id) ? '' : (seatTokenRole(seat.id)?.name ?? '')"
+          :order-label="isNominationTokenMasked(seat.id) || isGrimoireSeatMasked(seat.id) ? '' : seatTokenOrderLabel(seat.id)"
+          :tooltip="isNominationTokenMasked(seat.id) || isGrimoireSeatMasked(seat.id) ? '' : (seatTokenRole(seat.id)?.ability ?? '')"
           @pointerenter="expandReminderTokensFromPlayer(seat.id)"
           @pointerleave="handleReminderPlayerLeave($event, seat.id)"
           @animationend="handleSeatTokenAnimationEnd(seat.id, $event)"
@@ -2599,7 +2633,7 @@ function tableSeatStyle(seat) {
         :style="tableSeatStyle(seat)"
         aria-hidden="true"
       >
-        <transition name="table-raised-hand">
+        <transition name="table-raised-hand" :duration="420">
           <div
             v-if="shouldShowSeatRaisedHandLayer(seat.id)"
             class="table-seat-raised-hand"
@@ -2609,35 +2643,39 @@ function tableSeatStyle(seat) {
             ]"
             :style="seatRaisedHandStyle(seat)"
           >
-            <span
-              v-if="seatRaisedHandDisplay(seat.id).kind === 'vote'"
-              class="table-seat-raised-hand-value is-vote"
-            >
-              {{ seatRaisedHandDisplay(seat.id).text }}
-            </span>
-            <svg
-              v-else-if="seatRaisedHandDisplay(seat.id).kind === 'miss'"
-              class="table-seat-raised-hand-miss-icon"
-              viewBox="0 0 64 64"
-              fill="none"
-              aria-hidden="true"
-            >
-              <path
-                d="M19 19 L45 45"
-                stroke="currentColor"
-                stroke-width="8"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              />
-              <path
-                d="M45 19 L19 45"
-                stroke="currentColor"
-                stroke-width="8"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              />
-            </svg>
-            <HandRaiseIcon v-else class="table-seat-raised-hand-icon" />
+            <transition name="table-raised-hand-content" mode="out-in" :duration="340">
+              <span
+                v-if="seatRaisedHandDisplay(seat.id).kind === 'vote'"
+                :key="`vote-${seatRaisedHandDisplay(seat.id).text}`"
+                class="table-seat-raised-hand-value is-vote"
+              >
+                {{ seatRaisedHandDisplay(seat.id).text }}
+              </span>
+              <svg
+                v-else-if="seatRaisedHandDisplay(seat.id).kind === 'miss'"
+                key="miss"
+                class="table-seat-raised-hand-miss-icon"
+                viewBox="0 0 64 64"
+                fill="none"
+                aria-hidden="true"
+              >
+                <path
+                  d="M19 19 L45 45"
+                  stroke="currentColor"
+                  stroke-width="8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+                <path
+                  d="M45 19 L19 45"
+                  stroke="currentColor"
+                  stroke-width="8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              </svg>
+              <HandRaiseIcon v-else key="hand" class="table-seat-raised-hand-icon" />
+            </transition>
           </div>
         </transition>
       </div>

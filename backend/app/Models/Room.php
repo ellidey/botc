@@ -317,6 +317,9 @@ class Room extends Model
                     'is_marked' => (bool) ($payload['is_marked'] ?? $payload['marked'] ?? $payload['isMarked'] ?? false),
                     'is_dead' => (bool) ($payload['is_dead'] ?? $payload['dead'] ?? $payload['isDead'] ?? false),
                     'is_vote_used' => (bool) ($payload['is_vote_used'] ?? $payload['vote_used'] ?? $payload['isVoteUsed'] ?? false),
+                    'grimoire_revealed' => (bool) ($payload['grimoire_revealed'] ?? false),
+                    'grimoire_role_revealed' => (bool) ($payload['grimoire_role_revealed'] ?? false),
+                    'victory_presentation_dismissed' => (bool) ($payload['victory_presentation_dismissed'] ?? false),
                     'reminder_tokens' => $this->normalizeReminderTokens($payload['reminder_tokens'] ?? []),
                 ];
             }
@@ -331,6 +334,9 @@ class Room extends Model
                     'is_marked' => false,
                     'is_dead' => false,
                     'is_vote_used' => false,
+                    'grimoire_revealed' => false,
+                    'grimoire_role_revealed' => false,
+                    'victory_presentation_dismissed' => false,
                     'reminder_tokens' => [],
                 ];
             }

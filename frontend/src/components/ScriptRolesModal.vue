@@ -2,6 +2,7 @@
 import AnimatedContent from '@/components/AnimatedContent.vue'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import Token from '@/components/Token.vue'
+import russianDjinnJinxes from '@/features/scripts/djinn-jinxes.ru.json'
 
 const props = defineProps({
   canWakePlayers: { type: Boolean, default: false },
@@ -17,6 +18,7 @@ const props = defineProps({
     type: Array,
     default: () => [],
   },
+  specialRoles: { type: Array, default: () => [] },
   seats: {
     type: Array,
     default: () => [],
@@ -119,6 +121,20 @@ const rolesOnTable = computed(() => {
   }
 
   return props.roles.filter((role) => ids.has(normalizeRoleId(role?.id)))
+})
+
+const djinnRuleGroups = computed(() => {
+  const djinn = props.specialRoles.find((role) => role.id === 'djinn')
+  if (!djinn) return []
+  const roleById = new Map(props.roles.map((role) => [normalizeRoleId(role.id), role]))
+  return djinn.djinnRules.map((rule) => ({
+    ...rule,
+    reason: russianDjinnJinxes[`${rule.first_id}:${rule.second_id}`]
+      || russianDjinnJinxes[`${rule.second_id}:${rule.first_id}`]
+      || String(rule.reason ?? ''),
+    firstRole: roleById.get(normalizeRoleId(rule.first_id)),
+    secondRole: roleById.get(normalizeRoleId(rule.second_id)),
+  })).filter((rule) => rule.reason)
 })
 
 const firstNightRoles = computed(() =>
@@ -262,6 +278,28 @@ onBeforeUnmount(() => {
                     <strong>{{ role.name }}</strong>
                     <p>{{ role.ability || 'Описание отсутствует.' }}</p>
                   </div>
+                </li>
+              </ul>
+            </section>
+
+            <section v-if="djinnRuleGroups.length" class="script-djinn-rules" aria-label="Особые правила Джинна">
+              <header class="script-djinn-rules-header">
+                <div class="script-role-token">
+                  <Token team="fabled" aria-label="Джинн" :image-src="specialRoles.find((role) => role.id === 'djinn')?.image" arc-label="Джинн" />
+                </div>
+                <div class="script-role-meta">
+                  <strong>Джинн · особые правила</strong>
+                  <p>Применяются при сочетании указанных ролей в сценарии.</p>
+                </div>
+              </header>
+              <ul class="script-djinn-rule-list">
+                <li v-for="(rule, index) in djinnRuleGroups" :key="`${rule.first_id}:${rule.second_id}:${index}`">
+                  <div class="script-djinn-rule-roles">
+                    <Token v-if="rule.firstRole" :team="rule.firstRole.team" :aria-label="rule.firstRole.name" :image-src="rule.firstRole.image" :arc-label="rule.firstRole.name" />
+                    <span class="script-djinn-rule-plus" aria-hidden="true">+</span>
+                    <Token v-if="rule.secondRole" :team="rule.secondRole.team" :aria-label="rule.secondRole.name" :image-src="rule.secondRole.image" :arc-label="rule.secondRole.name" />
+                  </div>
+                  <p>{{ rule.reason }}</p>
                 </li>
               </ul>
             </section>

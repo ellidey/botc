@@ -221,8 +221,9 @@
   left: 50%;
   top: 50%;
   z-index: 1;
-  width: 6.5vh;
-  height: 6.5vh;
+  width: calc(var(--token-size, 6.5vh) * 0.5);
+  height: calc(var(--token-size, 6.5vh) * 0.5);
+  opacity: 1;
   pointer-events: none;
   color: rgba(var(--color-accent-rgb), 0.96);
   filter:
@@ -240,8 +241,8 @@
   }
 
   &.is-display-miss {
-    width: 8vh;
-    height: 8vh;
+    width: calc(var(--token-size, 8vh) * 1.08);
+    height: calc(var(--token-size, 8vh) * 1.08);
   }
 }
 
@@ -257,7 +258,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 50px;
+  font-size: clamp(28px, calc(var(--token-size, 50px) * 0.62), 62px);
   line-height: 1;
   font-weight: 800;
   transform: rotate(var(--raised-hand-content-rotation, 0deg));
@@ -272,7 +273,7 @@
 
 .table-seat-raised-hand-value.is-miss {
   color: rgba(var(--color-accent-rgb), 0.96);
-  font-size: 52px;
+  font-size: clamp(28px, calc(var(--token-size, 52px) * 0.64), 64px);
   text-shadow:
     0 1px 2px rgba(0, 0, 0, 0.78),
     0 0 10px rgba(var(--color-accent-rgb), 0.22);
@@ -298,9 +299,9 @@
 .table-raised-hand-enter-active,
 .table-raised-hand-leave-active {
   transition:
-    transform 0.26s cubic-bezier(0.22, 0.88, 0.26, 1),
-    opacity 0.2s ease,
-    filter 0.2s ease;
+    transform 0.42s cubic-bezier(0.22, 0.72, 0.24, 1),
+    opacity 0.42s cubic-bezier(0.22, 0.72, 0.24, 1),
+    filter 0.42s ease;
 }
 
 .table-raised-hand-enter-from,
@@ -313,7 +314,7 @@
     translate(-50%, -50%)
     translate(var(--raised-hand-offset-x-start, 0px), var(--raised-hand-offset-y-start, 0px))
     rotate(var(--raised-hand-rotation-start, 0deg))
-    scale(0.74);
+    scale(0.96);
 }
 
 .table-seat-raised-hand.is-display-miss.table-raised-hand-enter-from,
@@ -323,6 +324,16 @@
     translate(var(--raised-hand-offset-x, 0px), var(--raised-hand-offset-y, 0px))
     rotate(var(--raised-hand-rotation, 0deg))
     scale(1);
+}
+
+.table-raised-hand-content-enter-active,
+.table-raised-hand-content-leave-active {
+  transition: opacity 0.34s cubic-bezier(0.22, 0.72, 0.24, 1);
+}
+
+.table-raised-hand-content-enter-from,
+.table-raised-hand-content-leave-to {
+  opacity: 0;
 }
 
 .table-seat-token {

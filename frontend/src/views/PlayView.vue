@@ -35,6 +35,7 @@ import LeaveGameConfirmModal from '@/components/LeaveGameConfirmModal.vue'
 import TimeOfDayModal from '@/components/TimeOfDayModal.vue'
 import WakeInfoModal from '@/components/WakeInfoModal.vue'
 import NightInfoExchangeModal from '@/components/NightInfoExchangeModal.vue'
+import NightGrimoireModal from '@/components/NightGrimoireModal.vue'
 import FabledSelectModal from '@/components/FabledSelectModal.vue'
 import ReminderTokensModal from '@/components/ReminderTokensModal.vue'
 import { usePlayUiState } from '@/features/play/usePlayUiState'
@@ -71,6 +72,8 @@ const localReminderStorageKey = computed(() => {
     : ''
 })
 const roleDealError = ref('')
+const grimoireRevealState = ref('')
+const grimoireError = ref('')
 const playMenuTab = ref('game')
 const leaveConfirmOpen = ref(false)
 const leaveConfirmSubmitting = ref(false)
@@ -88,6 +91,8 @@ const storytellerNightReplyModalRef = ref(null)
 const storytellerNightReplyCurrent = ref(null)
 const storytellerNightReplySeatPickerActive = ref(false)
 const storytellerNightReplySubmitting = ref(false)
+const nightGrimoireModalOpen = ref(false)
+const nightGrimoireSnapshot = ref(null)
 const incomingNightInfoModalOpen = ref(false)
 const incomingNightInfoModalRef = ref(null)
 const incomingNightInfoSeatPickerActive = ref(false)
@@ -121,6 +126,12 @@ function normalizeLocalReminderTokens(value) {
 
     return [String(normalizedSeatId), [...tokenById.values()]]
   }).filter(([, tokens]) => tokens.length > 0))
+}
+
+function isRepeatableAlignmentReminderToken(token) {
+  const id = typeof token === 'object' && token ? String(token.id ?? '').trim().toLowerCase() : ''
+  const label = String(typeof token === 'string' ? token : token?.label ?? '').trim().toLocaleLowerCase('ru')
+  return id === 'global:good' || id === 'global:evil' || label === 'добро' || label === 'зло'
 }
 
 watch(localReminderStorageKey, (storageKey) => {
@@ -205,6 +216,8 @@ const {
   roomDeadSeatIds,
   roomDeadVoteUsedSeatIds,
   roomSeatReminderTokens,
+  roomGrimoireRevealedSeatIds,
+  roomVictoryPresentationDismissed,
   roomNightInfoSeatIds,
   roomStatus,
   roomGameUuid,
@@ -274,6 +287,19 @@ const {
     clearChatStateHandler()
     clearAllNightInfoUiState()
   },
+})
+
+let lastObservedScriptId = null
+watch(() => Number(roomScript.value?.id ?? 0), (scriptId) => {
+  if (!scriptId) return
+  if (lastObservedScriptId === null) {
+    lastObservedScriptId = scriptId
+    return
+  }
+  if (lastObservedScriptId === scriptId) return
+
+  lastObservedScriptId = scriptId
+  localSeatReminderTokens.value = {}
 })
 
 const storytellerUserId = computed(() => {
@@ -766,7 +792,7 @@ const bluffSelectableRoles = computed(() => {
     const roleId = String(role?.id ?? '').trim()
     const team = String(role?.team ?? '').trim()
 
-    if (!roleId) {
+    if (!roleId || roleId.toLowerCase() === 'drunk') {
       return false
     }
 
@@ -777,6 +803,8 @@ const bluffSelectableRoles = computed(() => {
     return !seatRoleIds.has(roleId)
   })
 })
+const assignableRoomScriptRoles = computed(() => roomScriptRoles.value
+  .filter((role) => String(role?.id ?? '').trim().toLowerCase() !== 'drunk'))
 const playMenuTabs = computed(() => [
   ...(isStorytellerUser.value ? [{ id: 'game', label: 'Партия' }] : []),
   { id: 'room', label: 'Комната' }, { id: 'personal', label: 'Личное' },
@@ -917,6 +945,41 @@ const isNightInfoSeatPickerActive = computed(() =>
   wakeInfoSeatPickerActive.value || incomingNightInfoSeatPickerActive.value || storytellerNightReplySeatPickerActive.value,
 )
 const tableReminderRoles = computed(() => Object.values(seatTokenRolesBySeatId.value ?? {}))
+const displayedGrimoireSeatTokenRoles = computed(() => {
+  const rolesBySeatId = { ...(seatTokenRolesBySeatId.value ?? {}) }
+  const drunkRole = roomScriptRoles.value.find((role) => String(role?.id ?? '').trim().toLowerCase() === 'drunk')
+  if (!drunkRole) return rolesBySeatId
+
+  const shouldRevealAll = grimoireRevealState.value === 'revealed' || isGameFinished.value
+  const individuallyRevealed = new Set(roomGrimoireRevealedSeatIds.value.map(Number))
+  Object.entries(roomSeatReminderTokens.value ?? {}).forEach(([seatKey, tokens]) => {
+    if (!Array.isArray(tokens)) return
+    const isMarkedAsDrunk = tokens.some((token) => {
+      const label = String(typeof token === 'string' ? token : token?.label ?? '').trim().toLocaleLowerCase('ru')
+      const roleId = typeof token === 'string' ? '' : String(token?.role_id ?? '').trim().toLowerCase()
+      return roleId === 'drunk' || label === 'пьяница'
+    })
+    const seatId = Number(seatKey)
+    if (isMarkedAsDrunk && (shouldRevealAll || individuallyRevealed.has(seatId))) {
+      rolesBySeatId[seatId] = drunkRole
+    }
+  })
+
+  return rolesBySeatId
+})
+const roomScriptSpecialRoles = computed(() => (Array.isArray(roomScriptReminderRoles.value) ? roomScriptReminderRoles.value : [])
+  .filter((role) => role.team === 'fabled' && role.id === 'djinn' && Array.isArray(role.djinnRules) && role.djinnRules.length > 0))
+const roomBootleggerRules = computed(() => (Array.isArray(roomScriptReminderRoles.value) ? roomScriptReminderRoles.value : [])
+  .find((role) => role.id === 'bootlegger')?.scenarioRules ?? [])
+const legendsWithScenarioRules = computed(() => legendDisplaySlots.value.map((legend) => {
+  const imageName = String(legend.imageSrc ?? '').split('?')[0].split('/').pop()?.toLowerCase() ?? ''
+  const isBootlegger = imageName.startsWith('bootlegger.')
+    || String(legend.ariaLabel ?? '').toLocaleLowerCase('ru').includes('контрабандист')
+  if (!isBootlegger || roomBootleggerRules.value.length === 0) return legend
+
+  const rules = `Правила этого сценария:\n${roomBootleggerRules.value.map((rule) => `• ${rule}`).join('\n')}`
+  return { ...legend, tooltip: [legend.tooltip, rules].filter(Boolean).join('\n\n') }
+}))
 const displayedReminderTokensBySeat = computed(() => isStorytellerUser.value
   ? (roomSeatReminderTokens.value ?? {})
   : (localSeatReminderTokens.value ?? {}))
@@ -942,6 +1005,11 @@ const wakeInfoTargetRole = computed(() => {
 
   const role = seatTokenRolesBySeatId.value?.[seatId]
   return role && typeof role === 'object' ? role : null
+})
+const storytellerNightReplyCanSendGrimoire = computed(() => {
+  const seatId = Number(storytellerNightReplyCurrent.value?.seat_id ?? 0)
+  const roleId = String(roomSeatTokenRoleIds.value?.[seatId] ?? '').trim().toLowerCase()
+  return ['spy', 'widow'].includes(roleId)
 })
 const incomingNightInfoConversationHistory = computed(() =>
   nightInfoHistoryForSeat(incomingNightInfoCurrent.value?.seat_id),
@@ -1136,6 +1204,11 @@ function parseRoomDayNightStatus(rawStatus) {
     return { type: 'wait-first-night', status }
   }
 
+  const finishedMatch = status.match(/^finished:(good|evil)$/)
+  if (finishedMatch) {
+    return { type: 'finished', status, alignment: finishedMatch[1] }
+  }
+
   const normalizedStatus = status === 'night:first' ? 'night:1' : status
 
   const nightMatch = normalizedStatus.match(/^night:(\d+)$/)
@@ -1220,11 +1293,16 @@ const roomStatusLabel = computed(() => {
   if (meta.type === 'wait-first-night') return 'Ожидание первой ночи'
   if (meta.type === 'night') return `Ночь ${meta.value}`
   if (meta.type === 'day') return `День ${meta.value}`
+  if (meta.type === 'finished') return meta.alignment === 'good' ? 'Победа добра' : 'Победа зла'
   if (meta.status) return meta.status
   return 'Неизвестно'
 })
 
 const isWaitStartStatus = computed(() => roomStatusMeta.value.type === 'wait-start')
+const isGameFinished = computed(() => roomStatusMeta.value.type === 'finished')
+const canRevealGrimoire = computed(() => ['day', 'night'].includes(roomStatusMeta.value.type))
+const showVictoryPresentation = computed(() => isGameFinished.value && !roomVictoryPresentationDismissed.value)
+const grimoireWinnerLabel = computed(() => roomStatusMeta.value.alignment === 'good' ? 'Победа добра' : 'Победа зла')
 const hasDistributedRolesForAllSeats = computed(() => {
   const seatCount = tableSeatIds.value.length
   if (seatCount < 1) {
@@ -1519,7 +1597,14 @@ async function handleLegendDealRoles(legendId) {
 
   const nextSeatRoleMap = {}
   seatIds.forEach((seatId) => {
-    const roleId = String(roomSeatTokenRoleIds.value?.[seatId] ?? '').trim()
+    // Role picks made directly on a token are kept as local overrides until
+    // the storyteller performs the hidden Gardener deal. Merge those picks
+    // over the room's previously distributed roles before persisting the deal.
+    const roleId = String(
+      seatTokenRolesBySeatId.value?.[seatId]?.id
+        ?? roomSeatTokenRoleIds.value?.[seatId]
+        ?? '',
+    ).trim()
     if (roleId) {
       nextSeatRoleMap[seatId] = roleId
     }
@@ -1529,10 +1614,14 @@ async function handleLegendDealRoles(legendId) {
     return
   }
 
-  await updateRoomSeatTokenRolesOnServer(nextSeatRoleMap, {
+  const updatedSeatRoleMap = await updateRoomSeatTokenRolesOnServer(nextSeatRoleMap, {
     setStatusFirstNight: true,
     revealSeatIds: seatIds,
+    hiddenSeatIds: [],
   })
+  if (updatedSeatRoleMap && typeof updatedSeatRoleMap === 'object') {
+    clearAllSeatTokenRoles()
+  }
 }
 
 function normalizeNightInfoPayload(nightInfo) {
@@ -1634,6 +1723,20 @@ function clearIncomingNightInfoState() {
   incomingNightInfoSubmitting.value = false
 }
 
+function openNightGrimoire(snapshot) {
+  if (!snapshot || typeof snapshot !== 'object' || !Array.isArray(snapshot.seats)) {
+    return
+  }
+
+  nightGrimoireSnapshot.value = snapshot
+  nightGrimoireModalOpen.value = true
+}
+
+function closeNightGrimoire() {
+  nightGrimoireModalOpen.value = false
+  nightGrimoireSnapshot.value = null
+}
+
 function clearStorytellerNightReplyState() {
   storytellerPendingNightRepliesBySeatId.value = {}
   nightInfoHistoryBySeatId.value = {}
@@ -1645,6 +1748,7 @@ function clearStorytellerNightReplyState() {
 
 function clearAllNightInfoUiState() {
   clearIncomingNightInfoState()
+  closeNightGrimoire()
   clearStorytellerNightReplyState()
 }
 
@@ -2002,6 +2106,82 @@ function closeTimeOfDayModalDialog() {
   timeOfDayModalOpen.value = false
   timeOfDayStatusMessage.value = ''
 }
+
+function openGrimoireReveal() {
+  if (!isStorytellerUser.value || !canRevealGrimoire.value) return
+  grimoireError.value = ''
+  grimoireRevealState.value = 'masked'
+  playNavOpen.value = false
+}
+
+async function revealGrimoireRoles() {
+  if (!isStorytellerUser.value || grimoireRevealState.value !== 'masked' || seatTokenRolesUpdating.value) return
+  grimoireError.value = ''
+  const result = await updateRoomSeatTokenRolesOnServer(roomSeatTokenRoleIds.value, { grimoireRevealed: true })
+  if (!result) {
+    grimoireError.value = 'Не удалось раскрыть роли всем игрокам.'
+    return
+  }
+  grimoireRevealState.value = 'revealed'
+}
+
+async function revealGrimoireRoleForSeat(seatId) {
+  const normalizedSeatId = Number(seatId)
+  if (!isStorytellerUser.value || grimoireRevealState.value !== 'masked'
+    || !Number.isInteger(normalizedSeatId) || normalizedSeatId < 1 || seatTokenRolesUpdating.value
+    || roomGrimoireRevealedSeatIds.value.includes(normalizedSeatId)) return
+
+  grimoireError.value = ''
+  const nextSeatIds = [...roomGrimoireRevealedSeatIds.value, normalizedSeatId]
+  const result = await updateRoomSeatTokenRolesOnServer(roomSeatTokenRoleIds.value, {
+    grimoireRevealedSeatIds: nextSeatIds,
+  })
+  if (!result) {
+    grimoireError.value = 'Не удалось раскрыть роль игрокам.'
+  }
+}
+
+async function cancelGrimoireReveal() {
+  if (seatTokenRolesUpdating.value) return
+  if (grimoireRevealState.value === 'revealed' || roomGrimoireRevealedSeatIds.value.length > 0) {
+    const result = await updateRoomSeatTokenRolesOnServer(roomSeatTokenRoleIds.value, { grimoireRevealed: false })
+    if (!result) {
+      grimoireError.value = 'Не удалось отменить раскрытие ролей.'
+      return
+    }
+  }
+  grimoireRevealState.value = ''
+}
+
+async function closeVictoryPresentation() {
+  if (seatTokenRolesUpdating.value) return
+  const result = await updateRoomSeatTokenRolesOnServer(roomSeatTokenRoleIds.value, {
+    victoryPresentationDismissed: true,
+  })
+  if (!result) {
+    grimoireError.value = 'Не удалось закрыть показ результата.'
+    return
+  }
+  grimoireRevealState.value = ''
+}
+
+async function finishGameWithAlignment(alignment) {
+  if (!isStorytellerUser.value || grimoireRevealState.value !== 'revealed' || firstNightUpdating.value) return
+  const normalizedAlignment = String(alignment ?? '').trim().toLowerCase()
+  if (!['good', 'evil'].includes(normalizedAlignment)) return
+
+  const result = await updateRoomStatusOnServer(`finished:${normalizedAlignment}`)
+  if (result?.ok) {
+    grimoireRevealState.value = 'revealed'
+    return
+  }
+
+  grimoireError.value = result?.message || 'Не удалось завершить игру.'
+}
+
+watch(roomGameUuid, () => {
+  grimoireRevealState.value = ''
+})
 
 function openTimeOfDaySetupModal() {
   if (!isStorytellerUser.value) {
@@ -2409,7 +2589,9 @@ async function saveReminderTokens(tokens) {
 
       Object.entries(nextTokensBySeat).forEach(([otherSeatId, otherTokens]) => {
         if (Number(otherSeatId) === seatId) return
-        nextTokensBySeat[otherSeatId] = otherTokens.filter((token) => !selectedIds.has(token.id))
+        nextTokensBySeat[otherSeatId] = otherTokens.filter((token) =>
+          isRepeatableAlignmentReminderToken(token) || !selectedIds.has(token.id),
+        )
       })
 
       nextTokensBySeat[seatId] = normalizedTokens
@@ -2619,8 +2801,13 @@ onBeforeUnmount(() => {
       'legends-open': canSeeLegendsSpoiler && legendsOpen,
       'is-menu-open': playNavOpen,
       'is-night-phase': isNightPhase,
+      'is-grimoire-revealing': Boolean(grimoireRevealState),
+      'has-grimoire-winner': showVictoryPresentation,
+      'grimoire-winner-good': showVictoryPresentation && roomStatusMeta.alignment === 'good',
+      'grimoire-winner-evil': showVictoryPresentation && roomStatusMeta.alignment === 'evil',
     }"
   >
+    <div class="grimoire-screen-dim" :class="{ 'is-active': Boolean(grimoireRevealState) }" aria-hidden="true"></div>
     <aside class="left-rail">
       <div class="storyteller-seat" :class="{ 'is-offline': storytellerIsOffline }" aria-label="Место ведущего">
         <img
@@ -2674,7 +2861,7 @@ onBeforeUnmount(() => {
       <LegendsSpoiler
         v-if="canSeeLegendsSpoiler"
         :open="legendsOpen"
-        :legends="legendDisplaySlots"
+        :legends="legendsWithScenarioRules"
         :can-manage="isStorytellerUser"
         :submitting="legendsUpdating || seatTokenRolesUpdating"
         :dealable-legend-ids="gardenerLegendIds"
@@ -2687,6 +2874,12 @@ onBeforeUnmount(() => {
     </aside>
 
     <main class="table-main">
+      <div v-if="showVictoryPresentation" class="grimoire-victory-message" role="status" aria-live="polite">
+        {{ grimoireWinnerLabel }}
+      </div>
+      <div v-else-if="grimoireRevealState === 'masked'" class="grimoire-center-action">
+        <button type="button" class="grimoire-reveal-button" :disabled="seatTokenRolesUpdating" @click="revealGrimoireRoles">{{ seatTokenRolesUpdating ? 'Раскрываем роли…' : 'Раскрыть роли' }}</button>
+      </div>
       <div class="table-canvas-overlay table-canvas-overlay--left">
         <div class="table-script-panel">
           <h1 class="table-script-head">
@@ -2779,6 +2972,7 @@ onBeforeUnmount(() => {
                   <button class="play-nav-link play-nav-action" type="button" @click="handleOpenRoleDealModal"><i class="ri-shuffle-line" aria-hidden="true"></i><span>Раздать роли</span></button>
                   <button class="play-nav-link play-nav-action" type="button" @click="openTimerSetupModal"><i class="ri-timer-line" aria-hidden="true"></i><span>Таймер</span></button>
                   <button class="play-nav-link play-nav-action" type="button" @click="openTimeOfDaySetupModal"><i class="ri-moon-clear-line" aria-hidden="true"></i><span>Время суток</span></button>
+                  <button v-if="canRevealGrimoire" class="play-nav-link play-nav-action" type="button" @click="openGrimoireReveal"><i class="ri-book-3-line" aria-hidden="true"></i><span>Раскрыть гримуар</span></button>
                 </div>
                 <div v-else-if="playMenuTab === 'room'" class="play-menu-pane" role="tabpanel" aria-label="Комната">
                   <button class="play-nav-link play-nav-action" type="button" @click="openParticipantsModal"><i class="ri-team-line" aria-hidden="true"></i><span>Участники</span></button>
@@ -2800,7 +2994,7 @@ onBeforeUnmount(() => {
         v-if="!isPresenceLoading"
         :members="roomMembers"
         :seat-ids="tableSeatIds"
-        :seat-token-roles="seatTokenRolesBySeatId"
+        :seat-token-roles="displayedGrimoireSeatTokenRoles"
         :reminder-tokens="displayedReminderTokensBySeat"
         :reminder-role-catalog="roomScriptReminderRoles"
         :removable-reminder-token-ids="localReminderTokenIds"
@@ -2809,6 +3003,8 @@ onBeforeUnmount(() => {
         :dead-seat-ids="roomDeadSeatIds"
         :dead-vote-used-seat-ids="roomDeadVoteUsedSeatIds"
         :is-night-phase="isNightPhase"
+        :grimoire-reveal-state="grimoireRevealState"
+        :grimoire-revealed-seat-ids="roomGrimoireRevealedSeatIds"
         :can-take-seat="isSpectatorUser"
         :taking-seat="seatUpdating"
         :can-manage-seats="isStorytellerUser"
@@ -2830,6 +3026,7 @@ onBeforeUnmount(() => {
         @reminder-add="openReminderTokensModalForSeat"
         @reminder-remove="removeReminderToken"
         @seat-token-click="handleSeatTokenClick"
+        @grimoire-reveal-seat="revealGrimoireRoleForSeat"
         @wake-seat-pick="handleWakeInfoSeatPicked"
         @nomination-begin="handleNominationBegin"
         @nomination-process-start="handleNominationProcessStart"
@@ -2843,6 +3040,15 @@ onBeforeUnmount(() => {
           <i class="ri-loader-4-line play-table-loader-icon" aria-hidden="true"></i>
           <p>Загружаем игровой стол...</p>
         </div>
+      </div>
+      <div v-if="grimoireRevealState && isStorytellerUser && !isGameFinished" class="grimoire-reveal-controls" aria-label="Завершение игры">
+        <button type="button" class="grimoire-win-button is-good" :disabled="grimoireRevealState !== 'revealed' || firstNightUpdating" @click="finishGameWithAlignment('good')">Победа добра</button>
+        <button type="button" class="grimoire-win-button is-evil" :disabled="grimoireRevealState !== 'revealed' || firstNightUpdating" @click="finishGameWithAlignment('evil')">Победа зла</button>
+        <button type="button" class="grimoire-win-button is-cancel" :disabled="seatTokenRolesUpdating" @click="cancelGrimoireReveal">Отмена</button>
+        <p v-if="grimoireError" class="grimoire-reveal-error" role="alert">{{ grimoireError }}</p>
+      </div>
+      <div v-else-if="showVictoryPresentation && isStorytellerUser" class="grimoire-reveal-controls is-victory-controls" aria-label="Управление показом результата">
+        <button type="button" class="grimoire-win-button is-cancel" :disabled="seatTokenRolesUpdating" @click="closeVictoryPresentation">{{ seatTokenRolesUpdating ? 'Закрываем…' : 'Закрыть' }}</button>
       </div>
       <ReminderTokensModal
         :visible="reminderTokensModalOpen && authStore.isAuthenticated"
@@ -2895,7 +3101,7 @@ onBeforeUnmount(() => {
     <Transition name="modal" :duration="180" appear>
       <RoleSelectModal
         v-if="seatTokenRoleModalOpen"
-        :characters="roomScriptRoles"
+        :characters="assignableRoomScriptRoles"
         :travelers="availableTravelers"
         :selected-role-id="selectedSeatTokenRoleId"
         :dimmed-role-ids="seatTokenRoleModalDimmedRoleIds"
@@ -2908,7 +3114,7 @@ onBeforeUnmount(() => {
     <Transition name="modal" :duration="180" appear>
       <RoleSelectModal
         v-if="storytellerSeatRoleModalOpen && isStorytellerUser"
-        :characters="roomScriptRoles"
+        :characters="assignableRoomScriptRoles"
         :travelers="availableTravelers"
         :selected-role-id="storytellerSeatRoleSelectedId"
         :dimmed-role-ids="storytellerSeatRoleModalDimmedRoleIds"
@@ -2923,6 +3129,7 @@ onBeforeUnmount(() => {
         v-if="legendsModalOpen && isStorytellerUser"
         :legends="availableFabled"
         :selected-legend-ids="selectedLegendIds"
+        :bootlegger-rules="roomBootleggerRules"
         :submitting="legendsUpdating"
         @close="closeLegendsModal"
         @toggle-legend="toggleLegendSelection"
@@ -2972,6 +3179,8 @@ onBeforeUnmount(() => {
         :required-minion="roleDealRequirements.minion"
         :required-demon="roleDealRequirements.demon"
         :seats-count="roleDealRequirements.seatsCount"
+        :total-players-count="tableSeatIds.length"
+        :already-assigned-players-count="travelerSeatCount"
         @close="closeRoleDealModal"
         @distribute="handleDistributeRoles"
       />
@@ -3045,6 +3254,7 @@ onBeforeUnmount(() => {
         @pick-player="handleIncomingNightInfoPickPlayer"
         @submit-sequence="handleIncomingNightInfoSubmit"
         @update-bluff-roles="setBluffRoles"
+        @open-grimoire="openNightGrimoire"
         @close="closeIncomingNightInfoModal"
       />
     </Transition>
@@ -3068,18 +3278,29 @@ onBeforeUnmount(() => {
         :bluff-selectable-characters="bluffSelectableRoles"
         :submitting="storytellerNightReplySubmitting"
         :show-statement-cards="true"
+        :can-send-grimoire="storytellerNightReplyCanSendGrimoire"
         @pick-player="handleStorytellerNightReplyPickPlayer"
         @submit-sequence="handleStorytellerNightReplySubmit"
         @update-bluff-roles="setBluffRoles"
+        @open-grimoire="openNightGrimoire"
         @close="closeStorytellerNightReplyModal"
       />
     </Transition>
+    <NightGrimoireModal
+      v-if="nightGrimoireModalOpen"
+      :grimoire="nightGrimoireSnapshot"
+      :roles="roomScriptRoles"
+      :travelers="availableTravelers"
+      :reminder-roles="roomScriptReminderRoles"
+      @close="closeNightGrimoire"
+    />
     <Transition name="modal" :duration="180" appear>
       <ScriptRolesModal
         v-if="scriptRolesModalOpen"
         :script-name="roomScript.name"
         :script-color="roomScript.color"
         :roles="roomScriptRoles"
+        :special-roles="roomScriptSpecialRoles"
         :seats="roomSeatIds"
         :seat-role-ids="roomSeatTokenRoleIds"
         :can-wake-players="isStorytellerUser && isNightPhase"

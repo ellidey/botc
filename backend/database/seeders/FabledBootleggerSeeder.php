@@ -15,7 +15,7 @@ class FabledBootleggerSeeder extends Seeder
                 'name' => 'Контрабандист',
                 'image' => '/images/fabled/bootlegger.webp',
                 'description' => 'В этом сценарии есть авторские персонажи или правила.',
-                'type' => Fabled::TYPE_STORYTELLER,
+                'type' => Fabled::TYPE_CHRONICLER,
             ]);
 
         Fabled::query()->updateOrCreate(
@@ -23,7 +23,7 @@ class FabledBootleggerSeeder extends Seeder
             [
                 'name' => 'Контрабандист',
                 'description' => 'В этом сценарии есть авторские персонажи или правила.',
-                'type' => Fabled::TYPE_STORYTELLER,
+                'type' => Fabled::TYPE_CHRONICLER,
             ],
         );
     }

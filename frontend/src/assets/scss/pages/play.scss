@@ -75,6 +75,134 @@
   z-index: 120;
 }
 
+.grimoire-screen-dim {
+  position: fixed;
+  z-index: 190;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.44);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 320ms ease;
+}
+
+.grimoire-screen-dim.is-active { opacity: 1; }
+
+.play-page.is-grimoire-revealing .table-main,
+.play-page.is-grimoire-revealing .left-rail {
+  z-index: 191;
+}
+
+.play-page.is-grimoire-revealing .left-rail > :not(.storyteller-seat) {
+  filter: brightness(0.58);
+  pointer-events: none;
+}
+
+.play-page.is-grimoire-revealing .storyteller-seat > :not(.storyteller-avatar) {
+  opacity: 0.24;
+}
+
+.grimoire-center-action,
+.grimoire-victory-message {
+  position: absolute;
+  z-index: 210;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+}
+
+.grimoire-center-action {
+  animation: grimoire-control-appear 360ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.grimoire-reveal-button,
+.grimoire-win-button {
+  min-height: 46px;
+  padding: 10px 20px;
+  border: 1px solid rgba(var(--color-accent-rgb), 0.42);
+  border-radius: 14px;
+  background: rgba(var(--color-surface-rgb), 0.92);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 650;
+  cursor: pointer;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.3);
+  transition: transform 180ms ease, border-color 180ms ease, background 180ms ease, opacity 180ms ease;
+}
+
+.grimoire-reveal-button:hover,
+.grimoire-win-button:not(:disabled):hover {
+  transform: translateY(-2px);
+}
+
+.grimoire-win-button {
+  min-height: 36px;
+  padding: 7px 12px;
+  border-radius: 11px;
+  font-size: 13px;
+  font-weight: 600;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.24);
+}
+
+.grimoire-reveal-controls {
+  position: absolute;
+  z-index: 210;
+  left: 14px;
+  bottom: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 10px;
+  width: max-content;
+  max-width: calc(100% - 28px);
+  animation: grimoire-controls-appear 340ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.grimoire-win-button.is-good { border-color: rgba(82, 157, 255, 0.62); }
+.grimoire-win-button.is-evil { border-color: rgba(242, 75, 75, 0.62); }
+.grimoire-win-button.is-cancel { background: rgba(var(--color-surface-2-rgb), 0.9); }
+.grimoire-win-button:disabled { opacity: 0.42; cursor: not-allowed; }
+.grimoire-reveal-error { flex: 0 0 100%; margin: 0; color: #ff8a8a; text-align: center; font-size: 14px; }
+
+.grimoire-victory-message {
+  z-index: 211;
+  padding: 10px 18px;
+  border: 1px solid var(--grimoire-win-color);
+  border-radius: 18px;
+  background: rgba(var(--color-surface-rgb), 0.9);
+  color: var(--color-text);
+  font-size: clamp(18px, 2vw, 26px);
+  font-weight: 750;
+  white-space: nowrap;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--grimoire-win-color), transparent 52%),
+    0 0 60px color-mix(in srgb, var(--grimoire-win-color), transparent 24%),
+    0 14px 42px rgba(0, 0, 0, 0.38);
+  animation: grimoire-victory-appear 440ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.play-page.grimoire-winner-good { --grimoire-win-color: #4e9bff; }
+.play-page.grimoire-winner-evil { --grimoire-win-color: #f24e4e; }
+.play-page.has-grimoire-winner :deep(.table-canvas) {
+  box-shadow: 0 0 0 1px var(--grimoire-win-color), 0 0 48px color-mix(in srgb, var(--grimoire-win-color), transparent 38%);
+  transition: box-shadow 420ms ease;
+}
+
+@keyframes grimoire-victory-appear {
+  from { opacity: 0; transform: translate(-50%, calc(-50% + 8px)) scale(0.96); filter: blur(5px); }
+  to { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+}
+
+@keyframes grimoire-control-appear {
+  from { opacity: 0; transform: translate(-50%, calc(-50% + 12px)) scale(0.96); filter: blur(4px); }
+  to { opacity: 1; transform: translate(-50%, -50%) scale(1); filter: blur(0); }
+}
+
+@keyframes grimoire-controls-appear {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
 @keyframes play-night-clouds-drift {
   from {
     background-position-x: -1200px;

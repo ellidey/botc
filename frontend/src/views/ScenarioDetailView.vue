@@ -5,6 +5,7 @@ import 'emoji-picker-element'
 import russianEmojiI18n from 'emoji-picker-element/i18n/ru_RU'
 import apiClient from '@/lib/api'
 import { resolveBundledRoleImage, resolveRoleImage } from '@/lib/roleImages'
+import russianDjinnJinxes from '@/features/scripts/djinn-jinxes.ru.json'
 import { useAuthStore } from '@/stores/auth'
 import { useThemeStore } from '@/stores/theme'
 import defaultAvatarImage from '@/assets/image/avatar.png'
@@ -117,16 +118,30 @@ const detailGroups = computed(() => {
     : []
   const roles = scriptJson
     .filter((entry) => entry && typeof entry === 'object' && entry.team)
-    .map((role) => role.id === 'bootlegger' && bootleggerRules.length
-      ? { ...role, bootleggerRules }
-      : role)
+  const rolesById = new Map(roles.map((role) => [String(role.id || ''), role]))
+  const displayRoles = roles.map((role) => {
+    if (role.id === 'bootlegger' && bootleggerRules.length) return { ...role, bootleggerRules }
+    if (role.id !== 'djinn' || !Array.isArray(role.djinn_rules)) return role
+
+    return {
+      ...role,
+      djinnRules: role.djinn_rules.map((rule) => ({
+        ...rule,
+        reason: russianDjinnJinxes[`${rule.first_id}:${rule.second_id}`]
+          || russianDjinnJinxes[`${rule.second_id}:${rule.first_id}`]
+          || rule.reason,
+        firstRole: rolesById.get(String(rule.first_id || '')),
+        secondRole: rolesById.get(String(rule.second_id || '')),
+      })),
+    }
+  })
 
   return Object.entries(teamInfo)
     .filter(([team], index, entries) => entries.findIndex(([candidate]) => teamInfo[candidate].label === teamInfo[team].label) === index)
     .map(([team, info]) => ({
       team,
       ...info,
-      roles: roles.filter((role) => role.team === team || (team === 'traveller' && role.team === 'traveler')),
+      roles: displayRoles.filter((role) => role.team === team || (team === 'traveller' && role.team === 'traveler')),
     }))
     .filter((group) => group.roles.length)
 })
@@ -457,6 +472,26 @@ watch(() => route.params.id, loadScript)
                   <ol>
                     <li v-for="(rule, index) in role.bootleggerRules" :key="`${index}-${rule}`">{{ rule }}</li>
                   </ol>
+                </aside>
+                <aside v-if="role.djinnRules?.length" class="scenario-djinn-rules">
+                  <div class="scenario-djinn-rules-heading">
+                    <i class="ri-links-line" aria-hidden="true"></i>
+                    <strong>Особые правила Джинна</strong>
+                  </div>
+                  <article v-for="rule in role.djinnRules" :key="`${rule.first_id}:${rule.second_id}`">
+                    <div class="scenario-djinn-rule-pair">
+                      <span v-if="rule.firstRole" :title="rule.firstRole.name">
+                        <img v-if="rule.firstRole.image" :src="rule.firstRole.image" :alt="rule.firstRole.name">
+                        <small>{{ rule.firstRole.name }}</small>
+                      </span>
+                      <i class="ri-links-line" aria-hidden="true"></i>
+                      <span v-if="rule.secondRole" :title="rule.secondRole.name">
+                        <img v-if="rule.secondRole.image" :src="rule.secondRole.image" :alt="rule.secondRole.name">
+                        <small>{{ rule.secondRole.name }}</small>
+                      </span>
+                    </div>
+                    <p>{{ rule.reason }}</p>
+                  </article>
                 </aside>
               </article>
             </div>

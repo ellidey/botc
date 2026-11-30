@@ -47,6 +47,10 @@ function isTokenUsed(token) {
 }
 
 function isTokenOnAnotherSeat(token) {
+  if (token.id === 'global:good' || token.id === 'global:evil' || ['добро', 'зло'].includes(token.label.trim().toLocaleLowerCase('ru'))) {
+    return false
+  }
+
   return props.usedTokens.some((value, index) => {
     const placedToken = normalizeToken(value, index)
     if (!placedToken || currentTokenIds.value.has(placedToken.id)) return false
@@ -242,8 +246,8 @@ function addCustomToken() {
             </div>
             <p v-if="customLabelAlreadyUsed" class="reminder-modal-empty">Такой жетон уже есть на столе.</p>
           </form>
-          <p v-if="visibleRoleGroups.length === 0" class="reminder-modal-empty">
-            {{ activeTab === 'matching' ? 'У ролей на столе и добавленных NPC нет жетонов напоминаний.' : 'В выбранном наборе нет дополнительных жетонов напоминаний.' }}
+          <p v-if="activeTab === 'all' && visibleRoleGroups.length === 0" class="reminder-modal-empty">
+            В выбранном наборе нет дополнительных жетонов напоминаний.
           </p>
           </div>
         </Transition>

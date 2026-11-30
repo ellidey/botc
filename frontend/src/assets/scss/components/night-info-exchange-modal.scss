@@ -99,6 +99,22 @@
   }
 }
 
+.night-info-exchange-message-item.night-info-exchange-grimoire-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid rgba(var(--color-accent-rgb), 0.28);
+  color: var(--color-accent);
+  cursor: pointer;
+  pointer-events: auto;
+  transition: background 160ms ease, transform 160ms ease;
+
+  &:hover {
+    background: rgba(var(--color-accent-rgb), 0.12);
+    transform: translateY(-1px);
+  }
+}
+
 .wake-info-modal-close:disabled,
 .wake-info-submit-button:disabled {
   cursor: default;

@@ -34,7 +34,7 @@ class UpdateRoomStatusRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'status' => ['required', 'string', 'regex:/^(wait:first_night|night:[1-9][0-9]*|day:[1-9][0-9]*)$/'],
+            'status' => ['required', 'string', 'regex:/^(wait:first_night|night:[1-9][0-9]*|day:[1-9][0-9]*|finished:(good|evil))$/'],
         ];
     }
 

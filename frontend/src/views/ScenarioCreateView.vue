@@ -1,8 +1,10 @@
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import apiClient from '@/lib/api'
 import { useAuthStore } from '@/stores/auth'
+import officialDjinnJinxes from '@/features/scripts/djinn-jinxes.json'
+import russianDjinnJinxes from '@/features/scripts/djinn-jinxes.ru.json'
 
 const router = useRouter()
 const route = useRoute()
@@ -23,11 +25,13 @@ const coverPreview = ref('')
 const removeExistingCover = ref(false)
 const scriptMetadata = ref({ id: '_meta' })
 const bootleggerRules = ref([])
+const autoAddedDjinn = ref(false)
 const submitting = ref(false)
 const submitError = ref('')
 const saveDialogOpen = ref(false)
 const editScriptId = computed(() => String(route.params.id || ''))
 const isEditing = computed(() => editScriptId.value !== '')
+const DJINN_CODE = 'npc:djinn'
 
 const teamInfo = {
   townsfolk: { label: 'Горожане' },
@@ -90,6 +94,39 @@ const selectedRoles = computed(() => roles.value
     || (teamOrder[left.team] ?? 99) - (teamOrder[right.team] ?? 99)
     || left.name.localeCompare(right.name, 'ru'),
   ))
+const selectedDjinnRules = computed(() => {
+  const selectedById = new Map()
+  for (const role of selectedRoles.value) {
+    const roleId = role.code.startsWith('npc:')
+      ? role.code.slice(4)
+      : role.code.startsWith('custom:')
+        ? role.code.slice(7)
+        : role.code
+    if (roleId && role.team !== 'fabled') selectedById.set(roleId, role)
+  }
+
+  const matched = new Map()
+  for (const character of officialDjinnJinxes) {
+    const firstRole = selectedById.get(character.id)
+    if (!firstRole) continue
+
+    for (const jinx of character.jinx || []) {
+      const secondRole = selectedById.get(jinx.id)
+      if (!secondRole) continue
+
+      const key = [character.id, jinx.id].sort().join(':')
+      matched.set(key, {
+        firstId: character.id,
+        secondId: jinx.id,
+        firstRole,
+        secondRole,
+        reason: russianDjinnJinxes[`${character.id}:${jinx.id}`] || jinx.reason,
+      })
+    }
+  }
+
+  return [...matched.values()]
+})
 const primaryTeams = ['townsfolk', 'outsider', 'minion', 'demon']
 const selectedTeamCounts = computed(() => Object.fromEntries(
   primaryTeams.map((team) => [team, selectedRoles.value.filter((role) => role.team === team).length]),
@@ -119,7 +156,22 @@ const selectedCountLabel = computed(() => {
 })
 const storytellerName = computed(() => authStore.user?.name || 'Рассказчик')
 
+watch(selectedDjinnRules, (rules) => {
+  const next = new Set(selectedCodes.value)
+  if (rules.length > 0 && !next.has(DJINN_CODE)) {
+    next.add(DJINN_CODE)
+    autoAddedDjinn.value = true
+    selectedCodes.value = next
+  } else if (rules.length === 0 && autoAddedDjinn.value) {
+    next.delete(DJINN_CODE)
+    autoAddedDjinn.value = false
+    selectedCodes.value = next
+  }
+})
+
 function toggleRole(role) {
+  if (role.code === DJINN_CODE && autoAddedDjinn.value && selectedDjinnRules.value.length > 0) return
+
   const next = new Set(selectedCodes.value)
   if (next.has(role.code)) {
     next.delete(role.code)
@@ -141,6 +193,8 @@ function removeBootleggerRule(index) {
 }
 
 function removeRole(code) {
+  if (code === DJINN_CODE && autoAddedDjinn.value && selectedDjinnRules.value.length > 0) return
+
   const next = new Set(selectedCodes.value)
   next.delete(code)
   selectedCodes.value = next
@@ -259,6 +313,30 @@ async function loadRoles() {
       }
     }).filter((npc) => npc.name)
 
+    if (!npcRoles.some((npc) => npc.code === DJINN_CODE)) {
+      const djinn = {
+        id: 'djinn',
+        code: DJINN_CODE,
+        name: 'Джинн',
+        team: 'fabled',
+        npcType: 'storyteller',
+        filterTeam: 'storyteller',
+        edition: 'fabled',
+        alignment: 'neutral',
+        description: 'Используйте особое правило Джинна. Все игроки знают, что это такое.',
+        image: '/images/fabled/djinn.webp',
+      }
+      djinn.scriptEntry = {
+        id: 'djinn',
+        name: djinn.name,
+        team: 'fabled',
+        edition: 'fabled',
+        ability: djinn.description,
+        image: djinn.image,
+      }
+      npcRoles.push(djinn)
+    }
+
     if (!npcRoles.some((npc) => npc.code === 'npc:bootlegger')) {
       const bootlegger = {
         id: 'bootlegger',
@@ -342,6 +420,7 @@ async function loadScenarioForEdit() {
     if (additionalRoles.length) roles.value = [...roles.value, ...additionalRoles]
     selectedCodes.value = nextSelectedCodes
     const savedBootleggerRules = scriptMetadata.value.bootlegger
+    autoAddedDjinn.value = Boolean(scriptMetadata.value.djinn_auto_added)
     bootleggerRules.value = Array.isArray(savedBootleggerRules)
       ? savedBootleggerRules.map((rule) => String(rule || ''))
       : nextSelectedCodes.has('npc:bootlegger') ? [''] : []
@@ -357,12 +436,16 @@ async function publishScenario() {
   submitError.value = ''
 
   try {
+    const nextMetadata = { ...scriptMetadata.value }
+    if (autoAddedDjinn.value) nextMetadata.djinn_auto_added = true
+    else delete nextMetadata.djinn_auto_added
+
     const payload = {
       name: name.value.trim(),
       description: description.value.trim() || null,
       json: [
         {
-          ...scriptMetadata.value,
+          ...nextMetadata,
           id: '_meta',
           name: name.value.trim(),
           author: storytellerName.value,
@@ -370,7 +453,24 @@ async function publishScenario() {
             ? { bootlegger: bootleggerRules.value.map((rule) => rule.trim()).filter(Boolean) }
             : {}),
         },
-        ...selectedRoles.value.map((role) => role.scriptEntry || role.code),
+        ...selectedRoles.value.map((role) => {
+          if (role.code === DJINN_CODE) {
+            return {
+              ...role.scriptEntry,
+              ...(selectedDjinnRules.value.length
+                ? {
+                    djinn_rules: selectedDjinnRules.value.map((rule) => ({
+                      first_id: rule.firstId,
+                      second_id: rule.secondId,
+                      reason: rule.reason,
+                    })),
+                  }
+                : {}),
+            }
+          }
+
+          return role.scriptEntry || role.code
+        }),
       ],
     }
     if (!selectedCodes.value.has('npc:bootlegger')) delete payload.json[0].bootlegger
@@ -468,6 +568,8 @@ onBeforeUnmount(clearCover)
                   class="scenario-builder-catalog-role"
                   :class="{ 'is-selected': selectedCodes.has(role.code) }"
                   type="button"
+                  :disabled="role.code === DJINN_CODE && autoAddedDjinn && selectedDjinnRules.length > 0"
+                  :title="role.code === DJINN_CODE && autoAddedDjinn ? 'Джинн добавлен автоматически из-за пересечения ролей' : ''"
                   :aria-pressed="selectedCodes.has(role.code)"
                   @click="toggleRole(role)"
                 >
@@ -507,44 +609,72 @@ onBeforeUnmount(clearCover)
                 <span>{{ group.roles.length }}</span>
               </header>
               <div v-if="group.roles.length" class="scenario-builder-selected-grid">
-                <button
+                <article
                   v-for="role in group.roles"
                   :key="role.code"
-                  class="scenario-builder-selected-card"
-                  type="button"
-                  :aria-label="`Убрать роль ${role.name} из сценария`"
-                  @click="removeRole(role.code)"
+                  class="scenario-builder-selected-role"
+                  :class="{ 'is-special': role.code === DJINN_CODE || role.code === 'npc:bootlegger' }"
                 >
-                  <span class="scenario-builder-selected-card-heading">
-                    <span class="scenario-builder-selected-token">
-                      <img v-if="role.image" :src="role.image" :alt="''" loading="lazy" @error="$event.target.style.display = 'none'">
+                  <button
+                    class="scenario-builder-selected-card"
+                    :class="{ 'is-special-trigger': role.code === DJINN_CODE || role.code === 'npc:bootlegger' }"
+                    type="button"
+                    :disabled="role.code === DJINN_CODE && autoAddedDjinn && selectedDjinnRules.length > 0"
+                    :title="role.code === DJINN_CODE && autoAddedDjinn ? 'Уберите конфликтующие роли, чтобы удалить Джинна' : ''"
+                    :aria-label="role.code === DJINN_CODE && autoAddedDjinn ? 'Джинн добавлен автоматически из-за пересечения ролей' : `Убрать роль ${role.name} из сценария`"
+                    @click="removeRole(role.code)"
+                  >
+                    <span class="scenario-builder-selected-card-heading">
+                      <span class="scenario-builder-selected-token">
+                        <img v-if="role.image" :src="role.image" :alt="''" loading="lazy" @error="$event.target.style.display = 'none'">
+                      </span>
+                      <span class="scenario-builder-selected-card-title">
+                        <span class="scenario-builder-selected-team">{{ role.npcType ? fabledTypes[role.npcType].label : editionNames[role.edition] || role.edition }}</span>
+                        <strong>{{ role.name }}</strong>
+                      </span>
                     </span>
-                    <span class="scenario-builder-selected-card-title">
-                      <span class="scenario-builder-selected-team">{{ role.npcType ? fabledTypes[role.npcType].label : editionNames[role.edition] || role.edition }}</span>
-                      <strong>{{ role.name }}</strong>
-                    </span>
-                  </span>
-                  <span class="scenario-builder-selected-description">{{ role.description || 'Для этой роли пока нет описания.' }}</span>
-                </button>
-              </div>
-              <div
-                v-if="group.roles.some((role) => role.code === 'npc:bootlegger') && selectedCodes.has('npc:bootlegger')"
-                class="scenario-builder-bootlegger-rules"
-              >
-                <div>
-                  <strong>Дополнительные правила Контрабандиста</strong>
-                  <span>Каждая строка будет отдельным правилом.</span>
-                </div>
-                <label v-for="(rule, index) in bootleggerRules" :key="index" class="scenario-builder-bootlegger-rule">
-                  <span class="scenario-builder-rule-number">{{ index + 1 }}</span>
-                  <input v-model="bootleggerRules[index]" type="text" :aria-label="`Правило Контрабандиста ${index + 1}`" :placeholder="`Правило ${index + 1}`">
-                  <button type="button" :aria-label="`Удалить правило ${index + 1}`" @click="removeBootleggerRule(index)">
-                    <i class="ri-close-line" aria-hidden="true"></i>
+                    <span class="scenario-builder-selected-description">{{ role.description || 'Для этой роли пока нет описания.' }}</span>
                   </button>
-                </label>
-                <button class="scenario-builder-add-rule" type="button" @click="addBootleggerRule">
-                  <i class="ri-add-line" aria-hidden="true"></i> Добавить строку
-                </button>
+                  <div
+                    v-if="role.code === 'npc:bootlegger' || (role.code === DJINN_CODE && selectedDjinnRules.length)"
+                    class="scenario-builder-special-card-details"
+                  >
+                    <div v-if="role.code === 'npc:bootlegger'" class="scenario-builder-bootlegger-rules">
+                      <div>
+                        <strong>Дополнительные правила</strong>
+                        <span>Каждая строка будет отдельным правилом Контрабандиста.</span>
+                      </div>
+                      <label v-for="(rule, index) in bootleggerRules" :key="index" class="scenario-builder-bootlegger-rule">
+                        <span class="scenario-builder-rule-number">{{ index + 1 }}</span>
+                        <input v-model="bootleggerRules[index]" type="text" :aria-label="`Правило Контрабандиста ${index + 1}`" :placeholder="`Правило ${index + 1}`">
+                        <button type="button" :aria-label="`Удалить правило ${index + 1}`" @click="removeBootleggerRule(index)">
+                          <i class="ri-close-line" aria-hidden="true"></i>
+                        </button>
+                      </label>
+                      <button class="scenario-builder-add-rule" type="button" @click="addBootleggerRule">
+                        <i class="ri-add-line" aria-hidden="true"></i> Добавить строку
+                      </button>
+                    </div>
+                    <section
+                      v-if="role.code === DJINN_CODE && selectedDjinnRules.length"
+                      class="scenario-builder-djinn-rules"
+                      aria-label="Особые правила Джинна"
+                    >
+                      <header>
+                        <strong>Особые правила</strong>
+                        <span>Добавлены автоматически для пересекающихся ролей в этом сценарии.</span>
+                      </header>
+                      <article v-for="rule in selectedDjinnRules" :key="`${rule.firstId}:${rule.secondId}`">
+                        <div class="scenario-builder-djinn-pair" :aria-label="`${rule.firstRole.name} и ${rule.secondRole.name}`">
+                          <img :src="rule.firstRole.image" :alt="rule.firstRole.name" :title="rule.firstRole.name">
+                          <i class="ri-links-line" aria-hidden="true"></i>
+                          <img :src="rule.secondRole.image" :alt="rule.secondRole.name" :title="rule.secondRole.name">
+                        </div>
+                        <p>{{ rule.reason }}</p>
+                      </article>
+                    </section>
+                  </div>
+                </article>
               </div>
               <div v-if="!group.roles.length" class="scenario-builder-category-empty">
                 <span>В этой команде пока нет ролей.</span>

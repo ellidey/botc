@@ -168,6 +168,7 @@ function mapScriptRoles(script) {
       reminders: normalizeReminderList(role.reminders),
       remindersGlobal: normalizeReminderList(role.remindersGlobal ?? role.reminders_global),
       setup: role?.setup,
+      special: Array.isArray(role?.special) ? role.special : [],
     }))
 }
 
@@ -195,6 +196,11 @@ function normalizeReminderToken(value, index = 0) {
 
 function mapScriptReminderRoles(script) {
   const roles = Array.isArray(script?.json) ? script.json : []
+  const metadata = roles.find((role) => role && typeof role === 'object' && role.id === '_meta')
+  const bootleggerRules = Array.isArray(metadata?.bootlegger)
+    ? metadata.bootlegger.map((rule) => String(rule ?? '').trim()).filter(Boolean)
+    : []
+
   return roles
     .filter((role) => role && typeof role === 'object' && String(role.name ?? '').trim())
     .map((role, index) => ({
@@ -204,6 +210,8 @@ function mapScriptReminderRoles(script) {
       image: resolveRoleImage(role),
       reminders: normalizeReminderList(role.reminders),
       remindersGlobal: normalizeReminderList(role.remindersGlobal ?? role.reminders_global),
+      djinnRules: Array.isArray(role.djinn_rules) ? role.djinn_rules : [],
+      scenarioRules: role.id === 'bootlegger' ? bootleggerRules : [],
     }))
 }
 
@@ -343,6 +351,9 @@ export function usePlayRoom({
   const roomDeadVoteUsedSeatIds = ref([])
   const roomSeatReminderTokens = ref({})
   const roomSeatRoleRevealMap = ref({})
+  const roomGrimoireRolesRevealed = ref(false)
+  const roomGrimoireRevealedSeatIds = ref([])
+  const roomVictoryPresentationDismissed = ref(false)
   const roomNightInfoSeatIds = ref([])
   const roomFabled = ref([])
   const roomStatus = ref('')
@@ -593,6 +604,9 @@ export function usePlayRoom({
           is_marked: Boolean(item.is_marked ?? item.marked ?? false),
           is_dead: Boolean(item.is_dead ?? item.dead ?? false),
           is_vote_used: Boolean(item.is_vote_used ?? item.vote_used ?? item.isVoteUsed ?? false),
+          grimoire_revealed: Boolean(item.grimoire_revealed ?? false),
+          grimoire_role_revealed: Boolean(item.grimoire_role_revealed ?? false),
+          victory_presentation_dismissed: Boolean(item.victory_presentation_dismissed ?? false),
           ...(Array.isArray(item.reminder_tokens) ? {
             reminder_tokens: item.reminder_tokens.map((token, index) => normalizeReminderToken(token, index)).filter(Boolean),
           } : {}),
@@ -612,6 +626,9 @@ export function usePlayRoom({
         is_marked: false,
         is_dead: false,
         is_vote_used: false,
+        grimoire_revealed: false,
+        grimoire_role_revealed: false,
+        victory_presentation_dismissed: false,
       })
     })
 
@@ -638,9 +655,28 @@ export function usePlayRoom({
   }
 
   function applyRoomTableState(values, options = {}) {
-    const normalizedState = normalizeRoomTableState(values)
+    let normalizedState = normalizeRoomTableState(values)
     if (!Array.isArray(normalizedState)) {
       return false
+    }
+
+    const globalRolesRevealed = roomStatus.value.startsWith('finished:')
+      || normalizedState.some((seat) => seat.grimoire_revealed)
+    roomGrimoireRolesRevealed.value = globalRolesRevealed
+    roomGrimoireRevealedSeatIds.value = normalizedState
+      .filter((seat) => seat.grimoire_role_revealed)
+      .map((seat) => seat.id)
+    roomVictoryPresentationDismissed.value = normalizedState.some((seat) => seat.victory_presentation_dismissed)
+    if (!isStorytellerUser.value && !globalRolesRevealed) {
+      const viewerSeatId = extractSeatNumber(authStore.user?.table_seat)
+      normalizedState = normalizedState.map((seat) => {
+        const roleId = String(seat.role_id ?? '').trim()
+        const isTraveler = roleId.toLowerCase().startsWith('traveler:')
+        if (!isTraveler && !seat.grimoire_role_revealed && (seat.id !== viewerSeatId || !seat.is_role_revealed)) {
+          return { ...seat, role_id: null }
+        }
+        return seat
+      })
     }
 
     const seatIds = normalizedState.map((seat) => seat.id)
@@ -788,6 +824,9 @@ export function usePlayRoom({
     }
 
     roomGameUuid.value = nextGameUuid
+    roomGrimoireRolesRevealed.value = false
+    roomGrimoireRevealedSeatIds.value = []
+    roomVictoryPresentationDismissed.value = false
 
     if (previousGameUuid !== nextGameUuid) {
       applyRoomNightInfoSeatIds([])
@@ -925,7 +964,7 @@ export function usePlayRoom({
 
   function filterRoomSeatTokenRoleIdsForViewer(roleMap) {
     const normalizedMap = normalizeRoomSeatTokenRoleIds(roleMap)
-    if (isStorytellerUser.value) {
+    if (isStorytellerUser.value || roomGrimoireRolesRevealed.value) {
       return normalizedMap
     }
 
@@ -941,6 +980,13 @@ export function usePlayRoom({
       }
 
       travelerRoleMap[seatId] = String(roleId).trim()
+    })
+
+    roomGrimoireRevealedSeatIds.value.forEach((revealedSeatId) => {
+      const roleId = normalizedMap[revealedSeatId]
+      if (typeof roleId === 'string' && roleId.trim()) {
+        travelerRoleMap[revealedSeatId] = roleId.trim()
+      }
     })
 
     const seatId = currentUserSeatId()
@@ -1213,6 +1259,9 @@ export function usePlayRoom({
     applyRoomNightInfoSeatIds([])
     applyRoomFabled([])
     roomSeatRoleRevealMap.value = {}
+    roomGrimoireRolesRevealed.value = false
+    roomGrimoireRevealedSeatIds.value = []
+    roomVictoryPresentationDismissed.value = false
     roomSeatReminderTokens.value = {}
     connectedMemberIds = new Set()
     hasPresenceRoster = false
@@ -1253,6 +1302,7 @@ export function usePlayRoom({
       if (nextScript && typeof nextScript === 'object') {
         roomScript.value = mapRoomScript(nextScript)
         roomScriptImageFailed.value = false
+        roomSeatReminderTokens.value = {}
       }
 
       // Payload from websocket is lightweight (without role JSON) to avoid size limits.
@@ -1718,12 +1768,22 @@ export function usePlayRoom({
     seatTokenRolesUpdating.value = true
 
     try {
-      const { data } = await apiClient.patch(`/rooms/${encodeURIComponent(identifier)}/seat-token-roles`, {
+      const payload = {
         seat_token_roles: normalizeRoomSeatTokenRoleIds(nextSeatRoleMap),
         set_status_first_night: setStatusFirstNight,
         revealed_seat_ids: revealSeatIds,
         hidden_seat_ids: hiddenSeatIds,
-      })
+      }
+      if (options?.grimoireRevealed !== undefined) {
+        payload.grimoire_revealed = Boolean(options.grimoireRevealed)
+      }
+      if (options?.grimoireRevealedSeatIds !== undefined) {
+        payload.grimoire_revealed_seat_ids = normalizeRoomSeatIds(options.grimoireRevealedSeatIds)
+      }
+      if (options?.victoryPresentationDismissed !== undefined) {
+        payload.victory_presentation_dismissed = Boolean(options.victoryPresentationDismissed)
+      }
+      const { data } = await apiClient.patch(`/rooms/${encodeURIComponent(identifier)}/seat-token-roles`, payload)
 
       applyRoomStatus(data?.data?.status)
       applyRoomGameUuid(data?.data?.game_uuid)
@@ -1911,6 +1971,8 @@ export function usePlayRoom({
 
       const nextScript = data?.data?.script ?? null
       if (nextScript && typeof nextScript === 'object') {
+        roomSeatReminderTokens.value = {}
+        applyRoomFabled(data?.data?.fabled)
         applyRoomScript(nextScript)
       }
 
@@ -1986,7 +2048,9 @@ export function usePlayRoom({
             status: normalizedStatus,
           })
       applyRoomStatus(data?.data?.status ?? normalizedStatus)
-      applyRoomGameUuid(data?.data?.game_uuid)
+      if (data?.data?.game_uuid !== undefined && data?.data?.game_uuid !== null) {
+        applyRoomGameUuid(data.data.game_uuid)
+      }
 
       return {
         ok: true,
@@ -2599,6 +2663,8 @@ export function usePlayRoom({
     roomDeadSeatIds,
     roomDeadVoteUsedSeatIds,
     roomSeatReminderTokens,
+    roomGrimoireRevealedSeatIds,
+    roomVictoryPresentationDismissed,
     roomNightInfoSeatIds,
     roomFabled,
     roomStatus,

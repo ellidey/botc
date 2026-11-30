@@ -36,6 +36,8 @@ const props = defineProps({
     type: Number,
     default: 0,
   },
+  totalPlayersCount: { type: Number, default: 0 },
+  alreadyAssignedPlayersCount: { type: Number, default: 0 },
   gardenerActive: {
     type: Boolean,
     default: false,
@@ -58,39 +60,59 @@ const selectedMinionRoleIds = ref([])
 const selectedDemonRoleIds = ref([])
 const selectedBluffRoleIds = ref([])
 const stepIndex = ref(0)
-const steps = computed(() => [
-  { id: 'demon', title: 'Демон', icon: 'ri-skull-line', roles: demonRoles.value, required: props.requiredDemon, hint: 'Выберите демона, который будет в этой партии.' },
-  { id: 'minion', title: 'Приспешники', icon: 'ri-sword-line', roles: minionRoles.value, required: props.requiredMinion, hint: 'Соберите команду зла. Некоторые роли меняют состав игры.' },
-  { id: 'outsider', title: 'Изгои', icon: 'ri-user-unfollow-line', roles: outsiderRoles.value, required: props.requiredOutsider, hint: 'Выберите изгоев с учётом способностей выбранных персонажей.' },
-  { id: 'townsfolk', title: 'Горожане', icon: 'ri-group-line', roles: townsfolkRoles.value, required: props.requiredTownsfolk, hint: 'Дополните состав горожанами до нужного числа игроков.' },
-  { id: 'bluffs', title: 'Блефы', icon: 'ri-ghost-line', roles: bluffRoles.value, required: 3, hint: 'Выберите три хорошие роли, которых нет в игре. Они станут блефами демона.' },
-])
-const currentStep = computed(() => steps.value[stepIndex.value])
-const isBluffStep = computed(() => currentStep.value.id === 'bluffs')
 const selectedGameRoleIds = computed(() => [
   ...selectedTownsfolkRoleIds.value, ...selectedOutsiderRoleIds.value,
   ...selectedMinionRoleIds.value, ...selectedDemonRoleIds.value,
 ])
+const isVillageIdiot = (roleId) => normalizeRoleId(roleId) === 'villageidiot'
 const bluffRoles = computed(() => {
   const inPlay = new Set(selectedGameRoleIds.value)
-  return props.roles.filter(role => ['townsfolk', 'outsider'].includes(role.team) && !inPlay.has(normalizeRoleId(role.id)))
+  return props.roles.filter(role => ['townsfolk', 'outsider'].includes(role.team)
+    && normalizeRoleId(role.id) !== 'drunk'
+    && (props.popeActive || isVillageIdiot(role.id) || !inPlay.has(normalizeRoleId(role.id))))
 })
-const selectedOnStep = computed(() => isBluffStep.value ? selectedBluffRoleIds.value.length : selectionListRef(currentStep.value.id).value.length)
 const totalSelected = computed(() => selectedGameRoleIds.value.length)
 const remainingSeats = computed(() => Math.max(0, Number(props.seatsCount) || 0) - totalSelected.value)
+const requiredTownsfolkForSelection = computed(() => Math.max(
+  0,
+  Number(props.seatsCount) - selectedDemonRoleIds.value.length - selectedMinionRoleIds.value.length - selectedOutsiderRoleIds.value.length,
+))
+const steps = computed(() => [
+  { id: 'demon', title: 'Демон', icon: 'ri-skull-line', roles: demonRoles.value, required: props.requiredDemon, hint: 'Выберите демона, который будет в этой партии.' },
+  { id: 'minion', title: 'Приспешники', icon: 'ri-sword-line', roles: minionRoles.value, required: props.requiredMinion, hint: 'Соберите команду зла. Некоторые роли меняют состав игры.' },
+  { id: 'outsider', title: 'Изгои', icon: 'ri-user-unfollow-line', roles: outsiderRoles.value, required: props.requiredOutsider, hint: 'Выберите изгоев с учётом способностей выбранных персонажей.' },
+  { id: 'townsfolk', title: 'Горожане', icon: 'ri-group-line', roles: townsfolkRoles.value, required: requiredTownsfolkForSelection.value, hint: 'Дополните состав горожанами до нужного числа игроков.' },
+  { id: 'bluffs', title: 'Блефы', icon: 'ri-ghost-line', roles: bluffRoles.value, required: 3, hint: 'Выберите три хорошие роли, которых нет в игре. Они станут блефами демона.' },
+])
+const currentStep = computed(() => steps.value[stepIndex.value])
+const isBluffStep = computed(() => currentStep.value.id === 'bluffs')
+const selectedOnStep = computed(() => isBluffStep.value ? selectedBluffRoleIds.value.length : selectionListRef(currentStep.value.id).value.length)
+const totalPlayerCount = computed(() => Math.max(0, Number(props.totalPlayersCount) || Number(props.seatsCount) || 0))
+const selectedPlayerCount = computed(() => Math.min(
+  totalPlayerCount.value,
+  totalSelected.value + Math.max(0, Number(props.alreadyAssignedPlayersCount) || 0),
+))
 const roleById = computed(() => new Map(props.roles.map(role => [normalizeRoleId(role.id), role])))
 const selectedBluffs = computed(() => selectedBluffRoleIds.value.map(id => roleById.value.get(id)).filter(Boolean))
 
 function selectCurrentRole(roleId) {
   if (props.submitting) return
-  if (!isBluffStep.value) { handleRoleSelect(currentStep.value.id, roleId); return }
   const id = normalizeRoleId(roleId)
+  if (!isBluffStep.value) {
+    if (id === 'drunk') return
+    handleRoleSelect(currentStep.value.id, roleId)
+    return
+  }
   if (selectedBluffRoleIds.value.includes(id)) selectedBluffRoleIds.value = selectedBluffRoleIds.value.filter(value => value !== id)
-  else if (selectedBluffRoleIds.value.length < 3) selectedBluffRoleIds.value = [...selectedBluffRoleIds.value, id]
+  else if ((props.popeActive || isVillageIdiot(id) || !selectedGameRoleIds.value.includes(id)) && selectedBluffRoleIds.value.length < 3) selectedBluffRoleIds.value = [...selectedBluffRoleIds.value, id]
 }
 
 function isCurrentRoleSelected(roleId) {
   return isBluffStep.value ? selectedBluffRoleIds.value.includes(normalizeRoleId(roleId)) : isSelected(currentStep.value.id, roleId)
+}
+
+function isDrunkRole(role) {
+  return normalizeRoleId(role?.id) === 'drunk'
 }
 
 function changeStep(index) {
@@ -102,12 +124,18 @@ watch(bluffRoles, roles => {
   selectedBluffRoleIds.value = selectedBluffRoleIds.value.filter(id => available.has(id))
 })
 
+watch([selectedGameRoleIds, () => props.popeActive], ([roleIds, popeActive]) => {
+  if (popeActive) return
+  const inPlay = new Set(roleIds.map(normalizeRoleId))
+  selectedBluffRoleIds.value = selectedBluffRoleIds.value.filter((id) => isVillageIdiot(id) || !inPlay.has(normalizeRoleId(id)))
+}, { flush: 'sync' })
+
 function normalizeRoleId(value) {
   if (value === null || value === undefined) {
     return ''
   }
 
-  return String(value).trim()
+  return String(value).trim().toLowerCase()
 }
 
 function roleHasSetupFlag(role) {
@@ -155,15 +183,17 @@ function selectedCount(target, roleId) {
   )
 }
 
-function roleSupportsDuplicateSelection(target) {
-  return props.popeActive && (target === 'townsfolk' || target === 'outsider')
+function roleSupportsDuplicateSelection(target, roleId) {
+  const normalizedRoleId = normalizeRoleId(roleId)
+  return (props.popeActive && (target === 'townsfolk' || target === 'outsider'))
+    || (target === 'townsfolk' && normalizedRoleId === 'villageidiot')
 }
 
 function showCounterControls(target, roleId) {
-  return roleSupportsDuplicateSelection(target) && isSelected(target, roleId)
+  return roleSupportsDuplicateSelection(target, roleId) && isSelected(target, roleId)
 }
 
-const hasSetupSelectedRole = computed(() => {
+const selectedRoleDealReminders = computed(() => {
   const selectedRoleIds = new Set([
     ...selectedTownsfolkRoleIds.value,
     ...selectedOutsiderRoleIds.value,
@@ -171,15 +201,56 @@ const hasSetupSelectedRole = computed(() => {
     ...selectedDemonRoleIds.value,
   ])
 
-  return props.roles.some((role) => {
+  return props.roles.filter((role) => {
     const roleId = normalizeRoleId(role?.id)
-    if (!roleId || !selectedRoleIds.has(roleId)) {
-      return false
+    return Boolean(roleId && selectedRoleIds.has(roleId)
+      && (roleHasSetupFlag(role) || (Array.isArray(role?.special) && role.special.length > 0)))
+  }).flatMap((role) => {
+    const reminders = []
+    if (roleHasSetupFlag(role)) {
+      const ability = String(role.ability ?? '').trim()
+      const compositionChange = ability.match(/\[([^\]]+)\]\s*$/)?.[1]?.trim()
+      reminders.push({
+        key: `${role.id}:setup`,
+        title: role.name,
+        image: role.image,
+        text: compositionChange
+          ? `Учитывайте поправку к составу: ${compositionChange}.`
+          : `Учитывайте при подборе состава: ${ability || 'роль меняет состав партии'}.`,
+      })
     }
 
-    return roleHasSetupFlag(role)
+    ;(Array.isArray(role.special) ? role.special : [])
+      .filter((special) => {
+        const name = String(special?.name ?? '').trim().toLowerCase()
+        const type = String(special?.type ?? '').trim().toLowerCase()
+        const time = String(special?.time ?? '').trim().toLowerCase()
+        return special?.affects_role_deal === true
+          || ['setup', 'role_deal', 'role-deal', 'distribution'].includes(name)
+          || ['setup', 'role_deal', 'role-deal', 'distribution'].includes(type)
+          || ['setup', 'role_deal', 'role-deal', 'distribution'].includes(time)
+      })
+      .forEach((special, index) => {
+      const name = String(special?.name ?? '').trim().toLowerCase()
+      const type = String(special?.type ?? '').trim().toLowerCase()
+      reminders.push({
+        key: `${role.id}:special:${index}`,
+        title: role.name,
+        image: role.image,
+        text: `Учитывайте особое правило при раздаче${name ? ` «${name}»` : ''}${type ? ` (${type})` : ''}.`,
+      })
+    })
+
+    return reminders
   })
 })
+
+const storytellerDealReminders = computed(() => [
+  ...selectedRoleDealReminders.value,
+  ...(props.popeActive ? [{ key: 'npc:pope', title: 'Папа', image: '/images/fabled/pope.webp', text: 'Хорошие роли могут повторяться. Используйте счётчик под ролью и проверьте, чтобы итоговый состав соответствовал числу игроков.' }] : []),
+  ...(props.gardenerActive ? [{ key: 'npc:gardener', title: 'Садовник', image: '/images/fabled/gardener.webp', text: 'Раздача скрытая: роли останутся в гримуаре и не откроются игрокам. После раздачи вручную покажите роли игрокам.' }] : []),
+  ...(props.torActive ? [{ key: 'npc:tor', title: 'Тор', image: '/images/fabled/tor.webp', text: 'Назначенные роли не открываются игрокам автоматически; сохраняйте их скрытыми до нужного момента.' }] : []),
+])
 
 const isReadyToDistribute = computed(() => totalSelected.value > 0 && totalSelected.value === Math.max(0, Number(props.seatsCount) || 0))
 
@@ -268,7 +339,7 @@ function decrementSelection(target, roleId) {
 }
 
 function handleRoleSelect(target, roleId) {
-  if (roleSupportsDuplicateSelection(target)) {
+  if (roleSupportsDuplicateSelection(target, roleId)) {
     if (selectedCount(target, roleId) > 0) {
       clearSelection(target, roleId)
       return
@@ -286,12 +357,16 @@ function isSelected(target, roleId) {
 }
 
 function submitDistribute(deferBluffs = false) {
-  if (props.submitting || !canDistributeRoles.value || !isReadyToDistribute.value || (!deferBluffs && selectedBluffRoleIds.value.length !== 3)) {
+  const inPlay = new Set(selectedGameRoleIds.value.map(normalizeRoleId))
+  const availableBluffIds = props.popeActive
+    ? [...selectedBluffRoleIds.value]
+    : selectedBluffRoleIds.value.filter((id) => isVillageIdiot(id) || !inPlay.has(normalizeRoleId(id)))
+  if (props.submitting || !canDistributeRoles.value || inPlay.has('drunk') || !isReadyToDistribute.value || (!deferBluffs && availableBluffIds.length !== 3)) {
     return
   }
 
   emit('distribute', {
-    bluffRoleIds: deferBluffs ? null : [...selectedBluffRoleIds.value],
+    bluffRoleIds: deferBluffs ? null : availableBluffIds,
     townsfolkRoleIds: [...selectedTownsfolkRoleIds.value],
     outsiderRoleIds: [...selectedOutsiderRoleIds.value],
     minionRoleIds: [...selectedMinionRoleIds.value],
@@ -301,7 +376,6 @@ function submitDistribute(deferBluffs = false) {
 
 watch(
   () => [
-    props.requiredTownsfolk,
     props.requiredOutsider,
     props.requiredMinion,
     props.requiredDemon,
@@ -338,23 +412,16 @@ onBeforeUnmount(() => {
   <div class="role-deal-modal-backdrop" @click.self="closeModal">
     <section class="role-deal-modal" role="dialog" aria-modal="true" aria-label="Подготовка партии" :aria-busy="submitting">
       <header class="role-deal-modal-header">
-        <div>
-          <div class="deal-title">
-            <h3>Подготовка партии</h3>
-            <InfoTooltip v-if="gardenerActive || torActive || popeActive || hasSetupSelectedRole">
-              <template #default="{ tooltipId }"><button type="button" class="deal-notes-trigger" aria-label="Особенности состава" :aria-describedby="tooltipId"><i class="ri-information-line" aria-hidden="true"></i></button></template>
-              <template #content>
-                <strong>Особенности состава</strong>
-                <p v-if="hasSetupSelectedRole">Выбраны роли, меняющие состав. Числа на этапах — базовая рекомендация; итоговое количество должно совпадать с числом мест.</p>
-                <p v-if="popeActive">«Папа»: хорошие роли могут повторяться. Используйте + и − под выбранной ролью.</p>
-                <p v-if="gardenerActive">«Садовник»: роли сохранятся в гримуаре без смены этапа и будут скрыты от игроков до отдельной раздачи.</p>
-                <p v-if="torActive">«Тор»: игроки не увидят роли до дальнейшего решения ведущего.</p>
-              </template>
-            </InfoTooltip>
-          </div>
+        <div class="deal-header-copy">
+          <h3>Подготовка партии</h3>
           <p>Выберите роли и блефы демона</p>
         </div>
-        <button type="button" class="role-deal-modal-close" :disabled="submitting" aria-label="Закрыть" @click="closeModal"><i class="ri-close-line" aria-hidden="true"></i></button>
+        <div class="deal-header-actions">
+          <div class="deal-player-progress" :aria-label="`Выбрано игроков: ${selectedPlayerCount} из ${totalPlayerCount}`">
+            <strong>{{ selectedPlayerCount }}</strong><span>/</span><span>{{ totalPlayerCount }}</span><small>игроков</small>
+          </div>
+          <button type="button" class="role-deal-modal-close" :disabled="submitting" aria-label="Закрыть" @click="closeModal"><i class="ri-close-line" aria-hidden="true"></i></button>
+        </div>
       </header>
 
       <template v-if="canDistributeRoles">
@@ -381,18 +448,19 @@ onBeforeUnmount(() => {
 
               <ul class="role-deal-token-grid" :aria-label="`Выбор: ${currentStep.title}`">
                 <li v-for="role in currentStep.roles" :key="role.id">
-                  <div class="deal-role" :class="{ 'is-selected': isCurrentRoleSelected(role.id) }">
-                    <Token :team="role.team" :selected="isCurrentRoleSelected(role.id)" :image-src="role.image || ''" :arc-label="role.name" :tooltip="role.ability || ''" :aria-label="`Выбрать роль ${role.name}`" :aria-pressed="isCurrentRoleSelected(role.id)" :disabled="submitting || (isBluffStep && selectedBluffRoleIds.length === 3 && !isCurrentRoleSelected(role.id))" @click="selectCurrentRole(role.id)" />
-                    <i v-if="isCurrentRoleSelected(role.id)" class="deal-role-check ri-check-line" aria-hidden="true"></i>
+                  <div class="deal-role" :class="{ 'is-selected': isCurrentRoleSelected(role.id), 'is-unavailable': isDrunkRole(role) }">
+                    <Token :class="{ 'role-deal-drunk-token': isDrunkRole(role) }" :team="role.team" :selected="isCurrentRoleSelected(role.id)" :image-src="role.image || ''" :arc-label="role.name" :tooltip="isDrunkRole(role) ? 'добавьте на одного горожанина больше и поставьте ему токен напоминания пьяница' : (role.ability || '')" :aria-label="isDrunkRole(role) ? 'Пьяница. Недоступна для выбора: добавьте на одного горожанина больше и поставьте ему токен напоминания пьяница' : `Выбрать роль ${role.name}`" :aria-pressed="isCurrentRoleSelected(role.id)" :aria-disabled="isDrunkRole(role) || undefined" :disabled="submitting || (isBluffStep && selectedBluffRoleIds.length === 3 && !isCurrentRoleSelected(role.id))" @click="selectCurrentRole(role.id)" />
+                    <i v-if="isCurrentRoleSelected(role.id) && !showCounterControls(currentStep.id, role.id)" class="deal-role-check ri-check-line" aria-hidden="true"></i>
                     <div v-if="!isBluffStep && showCounterControls(currentStep.id, role.id)" class="role-deal-token-counter">
                       <button type="button" :disabled="submitting || selectedCount(currentStep.id, role.id) <= 1" :aria-label="`Уменьшить количество роли ${role.name}`" @click="decrementSelection(currentStep.id, role.id)">−</button>
                       <span>{{ selectedCount(currentStep.id, role.id) }}</span>
-                      <button type="button" :disabled="submitting" :aria-label="`Увеличить количество роли ${role.name}`" @click="incrementSelection(currentStep.id, role.id)">+</button>
+                      <button type="button" :disabled="submitting || totalSelected >= seatsCount" :aria-label="`Увеличить количество роли ${role.name}`" @click="incrementSelection(currentStep.id, role.id)">+</button>
                     </div>
                   </div>
                 </li>
               </ul>
               <p v-if="!currentStep.roles.length" class="deal-empty">Для этого этапа нет доступных ролей. Можно перейти дальше.</p>
+
             </section>
           </AnimatedContent>
         </div>
@@ -402,6 +470,23 @@ onBeforeUnmount(() => {
             {{ remainingSeats > 0 ? `Выберите ещё ${remainingSeats} ролей на предыдущих этапах.` : `Уберите ${-remainingSeats} лишних ролей на предыдущих этапах.` }}
           </p>
           <p v-if="errorMessage" class="deal-error" role="alert">{{ errorMessage }}</p>
+          <aside v-if="storytellerDealReminders.length" class="deal-storyteller-reminders" aria-label="Напоминания рассказчику">
+            <h5>Напоминания</h5>
+            <div class="deal-reminder-cards">
+              <InfoTooltip v-for="reminder in storytellerDealReminders" :key="reminder.key">
+                <template #default="{ tooltipId }">
+                  <button type="button" class="deal-reminder-card" :aria-label="`Подсказка: ${reminder.title}`" :aria-describedby="tooltipId">
+                    <img v-if="reminder.image" :src="reminder.image" alt="" aria-hidden="true" />
+                    <span>{{ reminder.title }}</span>
+                  </button>
+                </template>
+                <template #content>
+                  <strong>{{ reminder.title }}</strong>
+                  <p>{{ reminder.text }}</p>
+                </template>
+              </InfoTooltip>
+            </div>
+          </aside>
           <div class="role-deal-actions-buttons">
             <button type="button" class="role-deal-action" :disabled="submitting" @click="stepIndex ? changeStep(stepIndex - 1) : closeModal()">{{ stepIndex ? 'Назад' : 'Отмена' }}</button>
             <div class="deal-next-actions">

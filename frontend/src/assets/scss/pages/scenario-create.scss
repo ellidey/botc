@@ -247,6 +247,9 @@
     border-color: rgba(var(--color-accent-rgb), .16);
     background: rgba(var(--color-accent-rgb), .09);
   }
+
+  &:disabled { cursor: default; }
+  &:disabled:hover { background: rgba(var(--color-accent-rgb), .09); }
 }
 
 .scenario-builder-catalog-token {
@@ -348,20 +351,63 @@
 .scenario-builder-bootlegger-rules {
   display: grid;
   gap: 8px;
-  margin-top: 12px;
-  padding: 13px;
-  border: 1px solid rgba(var(--color-accent-rgb), .11);
-  border-radius: 14px;
-  background: rgba(var(--color-surface-2-rgb), .2);
+  margin: 0;
 
   > div:first-child {
     display: grid;
     gap: 2px;
     margin-bottom: 2px;
 
-    strong { font-size: 13px; font-weight: 650; }
-    span { color: var(--color-text-muted); font-size: 11px; }
+    strong { font-size: 14px; font-weight: 650; }
+    span { color: var(--color-text-muted); font-size: 12px; }
   }
+}
+
+.scenario-builder-djinn-rules {
+  display: grid;
+  gap: 10px;
+
+  > header {
+    display: grid;
+    gap: 2px;
+
+    strong { font-size: 14px; font-weight: 700; }
+    span { color: var(--color-text-muted); font-size: 12px; line-height: 1.45; }
+  }
+
+  > article {
+    display: grid;
+    grid-template-columns: 130px minmax(0, 1fr);
+    align-items: center;
+    gap: 12px;
+    padding: 9px 0;
+
+    & + article { border-top: 1px solid rgba(var(--color-border-rgb), .42); }
+
+    > p {
+      margin: 0;
+      color: var(--color-text);
+      font-size: 14px;
+      line-height: 1.55;
+    }
+  }
+}
+
+.scenario-builder-djinn-pair {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+
+  > img {
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+    object-fit: cover;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, .12);
+  }
+
+  > i { color: var(--color-accent); font-size: 13px; }
 }
 
 .scenario-builder-bootlegger-rule {
@@ -392,7 +438,7 @@
     background: rgba(var(--color-surface-rgb), .62);
     color: var(--color-text);
     font: inherit;
-    font-size: 12px;
+    font-size: 14px;
 
     &:focus { border-color: rgba(var(--color-accent-rgb), .42); }
     &::placeholder { color: var(--color-text-muted); opacity: .7; }
@@ -471,6 +517,40 @@
   gap: 12px;
 }
 
+.scenario-builder-selected-role { min-width: 0; }
+
+.scenario-builder-selected-role.is-special {
+  grid-column: 1 / -1;
+  overflow: hidden;
+  border: 1px solid rgba(var(--color-accent-rgb), .18);
+  border-radius: 15px;
+  background: rgba(var(--color-accent-rgb), .045);
+  animation: scenario-card-appear .22s ease both;
+}
+
+.scenario-builder-selected-card.is-special-trigger {
+  min-height: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  animation: none;
+
+  &:hover {
+    border-color: transparent;
+    background: rgba(var(--color-accent-rgb), .045);
+    transform: none;
+  }
+
+  &:disabled:hover { background: transparent; }
+}
+
+.scenario-builder-special-card-details {
+  margin: 0 11px 11px;
+  padding-top: 11px;
+  border-top: 1px solid rgba(var(--color-border-rgb), .58);
+}
+
 .scenario-builder-selected-card {
   position: relative;
   display: flex;
@@ -499,6 +579,17 @@
   }
 
   &:active { transform: scale(.99); }
+
+  &:disabled {
+    border-color: rgba(var(--color-accent-rgb), .28);
+    background: rgba(var(--color-accent-rgb), .07);
+    cursor: default;
+    opacity: 1;
+  }
+
+  &:disabled:hover { transform: none; }
+
+  &:disabled .scenario-builder-selected-description { color: var(--color-text-muted); }
 
   &:focus-visible {
     outline: 2px solid rgba(var(--color-accent-rgb), .5);
@@ -896,6 +987,9 @@
   .scenario-builder-library { position: static; }
   .scenario-builder-catalog { max-height: 42vh; }
   .scenario-builder-selected { min-height: 0; }
+  .scenario-builder-djinn-rules > article { grid-template-columns: 112px minmax(0, 1fr); gap: 8px; }
+  .scenario-builder-djinn-pair { gap: 3px; }
+  .scenario-builder-djinn-pair > img { width: 42px; height: 42px; }
 }
 
 @media (max-width: 480px) {
@@ -908,6 +1002,8 @@
   .scenario-builder-section-heading h2 { font-size: 20px; }
   .scenario-builder-builder-actions { align-items: stretch; flex-direction: column; }
   .scenario-builder-builder-actions .scenario-builder-publish { width: 100%; }
+  .scenario-builder-djinn-rules > article { grid-template-columns: 1fr; gap: 8px; }
+  .scenario-builder-djinn-pair { justify-content: flex-start; }
   .scenario-save-overlay { align-items: end; padding: 12px; }
   .scenario-save-dialog { max-height: calc(100vh - 24px); border-radius: 20px; }
 }

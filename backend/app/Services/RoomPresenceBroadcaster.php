@@ -547,6 +547,9 @@ class RoomPresenceBroadcaster
             return [];
         }
 
+        $grimoireRevealedAll = collect($value)->contains(
+            static fn (array $seat): bool => (bool) ($seat['grimoire_revealed'] ?? false),
+        );
         $normalizedBySeatId = [];
         foreach ($value as $seatPayload) {
             if (is_array($seatPayload)) {
@@ -556,6 +559,21 @@ class RoomPresenceBroadcaster
                 $isMarked = (bool) ($seatPayload['is_marked'] ?? $seatPayload['marked'] ?? false);
                 $isDead = (bool) ($seatPayload['is_dead'] ?? $seatPayload['dead'] ?? false);
                 $isVoteUsed = (bool) ($seatPayload['is_vote_used'] ?? $seatPayload['vote_used'] ?? false);
+                $grimoireRevealed = (bool) ($seatPayload['grimoire_revealed'] ?? false);
+                $grimoireRoleRevealed = (bool) ($seatPayload['grimoire_role_revealed'] ?? false);
+                $victoryPresentationDismissed = (bool) ($seatPayload['victory_presentation_dismissed'] ?? false);
+                $hasDrunkReminder = collect($seatPayload['reminder_tokens'] ?? [])->contains(static function ($token): bool {
+                    if (! is_array($token)) {
+                        return false;
+                    }
+
+                    return strtolower(trim((string) ($token['role_id'] ?? ''))) === 'drunk'
+                        || \Illuminate\Support\Str::lower(trim((string) ($token['label'] ?? ''))) === 'пьяница';
+                });
+                if (($grimoireRevealedAll || $grimoireRoleRevealed) && $hasDrunkReminder) {
+                    $roleId = 'drunk';
+                    $isRoleRevealed = true;
+                }
             } else {
                 $seatId = is_numeric($seatPayload) ? (int) $seatPayload : 0;
                 $roleId = '';
@@ -563,6 +581,9 @@ class RoomPresenceBroadcaster
                 $isMarked = false;
                 $isDead = false;
                 $isVoteUsed = false;
+                $grimoireRevealed = false;
+                $grimoireRoleRevealed = false;
+                $victoryPresentationDismissed = false;
             }
 
             if ($seatId < 1 || $seatId > 20) {
@@ -576,6 +597,9 @@ class RoomPresenceBroadcaster
                 'is_marked' => $isMarked,
                 'is_dead' => $isDead,
                 'is_vote_used' => $isVoteUsed,
+                'grimoire_revealed' => $grimoireRevealed,
+                'grimoire_role_revealed' => $grimoireRoleRevealed,
+                'victory_presentation_dismissed' => $victoryPresentationDismissed,
             ];
         }
 

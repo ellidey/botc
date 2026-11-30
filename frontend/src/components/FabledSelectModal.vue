@@ -12,6 +12,7 @@ const props = defineProps({
     type: Array,
     default: () => [],
   },
+  bootleggerRules: { type: Array, default: () => [] },
   submitting: {
     type: Boolean,
     default: false,
@@ -58,6 +59,20 @@ function handleToggleLegend(legendId) {
   }
 
   emit('toggle-legend', legendId)
+}
+
+function legendTooltip(legend) {
+  const description = String(legend?.description ?? '').trim()
+  const imagePath = String(legend?.image ?? '').split('?')[0].split('/').pop()?.toLowerCase() ?? ''
+  const name = String(legend?.name ?? '').trim().toLocaleLowerCase('ru')
+  const isBootlegger = imagePath.startsWith('bootlegger.') || ['контрабандист', 'бутлегер'].includes(name)
+  const rules = isBootlegger
+    ? props.bootleggerRules.map((rule) => String(rule ?? '').trim()).filter(Boolean)
+    : []
+  if (!rules.length) return description
+
+  const scenarioRules = `Правила этого сценария:\n${rules.map((rule) => `• ${rule}`).join('\n')}`
+  return [description, scenarioRules].filter(Boolean).join('\n\n')
 }
 </script>
 
@@ -107,7 +122,7 @@ function handleToggleLegend(legendId) {
                   :aria-label="`Выбрать легенду ${legend.name}`"
                   :image-src="legend.image"
                   :arc-label="legend.name"
-                  :tooltip="legend.description"
+                  :tooltip="legendTooltip(legend)"
                   :selected="isLegendSelected(legend.id)"
                   @click="handleToggleLegend(legend.id)"
                 />

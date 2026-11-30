@@ -32,6 +32,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Str;
+use Illuminate\Support\Facades\DB;
 use Symfony\Component\HttpFoundation\Response;
 
 class RoomController extends Controller
@@ -220,7 +221,11 @@ class RoomController extends Controller
         }
 
         $tableState = is_array($room->table_state) ? $room->table_state : [];
-        $viewerTableState = $this->filterTableStateForViewer($tableState, $user);
+        $viewerTableState = $this->filterTableStateForViewer(
+            $tableState,
+            $user,
+            str_starts_with(strtolower(trim((string) $room->status)), 'finished:'),
+        );
         $viewerSeatTokenRoles = $this->seatTokenRolesFromTableState($viewerTableState);
 
         return response()->json([
@@ -271,6 +276,7 @@ class RoomController extends Controller
                 static fn (int $seatId): array => [
                     'id' => $seatId,
                     'role_id' => null,
+                    'grimoire_role_revealed' => false,
                     'is_marked' => false,
                     'is_dead' => false,
                     'is_vote_used' => false,
@@ -331,7 +337,7 @@ class RoomController extends Controller
     public function updateScript(UpdateRoomScriptRequest $request, string $identifier): JsonResponse
     {
         $room = Room::query()
-            ->select(['id', 'identifier', 'script_id'])
+            ->select(['id', 'identifier', 'script_id', 'table_state'])
             ->where('identifier', $identifier)
             ->firstOrFail();
 
@@ -355,18 +361,59 @@ class RoomController extends Controller
             ->findOrFail($scriptId);
 
         if ((int) $room->script_id !== (int) $script->id) {
-            $room->forceFill([
-                'script_id' => $script->id,
-            ])->save();
+            DB::transaction(function () use ($room, $script): void {
+                $tableState = is_array($room->table_state) ? $room->table_state : [];
+                foreach ($tableState as &$seatPayload) {
+                    if (is_array($seatPayload)) {
+                        $seatPayload['reminder_tokens'] = [];
+                    }
+                }
+                unset($seatPayload);
+
+                $room->forceFill([
+                    'script_id' => $script->id,
+                    'table_state' => $tableState,
+                ])->save();
+
+                $scriptFabledIds = collect($script->expandedJson())
+                    ->filter(static fn (mixed $entry): bool => is_array($entry)
+                        && strtolower(trim((string) ($entry['team'] ?? ''))) === 'fabled')
+                    ->map(static fn (array $entry): string => strtolower(trim((string) ($entry['id'] ?? ''))))
+                    ->filter()
+                    ->unique()
+                    ->all();
+
+                if ($scriptFabledIds !== []) {
+                    $fabledIds = Fabled::query()->get(['id', 'image'])
+                        ->filter(static function (Fabled $fabled) use ($scriptFabledIds): bool {
+                            $imagePath = parse_url((string) $fabled->image, PHP_URL_PATH) ?: (string) $fabled->image;
+                            return in_array(strtolower(pathinfo($imagePath, PATHINFO_FILENAME)), $scriptFabledIds, true);
+                        })
+                        ->pluck('id')
+                        ->map(static fn (mixed $id): int => (int) $id)
+                        ->all();
+
+                    if ($fabledIds !== []) {
+                        $existingIds = $room->fabled()->pluck('fabled.id')->map(static fn (mixed $id): int => (int) $id)->all();
+                        $orderedIds = array_values(array_unique([...$existingIds, ...$fabledIds]));
+                        $room->fabled()->syncWithoutDetaching(collect($fabledIds)->mapWithKeys(
+                            static fn (int $id): array => [$id => ['position' => array_search($id, $orderedIds, true) + 1]],
+                        )->all());
+                    }
+                }
+            });
         }
 
         $scriptPayload = $this->serializeScriptPayload($script, true);
         $socketScriptPayload = $this->serializeScriptPayload($script, false);
         $this->roomPresenceBroadcaster->broadcastScriptUpdated($room, $socketScriptPayload);
+        $freshRoom = $room->fresh(['fabled:id,name,image,description,type']) ?? $room;
+        $this->roomPresenceBroadcaster->broadcastSync($freshRoom, $user->fresh() ?? $user);
 
         return response()->json([
             'data' => [
                 'script' => $scriptPayload,
+                'fabled' => $this->serializeRoomFabledPayload($freshRoom),
             ],
             'message' => 'Сценарий комнаты обновлен.',
         ]);
@@ -1325,9 +1372,12 @@ class RoomController extends Controller
                 return [
                     'id' => (int) ($seatPayload['id'] ?? 0),
                     'role_id' => null,
+                    'grimoire_role_revealed' => false,
                     'is_marked' => false,
                     'is_dead' => false,
                     'is_vote_used' => false,
+                    'grimoire_revealed' => false,
+                    'victory_presentation_dismissed' => false,
                 ];
             },
             is_array($room->table_state) ? $room->table_state : [],
@@ -1802,6 +1852,33 @@ class RoomController extends Controller
             ], Response::HTTP_UNPROCESSABLE_ENTITY);
         }
 
+        $storedMessages = $this->normalizeStoredNightInfoMessages($request->validated('messages'));
+        $hasGrimoireMessage = collect($storedMessages)->contains(
+            static fn (array $message): bool => ($message['kind'] ?? '') === 'grimoire',
+        );
+        if ($hasGrimoireMessage) {
+            if (! $senderIsStoryteller) {
+                return response()->json([
+                    'message' => 'Только ведущий может отправить гримуар.',
+                ], Response::HTTP_FORBIDDEN);
+            }
+
+            $targetRoleId = strtolower(trim((string) ($this->seatTokenRolesFromTableState($room->table_state)[$seatId] ?? '')));
+            if (! in_array($targetRoleId, ['spy', 'widow'], true)) {
+                return response()->json([
+                    'message' => 'Гримуар можно отправить только Шпиону или Вдове.',
+                ], Response::HTTP_UNPROCESSABLE_ENTITY);
+            }
+
+            $grimoire = $this->roomGrimoireSnapshot($room);
+            foreach ($storedMessages as &$message) {
+                if (($message['kind'] ?? '') === 'grimoire') {
+                    $message['grimoire'] = $grimoire;
+                }
+            }
+            unset($message);
+        }
+
         $nightInfo = NightInfo::query()->create([
             'room_id' => $room->id,
             'sender_id' => $user->id,
@@ -1809,7 +1886,7 @@ class RoomController extends Controller
             'seat_id' => $seatId,
             'status' => (string) $room->status,
             'game_uuid' => $gameUuid,
-            'messages' => $this->normalizeStoredNightInfoMessages($request->validated('messages')),
+            'messages' => $storedMessages,
         ]);
 
         $nightInfoResource = new NightInfoResource(
@@ -2085,6 +2162,11 @@ class RoomController extends Controller
         $tableState = is_array($room->table_state) ? $room->table_state : [];
         $requestedTokenIds = array_column($tokens, 'id');
         $requestedLabels = array_column($tokens, 'label');
+        $repeatableLabels = ['добро', 'зло'];
+        $requestedRepeatableLabels = array_values(array_intersect(
+            array_map(static fn (string $label): string => Str::lower(trim($label)), $requestedLabels),
+            $repeatableLabels,
+        ));
 
         $tokenIdentity = static function (mixed $token): string {
             if (is_array($token)) {
@@ -2112,7 +2194,14 @@ class RoomController extends Controller
                 : [];
             $remainingTokens = array_values(array_filter(
                 $existingTokens,
-                static function (mixed $existingToken) use ($tokenIdentity, $requestedTokenIds, $requestedLabels): bool {
+                static function (mixed $existingToken) use ($tokenIdentity, $requestedTokenIds, $requestedLabels, $requestedRepeatableLabels): bool {
+                    $existingLabel = is_array($existingToken)
+                        ? trim((string) ($existingToken['label'] ?? ''))
+                        : trim((string) $existingToken);
+                    if (in_array(Str::lower($existingLabel), $requestedRepeatableLabels, true)) {
+                        return true;
+                    }
+
                     if (in_array($tokenIdentity($existingToken), $requestedTokenIds, true)) {
                         return false;
                     }
@@ -2176,6 +2265,9 @@ class RoomController extends Controller
             'set_status_first_night' => ['sometimes', 'boolean'],
             'revealed_seat_ids' => ['sometimes', 'array'],
             'hidden_seat_ids' => ['sometimes', 'array'],
+            'grimoire_revealed' => ['sometimes', 'boolean'],
+            'grimoire_revealed_seat_ids' => ['sometimes', 'array'],
+            'victory_presentation_dismissed' => ['sometimes', 'boolean'],
         ]);
 
         $room = Room::query()
@@ -2203,6 +2295,7 @@ class RoomController extends Controller
         $setStatusFirstNight = (bool) ($validated['set_status_first_night'] ?? false);
         $revealedSeatIds = $this->normalizeRoomSeatIds($validated['revealed_seat_ids'] ?? []);
         $hiddenSeatIds = $this->normalizeRoomSeatIds($validated['hidden_seat_ids'] ?? []);
+        $grimoireRevealedSeatIds = $this->normalizeRoomSeatIds($validated['grimoire_revealed_seat_ids'] ?? []);
         $visibleSeatIds = $this->visibleRoomSeatIds($room);
         if ($visibleSeatIds !== []) {
             $visibleSeatLookup = array_flip($visibleSeatIds);
@@ -2217,6 +2310,10 @@ class RoomController extends Controller
             ));
             $hiddenSeatIds = array_values(array_filter(
                 $hiddenSeatIds,
+                static fn (int $seatId): bool => isset($visibleSeatLookup[$seatId])
+            ));
+            $grimoireRevealedSeatIds = array_values(array_filter(
+                $grimoireRevealedSeatIds,
                 static fn (int $seatId): bool => isset($visibleSeatLookup[$seatId])
             ));
         }
@@ -2265,6 +2362,55 @@ class RoomController extends Controller
             $seatPayload['is_role_revealed'] = (bool) ($seatPayload['is_role_revealed'] ?? false);
         }
         unset($seatPayload);
+
+        $storedSeatTokenRoles = $this->normalizeRoomSeatTokenRoles($room->seat_token_roles);
+        $shouldResetGrimoireRevealState = $setStatusFirstNight
+            || ($seatTokenRoles !== $storedSeatTokenRoles && ! array_key_exists('victory_presentation_dismissed', $validated));
+        $nextGrimoireRevealState = array_key_exists('grimoire_revealed', $validated)
+            ? (bool) $validated['grimoire_revealed']
+            : ($shouldResetGrimoireRevealState ? false : null);
+        $nextVictoryPresentationDismissed = array_key_exists('victory_presentation_dismissed', $validated)
+            ? (bool) $validated['victory_presentation_dismissed']
+            : ($shouldResetGrimoireRevealState ? false : null);
+        $shouldClearIndividualGrimoireReveals = $nextGrimoireRevealState === false || $shouldResetGrimoireRevealState;
+        if (($nextGrimoireRevealState !== null || $nextVictoryPresentationDismissed !== null || $grimoireRevealedSeatIds !== [] || $shouldClearIndividualGrimoireReveals) && $tableState !== []) {
+            foreach ($tableState as &$seatPayload) {
+                if (is_array($seatPayload)) {
+                    if ($nextGrimoireRevealState !== null) {
+                        $seatPayload['grimoire_revealed'] = false;
+                    }
+                    if ($shouldClearIndividualGrimoireReveals) {
+                        $seatPayload['grimoire_role_revealed'] = false;
+                    }
+                    if ($nextVictoryPresentationDismissed !== null) {
+                        $seatPayload['victory_presentation_dismissed'] = false;
+                    }
+                    $seatId = $this->extractSeatNumber($seatPayload['id'] ?? null);
+                    if ($seatId !== null && trim((string) ($seatPayload['role_id'] ?? '')) !== ''
+                        && in_array($seatId, $grimoireRevealedSeatIds, true)) {
+                        $seatPayload['grimoire_role_revealed'] = true;
+                    }
+                }
+            }
+            unset($seatPayload);
+            $firstSeatKey = array_key_first($tableState);
+            if ($firstSeatKey !== null && is_array($tableState[$firstSeatKey])) {
+                if ($nextGrimoireRevealState !== null) {
+                    $tableState[$firstSeatKey]['grimoire_revealed'] = $nextGrimoireRevealState;
+                }
+                if ($nextGrimoireRevealState === true) {
+                    foreach ($tableState as &$seatPayload) {
+                        if (is_array($seatPayload) && trim((string) ($seatPayload['role_id'] ?? '')) !== '') {
+                            $seatPayload['grimoire_role_revealed'] = true;
+                        }
+                    }
+                    unset($seatPayload);
+                }
+                if ($nextVictoryPresentationDismissed !== null) {
+                    $tableState[$firstSeatKey]['victory_presentation_dismissed'] = $nextVictoryPresentationDismissed;
+                }
+            }
+        }
 
         $nextStatus = $room->status;
         $nextGameUuid = $this->normalizeGameUuid($room->game_uuid);
@@ -2517,6 +2663,8 @@ class RoomController extends Controller
 
             $allowed = [
                 sprintf('day:%d', $nightNumber),
+                'finished:good',
+                'finished:evil',
             ];
 
             if ($nightNumber === 1) {
@@ -2537,6 +2685,8 @@ class RoomController extends Controller
             return [
                 sprintf('night:%d', $dayNumber + 1),
                 sprintf('night:%d', $dayNumber),
+                'finished:good',
+                'finished:evil',
             ];
         }
 
@@ -2635,24 +2785,67 @@ class RoomController extends Controller
      * @param  array<int, array<string, mixed>>  $tableState
      * @return array<int, array<string, mixed>>
      */
-    private function filterTableStateForViewer(array $tableState, User $viewer): array
+    private function filterTableStateForViewer(array $tableState, User $viewer, bool $revealAllRoles = false): array
     {
         $isTravelerRoleId = static function (mixed $roleId): bool {
             $normalizedRoleId = strtolower(trim((string) $roleId));
             return $normalizedRoleId !== '' && str_starts_with($normalizedRoleId, 'traveler:');
         };
+        $grimoireRolesRevealed = collect($tableState)->contains(
+            static fn (array $seat): bool => (bool) ($seat['grimoire_revealed'] ?? false),
+        );
+        $revealEveryRole = $revealAllRoles || $grimoireRolesRevealed;
+        $isStoryteller = strtolower(trim((string) $viewer->table_seat)) === 'storyteller';
+        $hasDrunkReminder = static function (array $seat): bool {
+            foreach (($seat['reminder_tokens'] ?? []) as $token) {
+                if (! is_array($token)) {
+                    continue;
+                }
 
-        if (strtolower(trim((string) $viewer->table_seat)) === 'storyteller') {
-            return $tableState;
+                $roleId = strtolower(trim((string) ($token['role_id'] ?? '')));
+                $label = Str::lower(trim((string) ($token['label'] ?? '')));
+                if ($roleId === 'drunk' || $label === 'пьяница') {
+                    return true;
+                }
+            }
+
+            return false;
+        };
+        $applyDrunkGrimoireRole = static function (array $seat) use ($hasDrunkReminder, $revealEveryRole): array {
+            if (($revealEveryRole || (bool) ($seat['grimoire_role_revealed'] ?? false)) && $hasDrunkReminder($seat)) {
+                $seat['role_id'] = 'drunk';
+                $seat['is_role_revealed'] = true;
+            }
+
+            return $seat;
+        };
+
+        if ($isStoryteller) {
+            return array_values(array_map($applyDrunkGrimoireRole, $tableState));
+        }
+
+        if ($revealEveryRole) {
+            return array_values(array_map(
+                static function (array $seat) use ($applyDrunkGrimoireRole): array {
+                    $seat = $applyDrunkGrimoireRole($seat);
+                    unset($seat['reminder_tokens']);
+                    return $seat;
+                },
+                $tableState,
+            ));
         }
 
         $viewerSeatId = $this->extractSeatNumber($viewer->table_seat);
         if ($viewerSeatId === null) {
             return array_values(array_map(
-                static function (array $seat) use ($isTravelerRoleId): array {
+                static function (array $seat) use ($isTravelerRoleId, $applyDrunkGrimoireRole): array {
                     $nextSeat = $seat;
+                    $isGrimoireRoleRevealed = (bool) ($nextSeat['grimoire_role_revealed'] ?? false);
+                    $nextSeat = $applyDrunkGrimoireRole($nextSeat);
                     unset($nextSeat['reminder_tokens']);
-                    if (! $isTravelerRoleId($nextSeat['role_id'] ?? null)) {
+                    unset($nextSeat['grimoire_revealed']);
+                    unset($nextSeat['victory_presentation_dismissed']);
+                    if (! $isGrimoireRoleRevealed && ! $isTravelerRoleId($nextSeat['role_id'] ?? null)) {
                         $nextSeat['role_id'] = null;
                     }
 
@@ -2663,13 +2856,17 @@ class RoomController extends Controller
         }
 
         return array_values(array_map(
-            static function (array $seat) use ($viewerSeatId, $isTravelerRoleId): array {
+            static function (array $seat) use ($viewerSeatId, $isTravelerRoleId, $applyDrunkGrimoireRole): array {
                 $nextSeat = $seat;
+                $isGrimoireRoleRevealed = (bool) ($nextSeat['grimoire_role_revealed'] ?? false);
+                $nextSeat = $applyDrunkGrimoireRole($nextSeat);
                 unset($nextSeat['reminder_tokens']);
+                unset($nextSeat['grimoire_revealed']);
+                unset($nextSeat['victory_presentation_dismissed']);
                 $seatId = is_numeric($nextSeat['id'] ?? null) ? (int) $nextSeat['id'] : 0;
                 $isTraveler = $isTravelerRoleId($nextSeat['role_id'] ?? null);
                 $isRoleRevealed = (bool) ($nextSeat['is_role_revealed'] ?? $nextSeat['role_revealed'] ?? false);
-                if (($seatId !== $viewerSeatId || ! $isRoleRevealed) && ! $isTraveler) {
+                if (($seatId !== $viewerSeatId || ! $isRoleRevealed) && ! $isTraveler && ! $isGrimoireRoleRevealed) {
                     $nextSeat['role_id'] = null;
                 }
 
@@ -3278,7 +3475,7 @@ class RoomController extends Controller
 
     /**
      * @param  array<int, mixed>  $messages
-     * @return array<int, array<string, string|null>>
+     * @return array<int, array<string, mixed>>
      */
     private function normalizeStoredNightInfoMessages(array $messages): array
     {
@@ -3307,6 +3504,67 @@ class RoomController extends Controller
         }
 
         return $normalizedMessages;
+    }
+
+    /**
+     * Capture the storyteller's current grimoire for a private night message.
+     *
+     * @return array{seats: array<int, array{seat_id: int, role_id: string|null, reminder_tokens: array<int, array{id: string|null, label: string, role_id: string|null}>}>}
+     */
+    private function roomGrimoireSnapshot(Room $room): array
+    {
+        $seats = [];
+        foreach ($room->table_state as $seat) {
+            if (! is_array($seat)) {
+                continue;
+            }
+
+            $seatId = $this->extractSeatNumber($seat['id'] ?? null);
+            if ($seatId === null) {
+                continue;
+            }
+
+            $reminderTokens = [];
+            foreach (($seat['reminder_tokens'] ?? []) as $token) {
+                if (is_string($token)) {
+                    $label = trim($token);
+                    if ($label !== '') {
+                        $reminderTokens[] = ['id' => null, 'label' => $label, 'role_id' => null];
+                    }
+                    continue;
+                }
+
+                if (! is_array($token)) {
+                    continue;
+                }
+
+                $label = trim((string) ($token['label'] ?? ''));
+                if ($label === '') {
+                    continue;
+                }
+
+                $reminderTokens[] = [
+                    'id' => trim((string) ($token['id'] ?? '')) ?: null,
+                    'label' => $label,
+                    'role_id' => trim((string) ($token['role_id'] ?? '')) ?: null,
+                ];
+            }
+
+            $roleId = trim((string) ($seat['role_id'] ?? '')) ?: null;
+            if ($roleId === null && $reminderTokens === []) {
+                continue;
+            }
+
+            $seats[] = [
+                'seat_id' => $seatId,
+                'role_id' => $roleId,
+                'reminder_tokens' => $reminderTokens,
+            ];
+        }
+
+        usort($seats, static fn (array $left, array $right): int => $left['seat_id'] <=> $right['seat_id']);
+
+        return ['seats' => $seats];
     }
 
     private function formatIso8601Milliseconds(\DateTimeInterface $value): string

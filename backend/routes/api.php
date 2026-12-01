@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\RoomController;
+use App\Http\Controllers\Api\RoomModerationController;
 use App\Http\Controllers\Api\RoleController;
 use App\Http\Controllers\Api\ScriptController;
 use App\Http\Controllers\Api\ScriptInteractionController;
@@ -53,6 +54,12 @@ Route::middleware(['auth:sanctum', 'sanctum.sliding'])->group(function (): void 
     Route::get('/rooms/{identifier}', [RoomController::class, 'show']);
     Route::get('/rooms/{identifier}/presence', [RoomController::class, 'presence']);
     Route::post('/rooms/{identifier}/join', [RoomController::class, 'join']);
+    Route::get('/rooms/{identifier}/moderation', [RoomModerationController::class, 'show']);
+    Route::post('/rooms/{identifier}/members/{userId}/moderation', [RoomModerationController::class, 'act'])->whereNumber('userId');
+    Route::patch('/rooms/{identifier}/storyteller-invitations/{invitationId}', [RoomModerationController::class, 'answer'])->whereNumber('invitationId');
+    Route::patch('/rooms/{identifier}/storyteller-state', [RoomModerationController::class, 'updateState']);
+    Route::get('/me/table-bans', [RoomModerationController::class, 'bans']);
+    Route::delete('/me/table-bans/{userId}', [RoomModerationController::class, 'unban'])->whereNumber('userId');
     Route::post('/rooms/{identifier}/messages/common', [RoomController::class, 'sendCommonMessage']);
     Route::post('/rooms/{identifier}/messages/storyteller', [RoomController::class, 'sendStorytellerMessage']);
     Route::post('/rooms/{identifier}/messages/private', [RoomController::class, 'sendPrivateMessage']);
@@ -69,7 +76,8 @@ Route::middleware(['auth:sanctum', 'sanctum.sliding'])->group(function (): void 
     Route::patch('/rooms/{identifier}/timer', [RoomController::class, 'updateTimer']);
     Route::delete('/rooms/{identifier}/timer', [RoomController::class, 'clearTimer']);
     Route::patch('/rooms/{identifier}/nomination', [RoomController::class, 'updateNomination']);
-    Route::patch('/rooms/{identifier}/boomdandy-vote', [RoomController::class, 'updateBoomdandyVote']);
+    Route::patch('/rooms/{identifier}/{type}-vote', [RoomController::class, 'updateTableVote'])
+        ->where('type', 'boomdandy|fiddler|lilmonsta');
     Route::post('/rooms/{identifier}/nomination/start', [RoomController::class, 'startNominationProcess']);
     Route::post('/rooms/{identifier}/nomination/mark', [RoomController::class, 'toggleNominationMark']);
     Route::patch('/rooms/{identifier}/mark-seat', [RoomController::class, 'toggleMarkedSeat']);

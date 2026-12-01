@@ -6,6 +6,7 @@ import InfoTooltip from '@/components/InfoTooltip.vue'
 
 const props = defineProps({
   initialBluffRoleIds: { type: Array, default: () => [] },
+  assignedRoleIds: { type: Array, default: () => [] },
   submitting: { type: Boolean, default: false },
   errorMessage: { type: String, default: '' },
   roles: {
@@ -64,10 +65,17 @@ const selectedMinionRoleIds = ref([])
 const selectedDemonRoleIds = ref([])
 const selectedBluffRoleIds = ref([])
 const stepIndex = ref(0)
-const selectedGameRoleIds = computed(() => [
+const draftRoleIds = computed(() => [
   ...selectedTownsfolkRoleIds.value, ...selectedOutsiderRoleIds.value,
   ...selectedMinionRoleIds.value, ...selectedDemonRoleIds.value,
 ])
+const assignedRoleIds = computed(() => props.assignedRoleIds.map(normalizeRoleId).filter(Boolean))
+const assignedRoleCounts = computed(() => {
+  const counts = new Map()
+  for (const id of assignedRoleIds.value) counts.set(id, (counts.get(id) ?? 0) + 1)
+  return counts
+})
+const selectedGameRoleIds = computed(() => [...assignedRoleIds.value, ...draftRoleIds.value])
 const isVillageIdiot = (roleId) => normalizeRoleId(roleId) === 'villageidiot'
 const bluffRoles = computed(() => {
   const inPlay = new Set(selectedGameRoleIds.value)
@@ -79,7 +87,7 @@ const totalSelected = computed(() => selectedGameRoleIds.value.length)
 const remainingSeats = computed(() => Math.max(0, Number(props.seatsCount) || 0) - totalSelected.value)
 const requiredTownsfolkForSelection = computed(() => Math.max(
   0,
-  Number(props.seatsCount) - selectedDemonRoleIds.value.length - selectedMinionRoleIds.value.length - selectedOutsiderRoleIds.value.length,
+  Number(props.seatsCount) - ['demon', 'minion', 'outsider'].reduce((sum, team) => sum + selectedTeamCount(team), 0),
 ))
 const steps = computed(() => [
   { id: 'demon', title: 'Демон', icon: 'ri-skull-line', roles: demonRoles.value, required: props.requiredDemon, hint: 'Выберите демона, который будет в этой партии.' },
@@ -90,7 +98,7 @@ const steps = computed(() => [
 ])
 const currentStep = computed(() => steps.value[stepIndex.value])
 const isBluffStep = computed(() => currentStep.value.id === 'bluffs')
-const selectedOnStep = computed(() => isBluffStep.value ? selectedBluffRoleIds.value.length : selectionListRef(currentStep.value.id).value.length)
+const selectedOnStep = computed(() => isBluffStep.value ? selectedBluffRoleIds.value.length : selectedTeamCount(currentStep.value.id))
 const totalPlayerCount = computed(() => Math.max(0, Number(props.totalPlayersCount) || Number(props.seatsCount) || 0))
 const selectedPlayerCount = computed(() => Math.min(
   totalPlayerCount.value,
@@ -103,7 +111,7 @@ function selectCurrentRole(roleId) {
   if (props.submitting) return
   const id = normalizeRoleId(roleId)
   if (!isBluffStep.value) {
-    if (reminderOnlyRoleHints.has(id)) return
+    if (reminderOnlyRoleHints.has(id) || isAssignedRoleLocked(id)) return
     handleRoleSelect(currentStep.value.id, roleId)
     return
   }
@@ -117,6 +125,21 @@ function isCurrentRoleSelected(roleId) {
 
 function reminderOnlyRoleHint(role) {
   return reminderOnlyRoleHints.get(normalizeRoleId(role?.id))
+}
+
+function assignedCount(roleId) {
+  return assignedRoleCounts.value.get(normalizeRoleId(roleId)) ?? 0
+}
+
+function isAssignedRoleLocked(roleId) {
+  return !isBluffStep.value && assignedCount(roleId) > 0
+    && !roleSupportsDuplicateSelection(currentStep.value.id, roleId)
+}
+
+function roleSelectionHint(role) {
+  const hint = reminderOnlyRoleHint(role) || role.ability || ''
+  if (isBluffStep.value || assignedCount(role.id) === 0) return hint
+  return ['Уже назначена на столе.', hint].filter(Boolean).join('\n')
 }
 
 function changeStep(index) {
@@ -175,7 +198,7 @@ function selectionListRef(target) {
   return selectedDemonRoleIds
 }
 
-function selectedCount(target, roleId) {
+function draftCount(target, roleId) {
   const normalizedRoleId = normalizeRoleId(roleId)
   if (!normalizedRoleId) {
     return 0
@@ -185,6 +208,15 @@ function selectedCount(target, roleId) {
     (count, currentRoleId) => count + (normalizeRoleId(currentRoleId) === normalizedRoleId ? 1 : 0),
     0,
   )
+}
+
+function selectedCount(target, roleId) {
+  return assignedCount(roleId) + draftCount(target, roleId)
+}
+
+function selectedTeamCount(target) {
+  const assignedCountInTeam = assignedRoleIds.value.filter(id => roleById.value.get(id)?.team === target).length
+  return assignedCountInTeam + selectionListRef(target).value.length
 }
 
 function roleSupportsDuplicateSelection(target, roleId) {
@@ -198,12 +230,7 @@ function showCounterControls(target, roleId) {
 }
 
 const selectedRoleDealReminders = computed(() => {
-  const selectedRoleIds = new Set([
-    ...selectedTownsfolkRoleIds.value,
-    ...selectedOutsiderRoleIds.value,
-    ...selectedMinionRoleIds.value,
-    ...selectedDemonRoleIds.value,
-  ])
+  const selectedRoleIds = new Set(selectedGameRoleIds.value)
 
   return props.roles.filter((role) => {
     const roleId = normalizeRoleId(role?.id)
@@ -256,7 +283,7 @@ const storytellerDealReminders = computed(() => [
   ...(props.torActive ? [{ key: 'npc:tor', title: 'Тор', image: '/images/fabled/tor.webp', text: 'Назначенные роли не открываются игрокам автоматически; сохраняйте их скрытыми до нужного момента.' }] : []),
 ])
 
-const isReadyToDistribute = computed(() => totalSelected.value > 0 && totalSelected.value === Math.max(0, Number(props.seatsCount) || 0))
+const isReadyToDistribute = computed(() => draftRoleIds.value.length > 0 && remainingSeats.value === 0)
 
 const canDistributeRoles = computed(() => props.isAvailable === true)
 
@@ -265,8 +292,9 @@ function resetSelection() {
   selectedOutsiderRoleIds.value = []
   selectedMinionRoleIds.value = []
   selectedDemonRoleIds.value = []
+  const availableBluffs = new Set(bluffRoles.value.map(role => normalizeRoleId(role.id)))
   selectedBluffRoleIds.value = [...new Set(props.initialBluffRoleIds.map(normalizeRoleId))]
-    .filter(id => props.roles.some(role => normalizeRoleId(role.id) === id && ['townsfolk', 'outsider'].includes(role.team)))
+    .filter(id => availableBluffs.has(id))
     .slice(0, 3)
   stepIndex.value = 0
 }
@@ -327,8 +355,7 @@ function decrementSelection(target, roleId) {
     return
   }
 
-  const currentCount = selectedCount(target, normalizedRoleId)
-  if (currentCount <= 1) {
+  if (draftCount(target, normalizedRoleId) === 0 || selectedCount(target, normalizedRoleId) <= 1) {
     return
   }
 
@@ -344,7 +371,7 @@ function decrementSelection(target, roleId) {
 
 function handleRoleSelect(target, roleId) {
   if (roleSupportsDuplicateSelection(target, roleId)) {
-    if (selectedCount(target, roleId) > 0) {
+    if (draftCount(target, roleId) > 0) {
       clearSelection(target, roleId)
       return
     }
@@ -365,7 +392,7 @@ function submitDistribute(deferBluffs = false) {
   const availableBluffIds = props.popeActive
     ? [...selectedBluffRoleIds.value]
     : selectedBluffRoleIds.value.filter((id) => isVillageIdiot(id) || !inPlay.has(normalizeRoleId(id)))
-  const hasReminderOnlyRole = [...inPlay].some(id => reminderOnlyRoleHints.has(id))
+  const hasReminderOnlyRole = draftRoleIds.value.some(id => reminderOnlyRoleHints.has(id))
   if (props.submitting || !canDistributeRoles.value || hasReminderOnlyRole || !isReadyToDistribute.value || (!deferBluffs && availableBluffIds.length !== 3)) {
     return
   }
@@ -460,16 +487,16 @@ onBeforeUnmount(() => {
                       :selected="isCurrentRoleSelected(role.id)"
                       :image-src="role.image || ''"
                       :arc-label="role.name"
-                      :tooltip="reminderOnlyRoleHint(role) || role.ability || ''"
-                      :aria-label="reminderOnlyRoleHint(role) ? role.name : `Выбрать роль ${role.name}`"
+                      :tooltip="roleSelectionHint(role)"
+                      :aria-label="reminderOnlyRoleHint(role) || isAssignedRoleLocked(role.id) ? role.name : `Выбрать роль ${role.name}`"
                       :aria-pressed="isCurrentRoleSelected(role.id)"
-                      :aria-disabled="Boolean(reminderOnlyRoleHint(role)) || undefined"
+                      :aria-disabled="Boolean(reminderOnlyRoleHint(role)) || isAssignedRoleLocked(role.id) || undefined"
                       :disabled="submitting || (isBluffStep && selectedBluffRoleIds.length === 3 && !isCurrentRoleSelected(role.id))"
                       @click="selectCurrentRole(role.id)"
                     />
                     <i v-if="isCurrentRoleSelected(role.id) && !showCounterControls(currentStep.id, role.id)" class="deal-role-check ri-check-line" aria-hidden="true"></i>
                     <div v-if="!isBluffStep && showCounterControls(currentStep.id, role.id)" class="role-deal-token-counter">
-                      <button type="button" :disabled="submitting || selectedCount(currentStep.id, role.id) <= 1" :aria-label="`Уменьшить количество роли ${role.name}`" @click="decrementSelection(currentStep.id, role.id)">−</button>
+                      <button type="button" :disabled="submitting || draftCount(currentStep.id, role.id) === 0 || selectedCount(currentStep.id, role.id) <= 1" :aria-label="`Уменьшить количество роли ${role.name}`" @click="decrementSelection(currentStep.id, role.id)">−</button>
                       <span>{{ selectedCount(currentStep.id, role.id) }}</span>
                       <button type="button" :disabled="submitting || totalSelected >= seatsCount" :aria-label="`Увеличить количество роли ${role.name}`" @click="incrementSelection(currentStep.id, role.id)">+</button>
                     </div>
@@ -484,7 +511,7 @@ onBeforeUnmount(() => {
 
         <footer class="role-deal-actions">
           <p v-if="isBluffStep && !isReadyToDistribute" class="deal-error" role="status">
-            {{ remainingSeats > 0 ? `Выберите ещё ${remainingSeats} ролей на предыдущих этапах.` : `Уберите ${-remainingSeats} лишних ролей на предыдущих этапах.` }}
+            {{ remainingSeats > 0 ? `Выберите ещё ${remainingSeats} ролей на предыдущих этапах.` : remainingSeats < 0 ? `Уберите ${-remainingSeats} лишних ролей на предыдущих этапах.` : 'Все места уже получили роли.' }}
           </p>
           <p v-if="errorMessage" class="deal-error" role="alert">{{ errorMessage }}</p>
           <aside v-if="storytellerDealReminders.length" class="deal-storyteller-reminders" aria-label="Напоминания рассказчику">
@@ -514,7 +541,7 @@ onBeforeUnmount(() => {
           </div>
         </footer>
       </template>
-      <div v-else class="role-deal-unavailable"><p>Раздача доступна на этапе ожидания начала. Для новой партии сначала очистите гримуар.</p></div>
+      <div v-else class="role-deal-unavailable"><p>Для новой партии сначала очистите гримуар.</p></div>
     </section>
   </div>
 </template>

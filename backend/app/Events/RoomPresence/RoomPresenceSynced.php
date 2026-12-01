@@ -33,6 +33,7 @@ class RoomPresenceSynced implements ShouldBroadcastNow
         public array $seatTokenRoles = [],
         public array $fabled = [],
         public ?array $updatedMember = null,
+        public ?array $roleDeal = null,
     ) {
     }
 
@@ -72,6 +73,7 @@ class RoomPresenceSynced implements ShouldBroadcastNow
             'seat_token_roles' => $this->seatTokenRoles,
             'fabled' => $this->fabled,
             'updated_member' => $this->updatedMember,
+            'role_deal' => $this->roleDeal,
             'timestamp' => now()->toIso8601String(),
         ];
     }

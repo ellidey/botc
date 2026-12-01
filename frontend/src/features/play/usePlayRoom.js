@@ -4,6 +4,7 @@ import {playAudioElementWithVolume} from '@/lib/sound'
 import {useSettingsStore} from '@/stores/settings'
 import {useThemeStore} from '@/stores/theme'
 import { resolveRoleImage } from '@/lib/roleImages'
+import { isTableVote } from '@/features/play/constants/tableVote'
 import lightDefaultAvatarImage from '@/assets/image/avatar-white.png'
 
 const ROOM_PRESENCE_REFRESH_MS = 5000
@@ -310,6 +311,7 @@ export function usePlayRoom({
   onNightInfo,
   onGrimoireCleared,
   onGameUuidChanged,
+  onRoomRemoved,
 }) {
   const settingsStore = useSettingsStore()
   const themeStore = useThemeStore()
@@ -346,8 +348,9 @@ export function usePlayRoom({
   const availableFabled = ref([])
   const roomTimer = ref(createEmptyRoomTimerState())
   const roomNomination = ref(null)
-  const boomdandyVoteError = ref('')
-  let closedBoomdandyRoundId = null
+  const roomRoleDeal = ref(null)
+  const tableVoteError = ref('')
+  let closedTableVoteRoundId = null
   const roomMarkedSeatIds = ref([])
   const roomDeadSeatIds = ref([])
   const roomDeadVoteUsedSeatIds = ref([])
@@ -355,6 +358,7 @@ export function usePlayRoom({
   const roomSeatReminderTokens = ref({})
   const roomSeatRoleRevealMap = ref({})
   const roomGrimoireRolesRevealed = ref(false)
+  const roomSetupOutsiderCount = ref(null)
   const roomGrimoireRevealedSeatIds = ref([])
   const roomVictoryPresentationDismissed = ref(false)
   const roomNightInfoSeatIds = ref([])
@@ -363,12 +367,63 @@ export function usePlayRoom({
   const roomGameUuid = ref('')
 
   const roomMembers = ref([])
+  const roomCreatorId = ref(null)
+  const roomModeration = ref(null)
+  let moderationRequestVersion = 0
+
+  const storytellers = computed(() => roomMembers.value
+    .filter(member => member.table_seat === 'storyteller')
+    .sort((left, right) => Number(right.id === roomCreatorId.value) - Number(left.id === roomCreatorId.value)
+      || left.id - right.id))
+
+  function handleRoomRemoved(reason = 'removed') {
+    stopRoomPresencePolling()
+    clearRoomPresenceChannel()
+    authStore.patchUser({ room_id: null, table_seat: null, hand_raised: false })
+    roomModeration.value = null
+    moderationRequestVersion += 1
+    onRoomRemoved?.(reason)
+  }
+
+  async function refreshRoomModeration() {
+    const identifier = roomIdentifier.value
+    const version = ++moderationRequestVersion
+    try {
+      const { data } = await apiClient.get(`/rooms/${encodeURIComponent(identifier)}/moderation`)
+      if (identifier === roomIdentifier.value && version === moderationRequestVersion) {
+        roomModeration.value = data.data
+      }
+    } catch (error) {
+      if (identifier === roomIdentifier.value && version === moderationRequestVersion
+        && roomPresenceRoomId.value && error.response?.status === 403) {
+        handleRoomRemoved()
+      }
+    }
+  }
+
+  async function moderateRoomMember(userId, action) {
+    await apiClient.post(`/rooms/${encodeURIComponent(roomIdentifier.value)}/members/${userId}/moderation`, { action })
+    await refreshRoomModeration()
+    if (action !== 'invite') await loadRoomPresence({ silent: true })
+  }
+
+  async function answerStorytellerInvitation(invitationId, accepted) {
+    const { data } = await apiClient.patch(
+      `/rooms/${encodeURIComponent(roomIdentifier.value)}/storyteller-invitations/${invitationId}`, { accepted },
+    )
+    authStore.setUser(data.data.user)
+    await loadRoomPresence({ silent: true })
+  }
+
+  async function updateSharedStorytellerState(payload) {
+    await apiClient.patch(`/rooms/${encodeURIComponent(roomIdentifier.value)}/storyteller-state`, payload)
+    await refreshRoomModeration()
+  }
   const roomSeatIds = ref([...DEFAULT_TABLE_SEAT_IDS])
   const roomSeatTokenRoleIdsRaw = ref({})
   const roomSeatTokenRoleIds = ref({})
   const roomPresenceRoomId = ref(null)
   const seatUpdating = ref(false)
-  const seatReleaseUpdating = ref(false)
   const seatStateUpdating = ref(false)
   const handUpdating = ref(false)
   const nominationUpdating = ref(false)
@@ -528,19 +583,22 @@ export function usePlayRoom({
     }
 
     const nomination = { ...nominationPayload }
-    if (nomination.type === 'boomdandy' && nomination.closed) {
-      closedBoomdandyRoundId = nomination.round_id
+    if (nomination.type === 'lilmonsta' && !nomination.closed && nomination.night_status !== roomStatus.value) {
+      return
+    }
+    if (isTableVote(nomination) && nomination.closed) {
+      closedTableVoteRoundId = nomination.round_id
       if (roomNomination.value?.round_id === nomination.round_id) {
         roomNomination.value = null
-        boomdandyVoteError.value = ''
+        tableVoteError.value = ''
       }
       return
     }
 
     if (
-      nomination.type === 'boomdandy'
+      isTableVote(nomination)
       && (
-        closedBoomdandyRoundId === nomination.round_id
+        closedTableVoteRoundId === nomination.round_id
         || (roomNomination.value?.round_id === nomination.round_id
           && Number(roomNomination.value.revision) > Number(nomination.revision))
       )
@@ -566,6 +624,11 @@ export function usePlayRoom({
     }
 
     roomNomination.value = nomination
+  }
+
+  function applyRoomRoleDeal(payload) {
+    if (!payload?.id || !Array.isArray(payload.seat_ids) || roomRoleDeal.value?.id === payload.id) return
+    roomRoleDeal.value = { id: payload.id, seatIds: normalizeRoomSeatIds(payload.seat_ids) }
   }
 
   function normalizeRoomMarkedSeatIds(values, legacyValue = null) {
@@ -747,7 +810,9 @@ export function usePlayRoom({
     roomSeatRoleRevealMap.value = roleRevealMap
     applyRoomSeatTokenRoleIds(seatRoleIds)
     roomDeadSeatIds.value = deadSeatIds
-    roomDeadVoteUsedSeatIds.value = deadVoteUsedSeatIds
+    if (!options.keepPrivateDeadVotes) {
+      roomDeadVoteUsedSeatIds.value = deadVoteUsedSeatIds
+    }
     roomBansheeAbilitySeatIds.value = bansheeAbilitySeatIds
     if (normalizedState.some((seat) => Array.isArray(seat.reminder_tokens))) {
       roomSeatReminderTokens.value = remindersBySeatId
@@ -830,6 +895,11 @@ export function usePlayRoom({
 
       if (previousStatus !== nextStatus) {
         applyRoomNightInfoSeatIds([])
+        if (roomNomination.value?.type === 'lilmonsta') {
+          closedTableVoteRoundId = roomNomination.value.round_id
+          roomNomination.value = null
+          tableVoteError.value = ''
+        }
       }
 
       syncUserNightInfoChannel()
@@ -852,6 +922,7 @@ export function usePlayRoom({
     }
 
     roomGameUuid.value = nextGameUuid
+    roomSetupOutsiderCount.value = null
     roomGrimoireRolesRevealed.value = false
     roomGrimoireRevealedSeatIds.value = []
     roomVictoryPresentationDismissed.value = false
@@ -907,8 +978,10 @@ export function usePlayRoom({
     }
   }
 
-  function handleStorytellerAvatarError() {
-    storytellerAvatar.value = themedDefaultAvatarImage.value
+  function handleStorytellerAvatarError(event) {
+    if (event?.target?.getAttribute('src') !== themedDefaultAvatarImage.value) {
+      event.target.src = themedDefaultAvatarImage.value
+    }
   }
 
   function handleRoomScriptImageError() {
@@ -1056,6 +1129,11 @@ export function usePlayRoom({
       return null
     }
 
+    const rawHandRaised = member.hand_raised ?? member.handRaised ?? member.isHandRaised
+    const ownHandRaised = Number(authStore.user?.id) === memberId ? authStore.user?.hand_raised : undefined
+    const knownHandRaised = isStorytellerUser.value
+      ? roomMembers.value.find(item => item.id === memberId)?.hand_raised
+      : undefined
     return {
       id: memberId,
       name: String(member.name ?? `РРіСЂРѕРє ${memberId}`),
@@ -1065,13 +1143,13 @@ export function usePlayRoom({
         typeof member.table_seat === 'string' && member.table_seat.trim().length > 0
           ? member.table_seat.trim()
           : null,
-      hand_raised: Boolean(member.hand_raised ?? member.handRaised ?? member.isHandRaised),
+      hand_raised: Boolean(rawHandRaised ?? ownHandRaised ?? knownHandRaised),
       isOnline: isMemberOnline(memberId),
     }
   }
 
   function syncStorytellerFromRoomMembers() {
-    const storyteller = roomMembers.value.find((member) => member.table_seat === 'storyteller')
+    const storyteller = storytellers.value[0]
     if (!storyteller) return
 
     applyStorytellerFromUser(storyteller)
@@ -1299,6 +1377,7 @@ export function usePlayRoom({
     roomGrimoireRolesRevealed.value = false
     roomGrimoireRevealedSeatIds.value = []
     roomVictoryPresentationDismissed.value = false
+    roomRoleDeal.value = null
     roomSeatReminderTokens.value = {}
     roomBansheeAbilitySeatIds.value = []
     connectedMemberIds = new Set()
@@ -1315,7 +1394,9 @@ export function usePlayRoom({
     if (eventName === '.room.nomination.updated') {
       applyRoomNomination(event?.nomination ?? null)
       if (event?.table_state === null) return
-      const tableStateApplied = applyRoomTableState(event?.table_state)
+      const tableStateApplied = applyRoomTableState(event?.table_state, {
+        keepPrivateDeadVotes: isStorytellerUser.value && roomNomination.value?.process?.secret_ballot,
+      })
       if (!tableStateApplied) {
         applyRoomMarkedSeatIds(event?.marked_seat_ids, event?.marked_seat_id)
       }
@@ -1356,12 +1437,24 @@ export function usePlayRoom({
 
       const syncedMembers = event?.members
       if (Array.isArray(syncedMembers)) {
+        if (roomPresenceRoomId.value
+          && !syncedMembers.some(member => Number(member.id) === Number(authStore.user?.id))) {
+          handleRoomRemoved()
+          return
+        }
+        const previousStorytellers = storytellers.value
         applyRoomMembers(syncedMembers)
+        if (previousStorytellers.length > storytellers.value.length) {
+          void refreshRoomModeration()
+        }
       } else if (event?.updated_member) {
         upsertRoomMember(event.updated_member)
       }
 
-      const tableStateApplied = applyRoomTableState(event?.table_state, { applyMarked: false })
+      const tableStateApplied = applyRoomTableState(event?.table_state, {
+        applyMarked: false,
+        keepPrivateDeadVotes: isStorytellerUser.value && roomNomination.value?.process?.secret_ballot,
+      })
       if (!tableStateApplied) {
         if (Array.isArray(event?.table_seat_ids)) {
           applyRoomSeatIds(event.table_seat_ids)
@@ -1369,6 +1462,7 @@ export function usePlayRoom({
         applyRoomSeatTokenRoleIds(event?.seat_token_roles)
       }
 
+      applyRoomRoleDeal(event?.role_deal)
       return
     }
 
@@ -1392,6 +1486,7 @@ export function usePlayRoom({
 
     if (eventName === '.room.table.left') {
       removeRoomMember(event?.player)
+      if (event?.player?.table_seat === 'storyteller') void refreshRoomModeration()
       return
     }
 
@@ -1527,7 +1622,10 @@ export function usePlayRoom({
     const presenceChannel = ensureRoomPresenceChannel({
       roomId: normalizedRoomId,
       currentChannelName: roomPresenceChannelName,
-      onHere: applyPresenceSnapshot,
+      onHere: (members) => {
+        applyPresenceSnapshot(members)
+        void refreshRoomModeration()
+      },
       onJoining: handlePresenceJoining,
       onLeaving: handlePresenceLeaving,
       onPresenceEvent: handleRoomPresenceEvent,
@@ -1562,6 +1660,19 @@ export function usePlayRoom({
       currentChannelName: userChatRealtimeChannelName,
       onPrivateMessage: handleRoomPrivateMessageEvent,
       onPrivateMessageSync: handleRoomPrivateMessageSyncEvent,
+      onModeration: (event) => {
+        if (event?.identifier !== roomIdentifier.value) return
+        if (event.kind === 'kicked' || event.kind === 'banned') {
+          handleRoomRemoved(event.kind)
+        } else if (event.kind === 'table') {
+          void loadRoomPresence({ silent: true })
+        } else {
+          void refreshRoomModeration()
+        }
+      },
+      onHandUpdated: (event) => {
+        if (event?.identifier === roomIdentifier.value) handleRoomPresenceEvent('.room.hand.updated', event)
+      },
       onError: () => {
         userChatRealtimeChannelName = ''
       },
@@ -1587,6 +1698,11 @@ export function usePlayRoom({
       userId: normalizedUserId,
       currentChannelName: userNightInfoRealtimeChannelName,
       onNightInfo: handleRoomNightInfoEvent,
+      onNomination: (event) => {
+        if (event?.identifier === roomIdentifier.value) {
+          applyRoomNomination(event.nomination)
+        }
+      },
       onError: () => {
         userNightInfoRealtimeChannelName = ''
       },
@@ -1641,6 +1757,7 @@ export function usePlayRoom({
       connectRoomPresenceChannel(knownRoomId)
     }
 
+    const moderationVersion = ++moderationRequestVersion
     try {
       const { data } = await apiClient.get(`/rooms/${encodeURIComponent(identifier)}/presence`, {
         params: {
@@ -1649,10 +1766,17 @@ export function usePlayRoom({
         },
       })
 
+      if (identifier !== roomIdentifier.value || !authStore.user?.room_id) return
+      roomCreatorId.value = data?.data?.room?.creator_id ?? null
+      if (moderationVersion === moderationRequestVersion) {
+        roomModeration.value = data?.data?.moderation ?? null
+      }
+
       const members = Array.isArray(data?.data?.members) ? data.data.members : []
       applyRoomMembers(members)
       applyRoomStatus(data?.data?.room?.status)
       applyRoomGameUuid(data?.data?.room?.game_uuid)
+      roomSetupOutsiderCount.value = data?.data?.room?.setup_outsider_count ?? null
       applyRoomNightInfoSeatIds(data?.data?.room?.night_info_seat_ids)
       applyRoomFabled(data?.data?.room?.fabled)
       const tableStateApplied = applyRoomTableState(data?.data?.room?.table_state)
@@ -1675,7 +1799,13 @@ export function usePlayRoom({
         clearRoomPresenceChannel()
         startRoomPresencePolling()
       }
-    } catch {
+    } catch (error) {
+      if (identifier !== roomIdentifier.value) return
+      if (error.response?.status === 403 && roomPresenceRoomId.value
+        && roomPresenceRoomId.value === knownRoomId) {
+        handleRoomRemoved()
+        return
+      }
       if (!silent) {
         applyRoomMembers([])
       }
@@ -1805,6 +1935,7 @@ export function usePlayRoom({
       })
       if (identifier !== roomIdentifier.value) return false
       if (Array.isArray(data?.data?.members)) applyRoomMembers(data.data.members)
+      applyRoomTableState(data?.data?.table_state, { applyMarked: false })
       return true
     } catch (error) {
       if (identifier === roomIdentifier.value) {
@@ -1834,13 +1965,18 @@ export function usePlayRoom({
 
     try {
       const payload = {
-        seat_token_roles: normalizeRoomSeatTokenRoleIds(nextSeatRoleMap),
+        seat_token_roles: nextSeatRoleMap === undefined ? undefined : normalizeRoomSeatTokenRoleIds(nextSeatRoleMap),
+        only_unassigned: options?.onlyUnassigned,
         set_status_first_night: setStatusFirstNight,
         revealed_seat_ids: revealSeatIds,
         hidden_seat_ids: hiddenSeatIds,
+        changed_seat_ids: options.changedSeatIds,
       }
       if (options?.grimoireRevealed !== undefined) {
         payload.grimoire_revealed = Boolean(options.grimoireRevealed)
+      }
+      if (options?.grimoireRevealSeatId !== undefined) {
+        payload.grimoire_reveal_seat_id = options.grimoireRevealSeatId
       }
       if (options?.grimoireRevealedSeatIds !== undefined) {
         payload.grimoire_revealed_seat_ids = normalizeRoomSeatIds(options.grimoireRevealedSeatIds)
@@ -1854,6 +1990,7 @@ export function usePlayRoom({
       applyRoomGameUuid(data?.data?.game_uuid)
 
       const tableStateApplied = applyRoomTableState(data?.data?.table_state, { applyMarked: false })
+      applyRoomRoleDeal(data?.data?.role_deal)
       if (tableStateApplied) {
         return roomSeatTokenRoleIds.value
       }
@@ -1871,7 +2008,7 @@ export function usePlayRoom({
     }
   }
 
-  async function updateRoomSeatReminderTokensOnServer(seatId, reminderTokens) {
+  async function updateRoomSeatReminderTokensOnServer(seatId, operation, token) {
     if (!authStore.isAuthenticated || !isStorytellerUser.value) return null
     const identifier = roomIdentifier.value
     const normalizedSeatId = Number(seatId)
@@ -1880,7 +2017,9 @@ export function usePlayRoom({
     try {
       const { data } = await apiClient.patch(`/rooms/${encodeURIComponent(identifier)}/reminder-tokens`, {
         seat_id: normalizedSeatId,
-        reminder_tokens: Array.isArray(reminderTokens) ? reminderTokens.map((token, index) => normalizeReminderToken(token, index)).filter(Boolean) : [],
+        operation,
+        reminder_tokens: operation === 'add' ? [normalizeReminderToken(token)].filter(Boolean) : [],
+        token_id: operation === 'remove' ? token : undefined,
       })
       applyRoomTableState(data?.data?.table_state)
       return roomSeatReminderTokens.value[normalizedSeatId] ?? []
@@ -2116,6 +2255,7 @@ export function usePlayRoom({
       if (data?.data?.game_uuid !== undefined && data?.data?.game_uuid !== null) {
         applyRoomGameUuid(data.data.game_uuid)
       }
+      roomSetupOutsiderCount.value = data?.data?.setup_outsider_count ?? null
 
       return {
         ok: true,
@@ -2327,22 +2467,28 @@ export function usePlayRoom({
     }
   }
 
-  async function updateBoomdandyVote({ action, seatId }) {
+  async function updateTableVote({
+    action,
+    seatId,
+    candidateSeatIds,
+    type = roomNomination.value?.type,
+  }) {
     const identifier = roomIdentifier.value
-    if (!identifier || !authStore.isAuthenticated || nominationUpdating.value) return
+    if (!identifier || !authStore.isAuthenticated || nominationUpdating.value || !isTableVote({ type })) return
 
     nominationUpdating.value = true
-    boomdandyVoteError.value = ''
+    tableVoteError.value = ''
     try {
-      const { data } = await apiClient.patch(`/rooms/${encodeURIComponent(identifier)}/boomdandy-vote`, {
+      const { data } = await apiClient.patch(`/rooms/${encodeURIComponent(identifier)}/${type}-vote`, {
         action,
         seat_id: seatId,
+        candidate_seat_ids: candidateSeatIds,
         round_id: roomNomination.value?.round_id,
       })
       if (identifier === roomIdentifier.value) applyRoomNomination(data?.data?.nomination ?? null)
     } catch (error) {
       if (identifier === roomIdentifier.value) {
-        boomdandyVoteError.value = error?.response?.data?.message || 'Не удалось обновить голосование.'
+        tableVoteError.value = error?.response?.data?.message || 'Не удалось обновить голосование.'
       }
     } finally {
       nominationUpdating.value = false
@@ -2391,7 +2537,7 @@ export function usePlayRoom({
     }
   }
 
-  async function startRoomNominationProcessOnServer({ withCountdown, sweepStepMs, sweepTransitionMs } = {}) {
+  async function startRoomNominationProcessOnServer({ withCountdown, secretBallot, sweepStepMs, sweepTransitionMs } = {}) {
     if (nominationUpdating.value || !authStore.isAuthenticated || !isStorytellerUser.value) {
       return null
     }
@@ -2406,6 +2552,7 @@ export function usePlayRoom({
     try {
       const requestPayload = {
         with_countdown: Boolean(withCountdown),
+        secret_ballot: Boolean(secretBallot),
       }
       const normalizedSweepStepMs = Math.round(Number(sweepStepMs))
       const normalizedSweepTransitionMs = Math.round(Number(sweepTransitionMs))
@@ -2634,36 +2781,6 @@ export function usePlayRoom({
     }
   }
 
-  async function releaseSeatForUserOnServer(userId) {
-    if (seatReleaseUpdating.value || chairsUpdating.value || !authStore.isAuthenticated || !isStorytellerUser.value) {
-      return false
-    }
-
-    const identifier = roomIdentifier.value
-    if (!identifier) {
-      return false
-    }
-
-    const normalizedUserId = Number(userId)
-    if (!Number.isInteger(normalizedUserId) || normalizedUserId < 1) {
-      return false
-    }
-
-    seatReleaseUpdating.value = true
-
-    try {
-      await apiClient.post(`/rooms/${encodeURIComponent(identifier)}/seat/release`, {
-        user_id: normalizedUserId,
-      })
-      return true
-    } catch {
-      await loadRoomPresence({ silent: true })
-      return false
-    } finally {
-      seatReleaseUpdating.value = false
-    }
-  }
-
   async function leaveRoomOnServer() {
     if (leftRoomSynced.value || leavingRoom.value) return
     if (!authStore.isAuthenticated) {
@@ -2716,7 +2833,11 @@ export function usePlayRoom({
 
   watch(
     () => [isStorytellerUser.value, String(authStore.user?.table_seat ?? '').trim()],
-    () => {
+    ([isStoryteller], [wasStoryteller] = []) => {
+      if (wasStoryteller && !isStoryteller) {
+        roomSeatReminderTokens.value = {}
+        roomSetupOutsiderCount.value = null
+      }
       refreshVisibleRoomSeatTokenRoleIds()
     },
     { immediate: true },
@@ -2724,10 +2845,15 @@ export function usePlayRoom({
 
   return {
     roomMembers,
+    storytellers,
+    roomModeration,
+    moderateRoomMember,
+    answerStorytellerInvitation,
+    updateSharedStorytellerState,
+    refreshRoomModeration,
     roomSeatIds,
     roomSeatTokenRoleIds,
     seatUpdating,
-    seatReleaseUpdating,
     seatStateUpdating,
     handUpdating,
     nominationUpdating,
@@ -2747,12 +2873,15 @@ export function usePlayRoom({
     roomScriptImageFailed,
     roomTimer,
     roomNomination,
-    boomdandyVoteError,
+    roomRoleDeal,
+    tableVoteError,
     roomMarkedSeatIds,
     roomDeadSeatIds,
     roomDeadVoteUsedSeatIds,
     roomBansheeAbilitySeatIds,
     roomSeatReminderTokens,
+    roomGrimoireRolesRevealed,
+    roomSetupOutsiderCount,
     roomGrimoireRevealedSeatIds,
     roomVictoryPresentationDismissed,
     roomNightInfoSeatIds,
@@ -2783,7 +2912,7 @@ export function usePlayRoom({
     updateRoomTimerOnServer,
     clearRoomTimerOnServer,
     updateRoomNominationOnServer,
-    updateBoomdandyVote,
+    updateTableVote,
     startRoomNominationProcessOnServer,
     toggleRoomNominationMarkOnServer,
     toggleRoomSeatMarkOnServer,
@@ -2800,7 +2929,6 @@ export function usePlayRoom({
     markRoomNightInfoSeatId,
     takeSeat,
     leaveSeatOnServer,
-    releaseSeatForUserOnServer,
     leaveRoomOnServer,
   }
 }

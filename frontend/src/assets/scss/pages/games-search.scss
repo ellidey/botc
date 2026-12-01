@@ -683,3 +683,11 @@
 @media (prefers-reduced-motion: reduce) {
   .games-search-hero * , .room-card, .games-search-primary, .games-search-secondary { animation: none; transition: none; }
 }
+
+.room-access-message {
+  margin: 16px 0 0;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: rgba(var(--color-danger-rgb), 0.1);
+  color: var(--color-danger);
+}

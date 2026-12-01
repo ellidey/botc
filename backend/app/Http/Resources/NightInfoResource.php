@@ -14,6 +14,7 @@ class NightInfoResource extends JsonResource
      */
     public function toArray(Request $request): array
     {
+        $messages = is_array($this->messages) ? $this->messages : [];
         return [
             'id' => $this->id,
             'room_id' => $this->room_id,
@@ -22,7 +23,8 @@ class NightInfoResource extends JsonResource
             'seat_id' => $this->seat_id,
             'status' => $this->status,
             'game_uuid' => $this->game_uuid,
-            'messages' => is_array($this->messages) ? $this->messages : [],
+            'messages' => $messages['cards'] ?? $messages,
+            'sender_is_storyteller' => $messages['sender_is_storyteller'] ?? null,
             'sender' => $this->sender ? [
                 'id' => $this->sender->id,
                 'name' => $this->sender->name,

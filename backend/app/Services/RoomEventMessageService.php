@@ -176,6 +176,8 @@ class RoomEventMessageService
         $storytellerId = User::query()
             ->where('room_id', $room->id)
             ->where('table_seat', 'storyteller')
+            ->orderByRaw('CASE WHEN id = ? THEN 0 ELSE 1 END', [(int) $room->creator_id])
+            ->orderBy('id')
             ->value('id');
 
         if (!is_int($storytellerId) && !ctype_digit((string) $storytellerId)) {
@@ -193,13 +195,15 @@ class RoomEventMessageService
 
         $this->applyRoomGameUuidScope($messagesQuery, $room);
 
-        if ($viewerId !== $storytellerId) {
-            $messagesQuery->where(function ($query) use ($viewerId): void {
-                $query
-                    ->where('sender_id', $viewerId)
-                    ->orWhere('recipient_id', $viewerId);
-            });
-        }
+        $storytellerIds = $room->storytellers()->pluck('users.id');
+        $messagesQuery->where(function ($query) use ($viewerId, $storytellerId, $storytellerIds): void {
+            $query->where('sender_id', $viewerId)->orWhere('recipient_id', $viewerId);
+            if ($viewerId === $storytellerId) {
+                $query->orWhere(fn ($peerMessages) => $peerMessages
+                    ->whereNotIn('sender_id', $storytellerIds)
+                    ->whereNotIn('recipient_id', $storytellerIds));
+            }
+        });
 
         return $messagesQuery
             ->orderBy('created_at')

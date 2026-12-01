@@ -247,8 +247,7 @@
   .table-player-avatar { border-radius: 18px; }
 
   .table-player-status-icon { font-size: 24px; text-shadow: none; color: var(--color-danger); }
-  .storyteller-avatar { border-radius: 20px; }
-  .storyteller-seat span { border-radius: 0 0 18px 18px; background: var(--ui-material); font-size: 14px; padding: 8px; }
+  .storytellers-primary .storyteller-seat span { border-radius: 0 0 18px 18px; background: var(--ui-material); font-size: 14px; padding: 8px; }
 
   @media (max-width: 620px) {
     .app-toolbar { height: 80px; padding: 16px 76px 16px 16px; }

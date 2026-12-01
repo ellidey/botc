@@ -530,3 +530,51 @@ kbd {
     justify-self: end;
   }
 }
+
+.settings-bans-pane {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+}
+
+.settings-bans-note,
+.settings-bans-error {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 14px;
+}
+
+.settings-bans-error {
+  color: var(--color-danger);
+}
+
+.settings-bans-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-radius: 12px;
+  background: var(--ui-inset);
+}
+
+.settings-ban {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+
+  & + & {
+    border-top: 1px solid rgba(var(--color-text-rgb), 0.08);
+  }
+
+  img {
+    width: 36px;
+    height: 36px;
+    border-radius: 9px;
+    object-fit: cover;
+  }
+
+  strong {
+    overflow-wrap: anywhere;
+  }
+}

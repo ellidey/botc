@@ -4,6 +4,7 @@ function noop() {}
 
 const ROOM_PRIVATE_MESSAGE_EVENT_NAME = '.room.private.message'
 const ROOM_PRIVATE_MESSAGE_SYNC_EVENT_NAME = '.room.private.message.synced'
+const ROOM_HAND_UPDATED_EVENT_NAME = '.room.hand.updated'
 
 function normalizeCallback(callback) {
   return typeof callback === 'function' ? callback : noop
@@ -29,6 +30,8 @@ export function ensureUserChatChannel({
   currentChannelName = '',
   onPrivateMessage,
   onPrivateMessageSync,
+  onHandUpdated,
+  onModeration,
   onError,
 }) {
   const echo = getEchoClient()
@@ -71,6 +74,9 @@ export function ensureUserChatChannel({
     binding = binding.listen(ROOM_PRIVATE_MESSAGE_SYNC_EVENT_NAME, (event) => {
       handlePrivateMessageSync(event)
     })
+    binding.listen(ROOM_HAND_UPDATED_EVENT_NAME, normalizeCallback(onHandUpdated))
+
+    binding.listen('.room.moderation.updated', normalizeCallback(onModeration))
 
     binding.error(() => {
       handleError()

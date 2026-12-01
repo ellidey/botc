@@ -116,8 +116,8 @@
     pointer-events: none;
   }
   .table-player.has-top-label .table-player-name { top: auto; bottom: calc(100% + 5px); }
-  .storyteller-seat { margin-bottom: 30px; }
-  .storyteller-seat span {
+  .storytellers-primary .storyteller-seat { margin-bottom: 30px; }
+  .storytellers-primary .storyteller-seat span {
     left: 50%;
     right: auto;
     top: calc(100% + 5px);

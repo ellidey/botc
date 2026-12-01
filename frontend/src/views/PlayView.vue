@@ -1,5 +1,6 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { getNightWakeOrder, isLilMonstaDemonReminder } from '@/features/play/constants/lilMonsta'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { storeToRefs } from 'pinia'
 import apiClient from '@/lib/api'
@@ -24,6 +25,7 @@ import ChatSpoiler from '@/components/ChatSpoiler.vue'
 import BluffsSpoiler from '@/components/BluffsSpoiler.vue'
 import LegendsSpoiler from '@/components/LegendsSpoiler.vue'
 import GameTable from '@/components/GameTable.vue'
+import TableContextMenu from '@/components/TableContextMenu.vue'
 import HandRaiseIcon from '@/components/HandRaiseIcon.vue'
 import ParticipantsModal from '@/components/ParticipantsModal.vue'
 import ScriptSelectModal from '@/components/ScriptSelectModal.vue'
@@ -44,6 +46,7 @@ import { usePlayBluffs } from '@/features/play/usePlayBluffs'
 import { usePlayLegends } from '@/features/play/usePlayLegends'
 import { usePlayRoom } from '@/features/play/usePlayRoom'
 import { useSeatTokenRoles } from '@/features/play/useSeatTokenRoles'
+import { getNightInfoHints } from '@/features/play/nightInfoHints'
 
 const playStore = usePlayTableStore()
 const router = useRouter()
@@ -73,7 +76,6 @@ const localReminderStorageKey = computed(() => {
     : ''
 })
 const roleDealError = ref('')
-const grimoireRevealState = ref('')
 const grimoireError = ref('')
 const playMenuTab = ref('game')
 const leaveConfirmOpen = ref(false)
@@ -191,10 +193,16 @@ const {
 
 const {
   roomMembers,
+  storytellers,
+  storytellerName,
+  roomModeration,
+  moderateRoomMember,
+  answerStorytellerInvitation,
+  updateSharedStorytellerState,
+  refreshRoomModeration,
   roomSeatIds,
   roomSeatTokenRoleIds,
   seatUpdating,
-  seatReleaseUpdating,
   seatStateUpdating,
   handUpdating,
   chairsUpdating,
@@ -206,7 +214,6 @@ const {
   timerUpdating,
   nominationUpdating,
   isPresenceLoading,
-  storytellerName,
   storytellerAvatar,
   roomScript,
   roomScriptRoles,
@@ -214,12 +221,15 @@ const {
   roomScriptImageFailed,
   roomTimer,
   roomNomination,
-  boomdandyVoteError,
+  roomRoleDeal,
+  tableVoteError,
   roomMarkedSeatIds,
   roomDeadSeatIds,
   roomDeadVoteUsedSeatIds,
   roomBansheeAbilitySeatIds,
   roomSeatReminderTokens,
+  roomGrimoireRolesRevealed,
+  roomSetupOutsiderCount,
   roomGrimoireRevealedSeatIds,
   roomVictoryPresentationDismissed,
   roomNightInfoSeatIds,
@@ -249,7 +259,7 @@ const {
   updateRoomTimerOnServer,
   clearRoomTimerOnServer,
   updateRoomNominationOnServer,
-  updateBoomdandyVote,
+  updateTableVote,
   startRoomNominationProcessOnServer,
   toggleRoomNominationMarkOnServer,
   toggleRoomSeatMarkOnServer,
@@ -266,7 +276,6 @@ const {
   markRoomNightInfoSeatId,
   takeSeat,
   leaveSeatOnServer,
-  releaseSeatForUserOnServer,
   leaveRoomOnServer,
   roomFabled,
 } = usePlayRoom({
@@ -285,6 +294,7 @@ const {
   onCommonMessage: (message, meta) => appendRoomCommonMessage(message, meta),
   onPrivateMessage: (message, meta) => appendRoomPrivateMessage(message, meta),
   onNightInfo: handleIncomingNightInfo,
+  onRoomRemoved: (reason) => router.replace({ name: 'games-search', query: { tableAccess: reason } }),
   onGrimoireCleared: () => {
     clearAllSeatTokenRolesHandler()
     clearAllBluffsHandler()
@@ -308,11 +318,61 @@ watch(() => Number(roomScript.value?.id ?? 0), (scriptId) => {
   localSeatReminderTokens.value = {}
 })
 
-const storytellerUserId = computed(() => {
-  const storyteller = roomMembers.value.find((member) => member.table_seat === 'storyteller')
-  const value = Number(storyteller?.id ?? 0)
-  return Number.isFinite(value) && value > 0 ? value : 0
+const storytellerUserId = computed(() => storytellers.value[0]?.id ?? 0)
+const storytellerGroups = computed(() => {
+  const members = storytellers.value
+  if (members.length <= 2) {
+    return [{ className: 'storytellers-primary', members }]
+  }
+
+  return [
+    { className: 'storytellers-primary', members: members.slice(0, 1) },
+    { className: 'storytellers-cohosts', members: members.slice(1) },
+  ]
 })
+const grimoireRevealOpen = computed(() => Boolean(roomModeration.value?.storyteller_state?.grimoire_open))
+const storytellerInvitation = computed(() => roomModeration.value?.invitation ?? null)
+const moderationBusy = ref(false)
+const moderationError = ref('')
+const storytellerMenu = ref(null)
+const storytellerMenuRef = ref(null)
+const storytellerMenuError = ref('')
+const storytellerContactActions = [
+  { key: 'call', label: 'Позвонить', shortcutLabel: 'Позвонить', icon: 'ri-phone-line' },
+  { key: 'message', label: 'Написать сообщение', shortcutLabel: 'Сообщение', icon: 'ri-chat-1-line' },
+]
+const removeStorytellerAction = { key: 'remove-storyteller', label: 'Убрать рассказчика', icon: 'ri-user-unfollow-line', danger: true }
+const invitationBusy = ref(false)
+const invitationError = ref('')
+
+async function handleRoomModeration(userId, action) {
+  if (moderationBusy.value) return
+  moderationBusy.value = true
+  moderationError.value = ''
+  try {
+    await moderateRoomMember(userId, action)
+  } catch (error) {
+    moderationError.value = error.response?.data?.message || 'Не удалось выполнить действие.'
+  } finally {
+    moderationBusy.value = false
+  }
+}
+
+async function handleStorytellerInvitation(accepted) {
+  const invitation = storytellerInvitation.value
+  if (!invitation || invitationBusy.value) return
+  invitationBusy.value = true
+  invitationError.value = ''
+  try {
+    await answerStorytellerInvitation(invitation.id, accepted)
+  } catch (error) {
+    invitationError.value = error.response?.data?.message || 'Не удалось ответить на приглашение.'
+    if (error.response?.status === 409) await refreshRoomModeration()
+  } finally {
+    invitationBusy.value = false
+  }
+}
+
 const allowedPeerPrivateUserIdsRef = ref([])
 
 const {
@@ -334,6 +394,7 @@ const {
   isStorytellerUser,
   isSpectatorUser,
   storytellerName,
+  storytellerIds: computed(() => storytellers.value.map(member => member.id)),
   storytellerUserId,
   currentUserId: computed(() => Number(authStore.user?.id ?? 0) || 0),
   roomMembers,
@@ -376,6 +437,7 @@ clearChatStateHandler = clearChatState
 
 const {
   roleModalOpen,
+  activeBluffSlot,
   selectedRoleId,
   bluffRoleIds,
   bluffDisplaySlots,
@@ -387,6 +449,48 @@ const {
   clearBluffs,
 } = usePlayBluffs(roomScriptRoles, { roomIdentifier })
 clearAllBluffsHandler = clearBluffs
+
+watch(() => roomModeration.value?.storyteller_state?.bluff_role_ids, (roleIds) => {
+  if (isStorytellerUser.value && Array.isArray(roleIds)) setBluffRoles(roleIds)
+})
+
+async function saveBluffRoles(roleIds) {
+  if (!isStorytellerUser.value) {
+    setBluffRoles(roleIds)
+    return
+  }
+
+  try {
+    await updateSharedStorytellerState({ bluff_role_ids: roleIds })
+  } catch {
+    bluffError.value = 'Не удалось сохранить блефы.'
+  }
+}
+
+const bluffError = ref('')
+
+async function changeBluffRole(roleId) {
+  const slot = activeBluffSlot.value
+  if (slot === null) return
+  if (!isStorytellerUser.value) {
+    if (roleId === null) clearBluffRole()
+    else selectBluffRole(roleId)
+    return
+  }
+
+  bluffError.value = ''
+  try {
+    await updateSharedStorytellerState({
+      bluff_slot: slot,
+      bluff_role_id: roleId,
+      bluff_role_ids: bluffRoleIds.value,
+    })
+    closeRoleSelect()
+  } catch {
+    bluffError.value = 'Не удалось сохранить блеф.'
+  }
+}
+
 
 const {
   legendsModalOpen,
@@ -450,6 +554,14 @@ const gardenerLegendIds = computed(() =>
     .map((legend) => Number(legend.id))
     .filter((legendId) => Number.isInteger(legendId) && legendId > 0),
 )
+const fiddlerLegendId = computed(() => {
+  const fiddler = roomFabled.value.find((legend) => {
+    const name = String(legend.name ?? '').trim().toLowerCase()
+    const image = String(legend.image ?? '').toLowerCase()
+    return ['скрипач', 'fiddler'].includes(name) || /(?:^|\/)fiddler\./.test(image)
+  })
+  return fiddler ? Number(fiddler.id) : null
+})
 
 const {
   seatTokenRolesBySeatId,
@@ -468,6 +580,7 @@ const {
   roles: roomScriptRoles,
   travelers: availableTravelers,
   fallbackSeatRoleIds: roomSeatTokenRoleIds,
+  useSharedRoles: isStorytellerUser,
 })
 clearAllSeatTokenRolesHandler = clearAllSeatTokenRoles
 
@@ -562,6 +675,7 @@ async function assignStorytellerSeatRole(roleId) {
     || (isGardenerLegendActive.value && isWaitStartStatus.value)
 
   const updatedSeatRoleMap = await updateRoomSeatTokenRolesOnServer(nextSeatRoleMap, {
+    changedSeatIds: [seatId],
     revealSeatIds: shouldKeepAssignedRoleHidden ? [] : [seatId],
     hiddenSeatIds: shouldKeepAssignedRoleHidden ? [seatId] : [],
   })
@@ -583,7 +697,7 @@ async function clearStorytellerSeatRole() {
   const nextSeatRoleMap = { ...(roomSeatTokenRoleIds.value ?? {}) }
   delete nextSeatRoleMap[seatId]
 
-  const updatedSeatRoleMap = await updateRoomSeatTokenRolesOnServer(nextSeatRoleMap)
+  const updatedSeatRoleMap = await updateRoomSeatTokenRolesOnServer(nextSeatRoleMap, { changedSeatIds: [seatId] })
   if (updatedSeatRoleMap && typeof updatedSeatRoleMap === 'object') {
     closeStorytellerSeatRoleModal()
   }
@@ -637,14 +751,6 @@ const raisedHandUserIds = computed(() => {
   })
 
   return [...userIds]
-})
-const showStorytellerRaisedHand = computed(() => {
-  const storyteller = roomMembers.value.find((member) => String(member?.table_seat ?? '') === 'storyteller')
-  return Boolean(storyteller?.hand_raised ?? storyteller?.handRaised ?? storyteller?.isHandRaised)
-})
-const storytellerIsOffline = computed(() => {
-  const storyteller = roomMembers.value.find((member) => String(member?.table_seat ?? '') === 'storyteller')
-  return storyteller?.isOnline === false
 })
 const occupiedTableSeatIds = computed(() => {
   const seatIds = new Set()
@@ -719,25 +825,21 @@ const travelerSeatCount = computed(() => {
 const effectiveTableSeatCountForRoles = computed(() =>
   Math.max(0, tableSeatIds.value.length - travelerSeatCount.value),
 )
+const assignedRoleDealIds = computed(() => tableSeatIds.value.flatMap((seatId) => {
+  const roleId = String(roomSeatTokenRoleIds.value?.[seatId] ?? '').trim()
+  return roleId && !roleId.toLowerCase().startsWith('traveler:') ? [roleId] : []
+}))
+const roleDealTargetSeatIds = computed(() =>
+  tableSeatIds.value.filter(seatId => !roomSeatTokenRoleIds.value?.[seatId]),
+)
 const staticTableComposition = computed(() => tableCompositionByPlayerCount(effectiveTableSeatCountForRoles.value))
 const townsfolkCount = computed(() => staticTableComposition.value.townsfolk)
 const outsiderCount = computed(() => staticTableComposition.value.outsider)
 const minionCount = computed(() => staticTableComposition.value.minion)
 const demonCount = computed(() => staticTableComposition.value.demon)
 const roleDealRequirements = computed(() => {
-  const seatsCount = Math.max(0, Number(effectiveTableSeatCountForRoles.value) || 0)
-  const townsfolk = Math.max(0, Number(townsfolkCount.value) || 0)
-  const outsider = Math.max(0, Number(outsiderCount.value) || 0)
-  const minion = Math.max(0, Number(minionCount.value) || 0)
-  const demon = Math.max(0, Number(demonCount.value) || 0)
-
-  return {
-    seatsCount,
-    townsfolk,
-    outsider,
-    minion,
-    demon,
-  }
+  const seatsCount = assignedRoleDealIds.value.length + roleDealTargetSeatIds.value.length
+  return { seatsCount, ...tableCompositionByPlayerCount(seatsCount) }
 })
 
 function shuffled(values) {
@@ -822,9 +924,6 @@ const canSeeBluffsSpoiler = computed(() => isStorytellerUser.value || isCurrentU
 const canSeeLegendsSpoiler = computed(() => isStorytellerUser.value || selectedLegends.value.length > 0)
 const selectedLegendIdsKey = computed(() => selectedLegendIds.value.join(','))
 const legendsSelectionInitialized = ref(false)
-const roleDealAnimationKey = ref(0)
-const roleDealAnimationReady = ref(false)
-const lastAnimatedRoleDealGameUuid = ref('')
 
 function openLegendsSpoilerPanel() {
   voiceOpen.value = false
@@ -846,31 +945,6 @@ watch(
     }
 
     openLegendsSpoilerPanel()
-  },
-)
-watch(
-  () => [roomGameUuid.value, roomStatus.value],
-  ([nextGameUuid, nextStatus]) => {
-    const normalizedGameUuid = String(nextGameUuid ?? '').trim()
-    const normalizedStatus = String(nextStatus ?? '').trim().toLowerCase()
-
-    if (!roleDealAnimationReady.value) {
-      if (normalizedStatus || normalizedGameUuid) {
-        roleDealAnimationReady.value = true
-      }
-      return
-    }
-
-    if (!normalizedGameUuid || normalizedStatus !== 'wait:first_night') {
-      return
-    }
-
-    if (lastAnimatedRoleDealGameUuid.value === normalizedGameUuid) {
-      return
-    }
-
-    lastAnimatedRoleDealGameUuid.value = normalizedGameUuid
-    roleDealAnimationKey.value += 1
   },
 )
 const storytellerNightInfoSeatIds = computed(() =>
@@ -924,13 +998,12 @@ const visibleNightInfoSeatStates = computed(() => {
     }
 
     const latestSenderId = Number(latestEntry?.sender_id ?? 0)
-    const storytellerId = Number(storytellerUserId.value ?? 0)
     if (isNightInfoAcknowledgedEntry(latestEntry)) {
       stateMap[seatId] = 'acknowledged'
       return
     }
 
-    if (Number.isInteger(latestSenderId) && latestSenderId > 0 && latestSenderId !== storytellerId) {
+    if (Number.isInteger(latestSenderId) && latestSenderId > 0 && !isStorytellerNightInfo(latestEntry)) {
       stateMap[seatId] = 'replied'
     }
   })
@@ -960,7 +1033,7 @@ const displayedGrimoireSeatTokenRoles = computed(() => {
   const drunkRole = roomScriptRoles.value.find((role) => String(role?.id ?? '').trim().toLowerCase() === 'drunk')
   if (!drunkRole) return rolesBySeatId
 
-  const shouldRevealAll = grimoireRevealState.value === 'revealed' || isGameFinished.value
+  const shouldRevealAll = roomGrimoireRolesRevealed.value
   const individuallyRevealed = new Set(roomGrimoireRevealedSeatIds.value.map(Number))
   Object.entries(roomSeatReminderTokens.value ?? {}).forEach(([seatKey, tokens]) => {
     if (!Array.isArray(tokens)) return
@@ -1047,14 +1120,9 @@ const playerNightInfoSeatId = computed(() => {
 const playerNightInfoConversationHistory = computed(() =>
   nightInfoHistoryForSeat(playerNightInfoSeatId.value),
 )
-const playerHasNightInfoConversation = computed(() => {
-  const storytellerId = Number(storytellerUserId.value ?? 0)
-  if (!Number.isInteger(storytellerId) || storytellerId < 1) {
-    return false
-  }
-
-  return playerNightInfoConversationHistory.value.some((entry) => Number(entry?.sender_id ?? 0) === storytellerId)
-})
+const playerHasNightInfoConversation = computed(() =>
+  playerNightInfoConversationHistory.value.some(isStorytellerNightInfo),
+)
 const canOpenPlayerNightInfo = computed(() => {
   const seatId = Number(playerNightInfoSeatId.value ?? 0)
   if (!Number.isInteger(seatId) || seatId < 1) {
@@ -1117,13 +1185,13 @@ const neighborPrivateChatUserIds = computed(() => {
     .filter((value) => Number.isInteger(value) && value > 0)
 })
 watch(
-  neighborPrivateChatUserIds,
-  (nextUserIds) => {
-    allowedPeerPrivateUserIdsRef.value = [...nextUserIds]
+  [neighborPrivateChatUserIds, storytellers],
+  ([nextUserIds, hosts]) => {
+    allowedPeerPrivateUserIdsRef.value = [...nextUserIds, ...hosts.map(member => member.id)]
   },
   { immediate: true },
 )
-const tableSeatMenuBusy = computed(() => chairsUpdating.value || seatReleaseUpdating.value || seatStateUpdating.value)
+const tableSeatMenuBusy = computed(() => chairsUpdating.value || seatStateUpdating.value)
 watch(
   roomSeatIds,
   (nextSeatIds) => {
@@ -1181,19 +1249,16 @@ const roomTimerVisible = computed(
 )
 const roomTimerBadgeClass = computed(() => ({
   'is-paused': roomTimerIsPaused.value,
-  'is-expired': roomTimerVisible.value && !roomTimerIsPaused.value && roomTimerDisplaySeconds.value <= 0,
+  'is-urgent': !roomTimerIsPaused.value && roomTimerDisplaySeconds.value <= 10,
 }))
+const roomTimerProgressStyle = computed(() => {
+  const duration = Number(roomTimer.value?.durationSeconds) || 0
+  const fraction = duration > 0 ? Math.min(1, roomTimerDisplaySeconds.value / duration) : 0
+  return { '--table-timer-progress': `${fraction * 100}%` }
+})
 const roomTimerMetaText = computed(() => {
-  if (!roomTimerVisible.value) {
-    return ''
-  }
-
-  const parts = [roomTimerIsPaused.value ? 'Пауза' : 'Таймер']
-  if (roomTimer.value?.pauseOnNominations) {
-    parts.push('пауза на номинациях')
-  }
-
-  return parts.join(' • ')
+  if (roomTimerIsPaused.value) return 'На паузе'
+  return roomTimer.value?.pauseOnNominations ? 'Пауза на номинациях' : 'Таймер'
 })
 const roomTimerModalState = computed(() => ({
   ...(roomTimer.value ?? {}),
@@ -1252,6 +1317,22 @@ function parseRoomDayNightStatus(rawStatus) {
 
 const roomStatusMeta = computed(() => parseRoomDayNightStatus(roomStatus.value))
 const isNightPhase = computed(() => roomStatusMeta.value.type === 'night')
+function storytellerHintsForSeat(value) {
+  const seatId = Number(value)
+  if (!isStorytellerUser.value || !isNightPhase.value || !Number.isInteger(seatId) || seatId < 1) return []
+
+  return getNightInfoHints({
+    seatId,
+    night: roomStatusMeta.value.value,
+    rolesBySeat: seatTokenRolesBySeatId.value,
+    remindersBySeat: roomSeatReminderTokens.value,
+    deadSeatIds: roomDeadSeatIds.value,
+    setupOutsiderCount: roomSetupOutsiderCount.value,
+  })
+}
+
+const wakeInfoStorytellerHints = computed(() => storytellerHintsForSeat(wakeInfoSeatId.value))
+const nightReplyStorytellerHints = computed(() => storytellerHintsForSeat(storytellerNightReplyCurrent.value?.seat_id))
 const isFirstNightOrderPhase = computed(() => {
   const meta = roomStatusMeta.value
   if (meta.type === 'wait-first-night') {
@@ -1260,24 +1341,33 @@ const isFirstNightOrderPhase = computed(() => {
 
   return meta.type === 'night' && Number(meta.value ?? 0) === 1
 })
-const shouldShowSeatTokenOrders = computed(() => {
-  return isNightPhase.value
-})
+const lilMonstaSeatIds = computed(() => isStorytellerUser.value
+  ? tableSeatIds.value.filter(seatId => (
+    (roomSeatReminderTokens.value?.[seatId] ?? []).some(isLilMonstaDemonReminder)
+  ))
+  : [])
+
 const tableSeatTokenOrders = computed(() => {
-  if (!isStorytellerUser.value || !shouldShowSeatTokenOrders.value) {
+  if (!isStorytellerUser.value || !isNightPhase.value) {
     return {}
   }
 
   const useFirstNightOrder = isFirstNightOrderPhase.value
-  const orderedSeats = Object.entries(seatTokenRolesBySeatId.value ?? {})
+  const nightRoles = Object.entries(seatTokenRolesBySeatId.value ?? {}).filter(([, role]) => role?.id !== 'lilmonsta')
+  const lilMonsta = roomScriptRoles.value.find(role => role.id === 'lilmonsta')
+  if (lilMonsta) {
+    nightRoles.push(...lilMonstaSeatIds.value.map(seatId => [seatId, lilMonsta]))
+  }
+
+  const orderedSeats = nightRoles
     .map(([seatKey, role]) => {
       const seatId = Number(seatKey)
       if (!Number.isInteger(seatId) || seatId < 1 || !role || typeof role !== 'object') {
         return null
       }
 
-      const order = Number(useFirstNightOrder ? role.firstNight : role.otherNight)
-      if (!Number.isFinite(order) || order <= 0) {
+      const order = getNightWakeOrder(role, useFirstNightOrder)
+      if (order <= 0) {
         return null
       }
 
@@ -1291,7 +1381,8 @@ const tableSeatTokenOrders = computed(() => {
     .sort((left, right) => left.order - right.order || left.name.localeCompare(right.name, 'ru') || left.seatId - right.seatId)
 
   return orderedSeats.reduce((accumulator, item, index) => {
-    accumulator[item.seatId] = String(index + 1)
+    const previousOrder = accumulator[item.seatId]
+    accumulator[item.seatId] = previousOrder ? `${previousOrder} · ${index + 1}` : String(index + 1)
     return accumulator
   }, {})
 })
@@ -1311,6 +1402,13 @@ const isWaitStartStatus = computed(() => roomStatusMeta.value.type === 'wait-sta
 const isGameFinished = computed(() => roomStatusMeta.value.type === 'finished')
 const canRevealGrimoire = computed(() => ['day', 'night'].includes(roomStatusMeta.value.type))
 const showVictoryPresentation = computed(() => isGameFinished.value && !roomVictoryPresentationDismissed.value)
+const grimoireRevealState = computed(() => {
+  if (!isStorytellerUser.value || !canRevealGrimoire.value) return ''
+  if (roomGrimoireRolesRevealed.value) return 'revealed'
+
+  return grimoireRevealOpen.value || roomGrimoireRevealedSeatIds.value.length > 0 ? 'masked' : ''
+})
+const isGrimoirePresentationActive = computed(() => Boolean(grimoireRevealState.value || showVictoryPresentation.value))
 const grimoireWinnerLabel = computed(() => roomStatusMeta.value.alignment === 'good' ? 'Победа добра' : 'Победа зла')
 const hasDistributedRolesForAllSeats = computed(() => {
   const seatCount = tableSeatIds.value.length
@@ -1479,15 +1577,9 @@ watch(
   },
   { immediate: true },
 )
-watch(
-  roomIdentifier,
-  () => {
-    roleDealAnimationReady.value = false
-    roleDealAnimationKey.value = 0
-    lastAnimatedRoleDealGameUuid.value = ''
-  },
+const canDealRolesNow = computed(() =>
+  ['wait-start', 'wait-first-night', 'day', 'night'].includes(roomStatusMeta.value.type) && !grimoireRevealState.value,
 )
-const canDealRolesNow = computed(() => String(roomStatus.value ?? '').trim().toLowerCase() === 'wait:start')
 const isNominationActive = computed(() => {
   const nominatorSeatId = Number(roomNomination.value?.nominator_seat_id ?? 0)
   const nomineeSeatId = Number(roomNomination.value?.nominee_seat_id ?? 0)
@@ -1554,6 +1646,29 @@ function closeLeaveConfirmModal() {
 
 watch([roomIdentifier, isStorytellerUser], () => closeSeatSettings())
 watch(seatSettingsActive, () => { seatSwapError.value = '' })
+
+const fiddlerPicking = ref(false)
+const canPickFiddlerCandidates = computed(() => (
+  isStorytellerUser.value && fiddlerLegendId.value !== null && tableSeatIds.value.length >= 2
+  && !roomNomination.value && !nominationUpdating.value && !seatSettingsActive.value
+  && !grimoireRevealState.value && !fiddlerPicking.value
+))
+
+watch([roomIdentifier, roomNomination, isStorytellerUser, seatSettingsActive, fiddlerLegendId, grimoireRevealState], () => {
+  if (fiddlerPicking.value) cancelFiddlerPicking()
+})
+
+function startFiddlerPicking() {
+  if (!canPickFiddlerCandidates.value) return
+
+  tableVoteError.value = ''
+  fiddlerPicking.value = true
+}
+
+function cancelFiddlerPicking() {
+  fiddlerPicking.value = false
+  tableVoteError.value = ''
+}
 
 function closeSeatSettings() {
   seatSettingsActive.value = false
@@ -1634,6 +1749,11 @@ async function handleLegendDealRoles(legendId) {
   if (updatedSeatRoleMap && typeof updatedSeatRoleMap === 'object') {
     clearAllSeatTokenRoles()
   }
+}
+
+function isStorytellerNightInfo(entry) {
+  return entry?.sender_is_storyteller
+    ?? storytellers.value.some(member => member.id === Number(entry?.sender_id))
 }
 
 function normalizeNightInfoPayload(nightInfo) {
@@ -1906,10 +2026,14 @@ function handleIncomingNightInfo(nightInfo) {
       return
     }
 
-    storytellerPendingNightRepliesBySeatId.value = {
-      ...(storytellerPendingNightRepliesBySeatId.value ?? {}),
-      [seatId]: normalizedNightInfo,
+    markRoomNightInfoSeatId(seatId)
+    const pendingReplies = { ...storytellerPendingNightRepliesBySeatId.value }
+    if (isStorytellerNightInfo(normalizedNightInfo)) {
+      delete pendingReplies[seatId]
+    } else {
+      pendingReplies[seatId] = normalizedNightInfo
     }
+    storytellerPendingNightRepliesBySeatId.value = pendingReplies
 
     if (storytellerNightReplyModalOpen.value && Number(storytellerNightReplyCurrent.value?.seat_id ?? 0) === seatId) {
       storytellerNightReplyCurrent.value = normalizedNightInfo
@@ -2137,22 +2261,26 @@ function closeTimeOfDayModalDialog() {
   timeOfDayStatusMessage.value = ''
 }
 
-function openGrimoireReveal() {
-  if (!isStorytellerUser.value || !canRevealGrimoire.value) return
+async function openGrimoireReveal() {
+  if (!isStorytellerUser.value || !canRevealGrimoire.value || roomNomination.value || nominationUpdating.value) return
   grimoireError.value = ''
-  grimoireRevealState.value = 'masked'
-  playNavOpen.value = false
+  closeSeatSettings()
+  try {
+    await updateSharedStorytellerState({ grimoire_open: true })
+    playNavOpen.value = false
+  } catch {
+    grimoireError.value = 'Не удалось начать раскрытие гримуара.'
+  }
 }
 
 async function revealGrimoireRoles() {
   if (!isStorytellerUser.value || grimoireRevealState.value !== 'masked' || seatTokenRolesUpdating.value) return
   grimoireError.value = ''
-  const result = await updateRoomSeatTokenRolesOnServer(roomSeatTokenRoleIds.value, { grimoireRevealed: true })
+  const result = await updateRoomSeatTokenRolesOnServer(undefined, { grimoireRevealed: true })
   if (!result) {
     grimoireError.value = 'Не удалось раскрыть роли всем игрокам.'
     return
   }
-  grimoireRevealState.value = 'revealed'
 }
 
 async function revealGrimoireRoleForSeat(seatId) {
@@ -2162,9 +2290,8 @@ async function revealGrimoireRoleForSeat(seatId) {
     || roomGrimoireRevealedSeatIds.value.includes(normalizedSeatId)) return
 
   grimoireError.value = ''
-  const nextSeatIds = [...roomGrimoireRevealedSeatIds.value, normalizedSeatId]
-  const result = await updateRoomSeatTokenRolesOnServer(roomSeatTokenRoleIds.value, {
-    grimoireRevealedSeatIds: nextSeatIds,
+  const result = await updateRoomSeatTokenRolesOnServer(undefined, {
+    grimoireRevealSeatId: normalizedSeatId,
   })
   if (!result) {
     grimoireError.value = 'Не удалось раскрыть роль игрокам.'
@@ -2172,27 +2299,32 @@ async function revealGrimoireRoleForSeat(seatId) {
 }
 
 async function cancelGrimoireReveal() {
-  if (seatTokenRolesUpdating.value) return
+  if (seatTokenRolesUpdating.value || firstNightUpdating.value) return
+  grimoireError.value = ''
   if (grimoireRevealState.value === 'revealed' || roomGrimoireRevealedSeatIds.value.length > 0) {
-    const result = await updateRoomSeatTokenRolesOnServer(roomSeatTokenRoleIds.value, { grimoireRevealed: false })
+    const result = await updateRoomSeatTokenRolesOnServer(undefined, { grimoireRevealed: false })
     if (!result) {
       grimoireError.value = 'Не удалось отменить раскрытие ролей.'
       return
     }
   }
-  grimoireRevealState.value = ''
+  try {
+    await updateSharedStorytellerState({ grimoire_open: false })
+  } catch {
+    grimoireError.value = 'Не удалось отменить раскрытие гримуара.'
+  }
 }
 
 async function closeVictoryPresentation() {
   if (seatTokenRolesUpdating.value) return
-  const result = await updateRoomSeatTokenRolesOnServer(roomSeatTokenRoleIds.value, {
+  grimoireError.value = ''
+  const result = await updateRoomSeatTokenRolesOnServer(undefined, {
     victoryPresentationDismissed: true,
   })
   if (!result) {
     grimoireError.value = 'Не удалось закрыть показ результата.'
     return
   }
-  grimoireRevealState.value = ''
 }
 
 async function finishGameWithAlignment(alignment) {
@@ -2200,17 +2332,15 @@ async function finishGameWithAlignment(alignment) {
   const normalizedAlignment = String(alignment ?? '').trim().toLowerCase()
   if (!['good', 'evil'].includes(normalizedAlignment)) return
 
+  grimoireError.value = ''
   const result = await updateRoomStatusOnServer(`finished:${normalizedAlignment}`)
-  if (result?.ok) {
-    grimoireRevealState.value = 'revealed'
-    return
-  }
+  if (result?.ok) return
 
   grimoireError.value = result?.message || 'Не удалось завершить игру.'
 }
 
-watch(roomGameUuid, () => {
-  grimoireRevealState.value = ''
+watch([roomIdentifier, roomGameUuid, isStorytellerUser], () => {
+  grimoireError.value = ''
 })
 
 watch([localReminderStorageKey, roomGameUuid, () => roomScript.value?.id], () => {
@@ -2359,12 +2489,9 @@ async function handleDistributeRoles(payload) {
     .map((value) => String(value ?? '').trim())
     .filter((value) => value.length > 0)
 
-  const seatIds = [...tableSeatIds.value]
-    .map((value) => Number(value))
-    .filter((value) => Number.isInteger(value) && value > 0)
-    .sort((left, right) => left - right)
-
-  if (selectedRoleIds.length !== seatIds.length) {
+  const seatIds = roleDealTargetSeatIds.value
+  if (!seatIds.length || selectedRoleIds.length !== seatIds.length) {
+    roleDealError.value = 'Состав стола изменился. Проверьте количество оставшихся ролей.'
     return
   }
 
@@ -2379,13 +2506,13 @@ async function handleDistributeRoles(payload) {
   })
 
   const updatedSeatRoleMap = await updateRoomSeatTokenRolesOnServer(nextSeatRoleMap, {
-    setStatusFirstNight: !isGardenerLegendActive.value,
+    onlyUnassigned: true,
+    setStatusFirstNight: isWaitStartStatus.value && !isGardenerLegendActive.value,
     revealSeatIds: isGardenerLegendActive.value || isTorLegendActive.value ? [] : seatIds,
     hiddenSeatIds: isGardenerLegendActive.value || isTorLegendActive.value ? seatIds : [],
   })
   if (updatedSeatRoleMap && typeof updatedSeatRoleMap === 'object') {
-    if (Array.isArray(payload?.bluffRoleIds)) setBluffRoles(payload.bluffRoleIds)
-    else clearBluffs()
+    if (Array.isArray(payload?.bluffRoleIds)) await saveBluffRoles(payload.bluffRoleIds)
     roleDealModalOpen.value = false
   } else {
     roleDealError.value = 'Не удалось раздать роли. Попробуйте ещё раз.'
@@ -2470,6 +2597,7 @@ async function handleNominationProcessStart(payload) {
 
   await startRoomNominationProcessOnServer({
     withCountdown: Boolean(payload?.withCountdown),
+    secretBallot: Boolean(payload?.secretBallot),
     sweepTransitionMs,
     sweepStepMs,
   })
@@ -2513,6 +2641,79 @@ function handleSeatMemberCallAction() {
   }
 }
 
+function storytellerActionsAvailable(member) {
+  return member.id !== Number(authStore.user?.id) || (isStorytellerUser.value && storytellers.value.length > 1)
+}
+
+async function openStorytellerMenu(event, member) {
+  if (!storytellerActionsAvailable(member)) return
+
+  event.preventDefault()
+  event.stopPropagation()
+  const trigger = event.currentTarget
+  const isOwnAvatar = member.id === Number(authStore.user?.id)
+  const anchor = trigger.getBoundingClientRect()
+  const left = event.clientX || anchor.left
+  const top = event.clientY || anchor.bottom
+  const menu = {
+    member,
+    trigger,
+    left,
+    top,
+    shortcuts: isOwnAvatar ? [] : storytellerContactActions,
+  }
+  storytellerMenuError.value = ''
+  storytellerMenu.value = menu
+  await nextTick()
+  const menuElement = storytellerMenuRef.value?.$el
+  if (!menuElement || storytellerMenu.value?.member.id !== member.id) return
+
+  const margin = 8
+  storytellerMenu.value = {
+    ...menu,
+    left: Math.max(margin, Math.min(left, window.innerWidth - menuElement.offsetWidth - margin)),
+    top: Math.max(margin, Math.min(top, window.innerHeight - menuElement.offsetHeight - margin)),
+  }
+  menuElement.querySelector('button:not(:disabled)')?.focus({ preventScroll: true })
+}
+
+function closeStorytellerMenu(restoreFocus = false) {
+  if (restoreFocus) storytellerMenu.value?.trigger.focus({ preventScroll: true })
+  storytellerMenu.value = null
+}
+
+function handleStorytellerMenuPointerdown(event) {
+  if (storytellerMenu.value && !storytellerMenuRef.value?.$el.contains(event.target)) {
+    closeStorytellerMenu()
+  }
+}
+
+async function handleStorytellerMenuAction(action) {
+  const member = storytellerMenu.value?.member
+  if (!member) return
+  closeStorytellerMenu(true)
+
+  if (action === 'call') {
+    handleSeatMemberCallAction()
+  } else if (action === 'message') {
+    openChatPanelAndConversation(member)
+  } else if (action === 'remove-storyteller' && isStorytellerUser.value && !moderationBusy.value) {
+    await handleRoomModeration(member.id, action)
+    storytellerMenuError.value = moderationError.value
+  }
+}
+
+watch(storytellers, (members) => {
+  const member = storytellerMenu.value?.member
+  if (member && (!storytellerActionsAvailable(member) || !members.some(host => host.id === member.id))) {
+    closeStorytellerMenu()
+  }
+})
+
+watch(isStorytellerUser, (isStoryteller, wasStoryteller) => {
+  if (wasStoryteller && !isStoryteller) clearAllNightInfoUiState()
+})
+
 function handleSeatTokenClick(seatId) {
   if (!hasUserTableSeat.value) {
     return
@@ -2520,6 +2721,11 @@ function handleSeatTokenClick(seatId) {
 
   const normalizedSeatId = Number(seatId)
   if (!Number.isInteger(normalizedSeatId) || normalizedSeatId < 1) {
+    return
+  }
+
+  if (isStorytellerUser.value) {
+    openStorytellerSeatRoleModal(normalizedSeatId)
     return
   }
 
@@ -2573,14 +2779,7 @@ async function handleOccupiedSeatAction(payload) {
 
   if (action === 'call' || action === 'request-call') {
     handleSeatMemberCallAction()
-    return
   }
-
-  if (action === 'release-seat') {
-    await releaseSeatForUserOnServer(memberId)
-    return
-  }
-
 }
 
 function openReminderTokensModalForSeat(seatId) {
@@ -2622,7 +2821,7 @@ async function saveReminderTokens(tokens) {
       return
     }
 
-    const result = await updateRoomSeatReminderTokensOnServer(seatId, tokens)
+    const result = await updateRoomSeatReminderTokensOnServer(seatId, 'add', tokens.at(-1))
     if (result !== null) {
       reminderTokensModalOpen.value = false
       reminderTokensSeatId.value = null
@@ -2651,15 +2850,9 @@ async function removeReminderToken(payload) {
     return
   }
 
-  const currentTokens = roomSeatReminderTokens.value?.[seatId] ?? []
-  const tokenIndex = currentTokens.findIndex((token) => String(token?.id ?? '') === tokenId)
-  if (tokenIndex < 0) return
-  const nextTokens = [...currentTokens]
-  nextTokens.splice(tokenIndex, 1)
-
   reminderTokensSubmitting.value = true
   try {
-    await updateRoomSeatReminderTokensOnServer(seatId, nextTokens)
+    await updateRoomSeatReminderTokensOnServer(seatId, 'remove', tokenId)
   } finally {
     reminderTokensSubmitting.value = false
   }
@@ -2725,7 +2918,12 @@ function handlePlayHotkeys(event) {
     return
   }
 
-  if (settingsModalOpen.value) {
+  if (event.key === 'Escape' && storytellerMenu.value) {
+    closeStorytellerMenu(true)
+    return
+  }
+
+  if (settingsModalOpen.value || storytellerInvitation.value) {
     return
   }
 
@@ -2736,6 +2934,16 @@ function handlePlayHotkeys(event) {
 
   if (event.key === 'Escape' && seatSettingsActive.value && !playNavOpen.value) {
     closeSeatSettings()
+    return
+  }
+
+  if (event.key === 'Escape' && fiddlerPicking.value && !nominationUpdating.value && !playNavOpen.value) {
+    cancelFiddlerPicking()
+    return
+  }
+
+  if (event.key === 'Escape' && grimoireRevealState.value && !playNavOpen.value) {
+    void cancelGrimoireReveal()
     return
   }
 
@@ -2802,6 +3010,8 @@ function handlePlayHotkeys(event) {
 
 onMounted(async () => {
   window.addEventListener('keydown', handlePlayHotkeys)
+  window.addEventListener('pointerdown', handleStorytellerMenuPointerdown)
+  window.addEventListener('resize', dismissStorytellerMenu)
   await loadStorytellerInfo()
   await loadRoomPresence()
   await loadAvailableFabled()
@@ -2810,10 +3020,16 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', handlePlayHotkeys)
+  window.removeEventListener('pointerdown', handleStorytellerMenuPointerdown)
+  window.removeEventListener('resize', dismissStorytellerMenu)
   stopRoomPresencePolling()
   clearRoomPresenceChannel()
   clearAllNightInfoUiState()
 })
+
+function dismissStorytellerMenu() {
+  closeStorytellerMenu()
+}
 
 </script>
 
@@ -2827,29 +3043,54 @@ onBeforeUnmount(() => {
       'legends-open': canSeeLegendsSpoiler && legendsOpen,
       'is-menu-open': playNavOpen,
       'is-night-phase': isNightPhase,
-      'is-grimoire-revealing': Boolean(grimoireRevealState),
+      'is-grimoire-revealing': isGrimoirePresentationActive,
       'has-grimoire-winner': showVictoryPresentation,
-      'grimoire-winner-good': showVictoryPresentation && roomStatusMeta.alignment === 'good',
-      'grimoire-winner-evil': showVictoryPresentation && roomStatusMeta.alignment === 'evil',
+      'grimoire-winner-good': isGameFinished && roomStatusMeta.alignment === 'good',
+      'grimoire-winner-evil': isGameFinished && roomStatusMeta.alignment === 'evil',
     }"
   >
-    <div class="grimoire-screen-dim" :class="{ 'is-active': Boolean(grimoireRevealState) }" aria-hidden="true"></div>
-    <aside class="left-rail">
-      <div class="storyteller-seat" :class="{ 'is-offline': storytellerIsOffline }" aria-label="Место ведущего">
-        <img
-          class="storyteller-avatar"
-          :src="storytellerAvatar"
-          :alt="`Аватар ведущего ${storytellerName}`"
-          @error="handleStorytellerAvatarError"
-        />
-        <i v-if="storytellerIsOffline" class="storyteller-status-icon ri-wifi-off-line" aria-hidden="true"></i>
-        <transition name="storyteller-raised-hand">
-          <div v-if="showStorytellerRaisedHand" class="storyteller-raised-hand" aria-hidden="true">
-            <HandRaiseIcon class="storyteller-raised-hand-icon" />
+    <Transition name="grimoire-dim">
+      <div v-if="isGrimoirePresentationActive" class="grimoire-screen-dim" aria-hidden="true"></div>
+    </Transition>
+    <aside class="left-rail" @scroll.capture="dismissStorytellerMenu">
+      <div v-if="storytellers.length" class="storytellers-row" aria-label="Рассказчики">
+        <div
+          class="storytellers-layout"
+          :class="{ 'has-pair': storytellers.length === 2, 'has-cohosts': storytellers.length > 2 }"
+          :style="{ '--cohost-columns': Math.ceil((storytellers.length - 1) / 2) }"
+        >
+          <div v-for="group in storytellerGroups" :key="group.className" :class="group.className">
+            <div
+              v-for="storyteller in group.members"
+              :key="storyteller.id"
+              class="storyteller-seat"
+              :class="{
+                'is-offline': !storyteller.isOnline,
+                'is-menu-open': storytellerMenu?.member.id === storyteller.id,
+              }"
+              :title="storyteller.name"
+              :tabindex="storytellerActionsAvailable(storyteller) ? 0 : undefined"
+              :aria-haspopup="storytellerActionsAvailable(storyteller) ? 'menu' : undefined"
+              @contextmenu="openStorytellerMenu($event, storyteller)"
+            >
+              <img
+                class="storyteller-avatar"
+                :src="storyteller.avatar || storytellerAvatar"
+                :alt="`Аватар рассказчика ${storyteller.name}`"
+                @error="handleStorytellerAvatarError"
+              />
+              <i v-if="!storyteller.isOnline" class="storyteller-status-icon ri-wifi-off-line" aria-hidden="true"></i>
+              <transition name="storyteller-raised-hand">
+                <div v-if="storyteller.hand_raised" class="storyteller-raised-hand" aria-hidden="true">
+                  <HandRaiseIcon class="storyteller-raised-hand-icon" />
+                </div>
+              </transition>
+              <span>{{ storyteller.name }}</span>
+            </div>
           </div>
-        </transition>
-        <span>{{ storytellerName }}</span>
+        </div>
       </div>
+      <p v-if="storytellerMenuError" class="play-rail-error" role="alert">{{ storytellerMenuError }}</p>
 
       <VoiceSpoiler
         :open="voiceOpen"
@@ -2876,6 +3117,8 @@ onBeforeUnmount(() => {
         @send-message="sendChatMessage"
       />
 
+      <p v-if="bluffError" class="play-bluff-error" role="alert">{{ bluffError }}</p>
+
       <BluffsSpoiler
         v-if="canSeeBluffsSpoiler"
         :open="bluffsOpen"
@@ -2892,20 +3135,46 @@ onBeforeUnmount(() => {
         :submitting="legendsUpdating || seatTokenRolesUpdating"
         :dealable-legend-ids="gardenerLegendIds"
         :can-deal-roles="isWaitStartStatus && hasDistributedRolesForAllSeats"
+        :vote-legend-id="fiddlerLegendId"
+        :can-start-vote="canPickFiddlerCandidates"
         @toggle="toggleLeftSpoiler('legends')"
         @open-picker="openLegendsModal"
         @remove-legend="removeLegendSelection"
         @deal-roles="handleLegendDealRoles"
+        @start-vote="startFiddlerPicking"
       />
     </aside>
+    <Transition name="context-menu">
+      <TableContextMenu
+        v-if="storytellerMenu"
+        ref="storytellerMenuRef"
+        :label="`Действия для ${storytellerMenu.member.name}`"
+        :left="storytellerMenu.left"
+        :top="storytellerMenu.top"
+        :shortcuts="storytellerMenu.shortcuts"
+        :items="isStorytellerUser ? [removeStorytellerAction] : []"
+        :disabled-action="moderationBusy ? 'remove-storyteller' : ''"
+        fixed
+        @action="handleStorytellerMenuAction"
+      />
+    </Transition>
 
     <main class="table-main">
-      <div v-if="showVictoryPresentation" class="grimoire-victory-message" role="status" aria-live="polite">
-        {{ grimoireWinnerLabel }}
-      </div>
-      <div v-else-if="grimoireRevealState === 'masked'" class="grimoire-center-action">
-        <button type="button" class="grimoire-reveal-button" :disabled="seatTokenRolesUpdating" @click="revealGrimoireRoles">{{ seatTokenRolesUpdating ? 'Раскрываем роли…' : 'Раскрыть роли' }}</button>
-      </div>
+      <Transition name="grimoire-stage">
+        <div v-if="showVictoryPresentation" key="winner" class="grimoire-center grimoire-victory-message" role="status">
+          <div class="grimoire-victory-emblem" aria-hidden="true">
+            <i :class="roomStatusMeta.alignment === 'good' ? 'ri-sun-line' : 'ri-moon-clear-line'"></i>
+          </div>
+          <strong>{{ grimoireWinnerLabel }}</strong>
+        </div>
+        <div v-else-if="grimoireRevealState === 'masked'" key="covered" class="grimoire-center grimoire-center-action">
+          <button type="button" class="grimoire-reveal-button" :disabled="seatTokenRolesUpdating" @click="revealGrimoireRoles">
+            <i class="ri-book-open-line" aria-hidden="true"></i>
+            <span>{{ seatTokenRolesUpdating ? 'Раскрываем…' : 'Раскрыть роли' }}</span>
+          </button>
+          <p>Можно раскрывать жетоны по одному</p>
+        </div>
+      </Transition>
       <div class="table-canvas-overlay table-canvas-overlay--left">
         <div class="table-script-panel">
           <h1 class="table-script-head">
@@ -2925,13 +3194,17 @@ onBeforeUnmount(() => {
           </h1>
         </div>
 
-        <div v-if="roomTimerVisible" class="table-timer-badge" :class="roomTimerBadgeClass" aria-live="polite">
-          <div class="table-timer-main">
-            <i :class="roomTimerIsPaused ? 'ri-pause-circle-line' : 'ri-timer-2-line'" aria-hidden="true"></i>
-            <strong>{{ roomTimerFormatted }}</strong>
+        <Transition name="table-timer">
+          <div v-if="roomTimerVisible" class="table-timer-badge" :class="roomTimerBadgeClass">
+            <span class="table-timer-dial" :style="roomTimerProgressStyle" aria-hidden="true">
+              <i :class="roomTimerIsPaused ? 'ri-pause-line' : 'ri-timer-2-line'"></i>
+            </span>
+            <div class="table-timer-main">
+              <strong role="timer" aria-label="Оставшееся время">{{ roomTimerFormatted }}</strong>
+              <span class="table-timer-meta">{{ roomTimerMetaText }}</span>
+            </div>
           </div>
-          <span v-if="roomTimerMetaText" class="table-timer-meta">{{ roomTimerMetaText }}</span>
-        </div>
+        </Transition>
       </div>
 
       <div class="table-canvas-overlay table-canvas-overlay--right">
@@ -2998,7 +3271,16 @@ onBeforeUnmount(() => {
                   <button class="play-nav-link play-nav-action" type="button" @click="handleOpenRoleDealModal"><i class="ri-shuffle-line" aria-hidden="true"></i><span>Раздать роли</span></button>
                   <button class="play-nav-link play-nav-action" type="button" @click="openTimerSetupModal"><i class="ri-timer-line" aria-hidden="true"></i><span>Таймер</span></button>
                   <button class="play-nav-link play-nav-action" type="button" @click="openTimeOfDaySetupModal"><i class="ri-moon-clear-line" aria-hidden="true"></i><span>Время суток</span></button>
-                  <button v-if="canRevealGrimoire" class="play-nav-link play-nav-action" type="button" @click="openGrimoireReveal"><i class="ri-book-3-line" aria-hidden="true"></i><span>Раскрыть гримуар</span></button>
+                  <button
+                    v-if="canRevealGrimoire"
+                    class="play-nav-link play-nav-action"
+                    type="button"
+                    :disabled="Boolean(roomNomination) || nominationUpdating"
+                    :title="roomNomination ? 'Сначала закройте текущее голосование' : undefined"
+                    @click="openGrimoireReveal"
+                  >
+                    <i class="ri-book-3-line" aria-hidden="true"></i><span>Раскрыть гримуар</span>
+                  </button>
                 </div>
                 <div v-else-if="playMenuTab === 'room'" class="play-menu-pane" role="tabpanel" aria-label="Комната">
                   <button class="play-nav-link play-nav-action" type="button" @click="openParticipantsModal"><i class="ri-team-line" aria-hidden="true"></i><span>Участники</span></button>
@@ -3044,12 +3326,14 @@ onBeforeUnmount(() => {
         :neighbor-seat-ids="neighborTableSeatIds"
         :raised-hand-user-ids="raisedHandUserIds"
         :nomination-state="roomNomination"
-        :boomdandy-vote-error="boomdandyVoteError"
-        @boomdandy-vote="updateBoomdandyVote"
+        :table-vote-error="tableVoteError"
+        :fiddler-picking="fiddlerPicking"
+        @table-vote="updateTableVote"
+        @cancel-fiddler-picking="cancelFiddlerPicking"
         :persistent-marked-seat-ids="roomMarkedSeatIds"
         :nomination-syncing="nominationUpdating"
         :hand-updating="handUpdating"
-        :role-deal-animation-key="roleDealAnimationKey"
+        :role-deal="roomRoleDeal"
         :wake-seat-pick-active="isNightInfoSeatPickerActive"
         @take-seat="takeSeat"
         @remove-seat="handleRemoveSeatFromTable"
@@ -3076,15 +3360,27 @@ onBeforeUnmount(() => {
           <p>Загружаем игровой стол...</p>
         </div>
       </div>
-      <div v-if="!seatSettingsActive && grimoireRevealState && isStorytellerUser && !isGameFinished" class="grimoire-reveal-controls" aria-label="Завершение игры">
-        <button type="button" class="grimoire-win-button is-good" :disabled="grimoireRevealState !== 'revealed' || firstNightUpdating" @click="finishGameWithAlignment('good')">Победа добра</button>
-        <button type="button" class="grimoire-win-button is-evil" :disabled="grimoireRevealState !== 'revealed' || firstNightUpdating" @click="finishGameWithAlignment('evil')">Победа зла</button>
-        <button type="button" class="grimoire-win-button is-cancel" :disabled="seatTokenRolesUpdating" @click="cancelGrimoireReveal">Отмена</button>
-        <p v-if="grimoireError" class="grimoire-reveal-error" role="alert">{{ grimoireError }}</p>
-      </div>
-      <div v-else-if="!seatSettingsActive && showVictoryPresentation && isStorytellerUser" class="grimoire-reveal-controls is-victory-controls" aria-label="Управление показом результата">
-        <button type="button" class="grimoire-win-button is-cancel" :disabled="seatTokenRolesUpdating" @click="closeVictoryPresentation">{{ seatTokenRolesUpdating ? 'Закрываем…' : 'Закрыть' }}</button>
-      </div>
+      <Transition name="grimoire-controls">
+        <div v-if="isGrimoirePresentationActive && isStorytellerUser && !seatSettingsActive" class="grimoire-reveal-controls">
+          <div v-if="showVictoryPresentation" class="grimoire-actions" role="group" aria-label="Управление показом результата">
+            <button type="button" class="grimoire-win-button" :disabled="seatTokenRolesUpdating" @click="closeVictoryPresentation">
+              <i class="ri-close-line" aria-hidden="true"></i><span>{{ seatTokenRolesUpdating ? 'Закрываем…' : 'Закрыть' }}</span>
+            </button>
+          </div>
+          <div v-else class="grimoire-actions" role="group" aria-label="Завершение игры">
+            <button type="button" class="grimoire-win-button is-good" :disabled="grimoireRevealState !== 'revealed' || firstNightUpdating" @click="finishGameWithAlignment('good')">
+              <i class="ri-sun-line" aria-hidden="true"></i><span>Победа добра</span>
+            </button>
+            <button type="button" class="grimoire-win-button is-evil" :disabled="grimoireRevealState !== 'revealed' || firstNightUpdating" @click="finishGameWithAlignment('evil')">
+              <i class="ri-moon-clear-line" aria-hidden="true"></i><span>Победа зла</span>
+            </button>
+            <button type="button" class="grimoire-win-button" :disabled="seatTokenRolesUpdating || firstNightUpdating" @click="cancelGrimoireReveal">
+              <span>Отмена</span>
+            </button>
+          </div>
+          <p v-if="grimoireError" class="grimoire-reveal-error" role="alert">{{ grimoireError }}</p>
+        </div>
+      </Transition>
       <ReminderTokensModal
         :visible="reminderTokensModalOpen && authStore.isAuthenticated"
         :seat-id="getTableSeatNumber(tableSeatIds, reminderTokensSeatId)"
@@ -3129,8 +3425,8 @@ onBeforeUnmount(() => {
         modal-title="Выбор роли для блефа"
         :selected-role-id="selectedRoleId"
         @close="closeRoleSelect"
-        @select-role="selectBluffRole"
-        @clear-role="clearBluffRole"
+        @select-role="changeBluffRole"
+        @clear-role="changeBluffRole(null)"
       />
     </Transition>
     <Transition name="modal" :duration="180" appear>
@@ -3175,7 +3471,32 @@ onBeforeUnmount(() => {
       <SettingsModal v-if="settingsModalOpen" @close="settingsModalOpen = false" />
     </Transition>
     <Transition name="modal" :duration="180" appear>
-      <ParticipantsModal v-if="participantsModalOpen" :members="roomMembers" :seat-ids="tableSeatIds" @close="participantsModalOpen = false" />
+      <ParticipantsModal
+        v-if="participantsModalOpen"
+        :members="roomMembers"
+        :seat-ids="tableSeatIds"
+        :can-moderate="isStorytellerUser"
+        :pending-user-ids="roomModeration?.pending_user_ids"
+        :moderation-busy="moderationBusy"
+        :moderation-error="moderationError"
+        @moderate="handleRoomModeration"
+        @close="participantsModalOpen = false"
+      />
+    </Transition>
+    <Transition name="modal" :duration="180" appear>
+      <LeaveGameConfirmModal
+        v-if="storytellerInvitation"
+        title="Приглашение стать рассказчиком"
+        :description="`${storytellerInvitation.inviter_name} предлагает вам вести эту игру вместе. Если вы примете приглашение, ваше место за столом освободится.`"
+        confirm-label="Принять"
+        cancel-label="Отклонить"
+        submitting-label="Отправляем…"
+        :destructive="false"
+        :submitting="invitationBusy"
+        :error="invitationError"
+        @confirm="handleStorytellerInvitation(true)"
+        @close="handleStorytellerInvitation(false)"
+      />
     </Transition>
     <Transition name="modal" :duration="180" appear>
       <ScriptSelectModal
@@ -3194,6 +3515,7 @@ onBeforeUnmount(() => {
         v-if="roleDealModalOpen && isStorytellerUser"
         :roles="roomScriptRoles"
         :initial-bluff-role-ids="bluffRoleIds"
+        :assigned-role-ids="assignedRoleDealIds"
         :submitting="seatTokenRolesUpdating"
         :error-message="roleDealError"
         :is-available="canDealRolesNow"
@@ -3205,7 +3527,7 @@ onBeforeUnmount(() => {
         :required-minion="roleDealRequirements.minion"
         :required-demon="roleDealRequirements.demon"
         :seats-count="roleDealRequirements.seatsCount"
-        :total-players-count="tableSeatIds.length"
+        :total-players-count="roleDealRequirements.seatsCount + travelerSeatCount"
         :already-assigned-players-count="travelerSeatCount"
         @close="closeRoleDealModal"
         @distribute="handleDistributeRoles"
@@ -3249,9 +3571,10 @@ onBeforeUnmount(() => {
         :bluff-selectable-characters="bluffSelectableRoles"
         :seat-role-ids="roomSeatTokenRoleIds"
         :target-role="wakeInfoTargetRole"
+        :storyteller-hints="wakeInfoStorytellerHints"
         @pick-player="handleWakeInfoPickPlayer"
         @submit-sequence="handleWakeInfoSubmit"
-        @update-bluff-roles="setBluffRoles"
+        @update-bluff-roles="saveBluffRoles"
         @close="closeWakeInfoModal"
       />
     </Transition>
@@ -3279,7 +3602,7 @@ onBeforeUnmount(() => {
         :center-quick-signals="true"
         @pick-player="handleIncomingNightInfoPickPlayer"
         @submit-sequence="handleIncomingNightInfoSubmit"
-        @update-bluff-roles="setBluffRoles"
+        @update-bluff-roles="saveBluffRoles"
         @open-grimoire="openNightGrimoire"
         @close="closeIncomingNightInfoModal"
       />
@@ -3305,9 +3628,10 @@ onBeforeUnmount(() => {
         :submitting="storytellerNightReplySubmitting"
         :show-statement-cards="true"
         :can-send-grimoire="storytellerNightReplyCanSendGrimoire"
+        :storyteller-hints="nightReplyStorytellerHints"
         @pick-player="handleStorytellerNightReplyPickPlayer"
         @submit-sequence="handleStorytellerNightReplySubmit"
-        @update-bluff-roles="setBluffRoles"
+        @update-bluff-roles="saveBluffRoles"
         @open-grimoire="openNightGrimoire"
         @close="closeStorytellerNightReplyModal"
       />
@@ -3331,6 +3655,7 @@ onBeforeUnmount(() => {
         :special-roles="roomScriptSpecialRoles"
         :seats="roomSeatIds"
         :seat-role-ids="roomSeatTokenRoleIds"
+        :lil-monsta-seat-ids="lilMonstaSeatIds"
         :can-wake-players="isStorytellerUser && isNightPhase"
         @wake-seat="handleScriptRoleWake"
         @close="scriptRolesModalOpen = false"

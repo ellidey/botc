@@ -73,9 +73,9 @@ class RoomPresenceBroadcaster
     /**
      * Broadcast full snapshot for synchronization.
      */
-    public function broadcastSync(Room $room, ?User $actor = null): void
+    public function broadcastSync(Room $room, ?User $actor = null, ?array $roleDeal = null): void
     {
-        $this->dispatch($room, 'sync', $actor ? $this->memberPayload($actor) : null);
+        $this->dispatch($room, 'sync', $actor ? $this->memberPayload($actor) : null, $roleDeal);
     }
 
     /**
@@ -171,10 +171,15 @@ class RoomPresenceBroadcaster
      *
      * @param  array<string, mixed>|null  $nomination
      */
-    public function broadcastNominationUpdated(Room $room, ?array $nomination, bool $includeTableState = true): void
+    public function broadcastNominationUpdated(
+        Room $room,
+        ?array $nomination,
+        bool $includeTableState = true,
+        ?array $privateRecipients = null,
+    ): void
     {
         $freshRoom = Room::query()
-            ->select(['id', 'identifier', 'table_state'])
+            ->select(['id', 'identifier', 'table_state', 'nomination_state'])
             ->find($room->id);
 
         if ($freshRoom === null) {
@@ -187,7 +192,9 @@ class RoomPresenceBroadcaster
             nomination: $nomination,
             markedSeatId: is_numeric($freshRoom->marked_seat_id) ? (int) $freshRoom->marked_seat_id : null,
             markedSeatIds: is_array($freshRoom->marked_seat_ids) ? array_values($freshRoom->marked_seat_ids) : [],
-            tableState: $includeTableState ? $this->normalizeRoomTableState($freshRoom->table_state) : null,
+            tableState: $includeTableState
+                ? $freshRoom->hideSecretDeadVotes($this->normalizeRoomTableState($freshRoom->table_state)) : null,
+            privateRecipients: $privateRecipients,
         ));
     }
 
@@ -224,11 +231,17 @@ class RoomPresenceBroadcaster
     public function broadcastHandRaisedUpdated(Room $room, User $user, bool $handRaised): void
     {
         $freshRoom = Room::query()
-            ->select(['id', 'identifier'])
+            ->select(['id', 'identifier', 'nomination_state'])
             ->find($room->id);
 
         if ($freshRoom === null || $user->id === null) {
             return;
+        }
+
+        $privateRecipients = null;
+        if ($freshRoom->hasSecretNomination()) {
+            $storytellerIds = $freshRoom->storytellers()->pluck('users.id')->map(fn ($id) => (int) $id)->all();
+            $privateRecipients = array_values(array_unique([(int) $user->id, ...$storytellerIds]));
         }
 
         event(new RoomHandRaisedUpdated(
@@ -236,6 +249,7 @@ class RoomPresenceBroadcaster
             identifier: (string) $freshRoom->identifier,
             userId: (int) $user->id,
             handRaised: $handRaised,
+            privateRecipients: $privateRecipients,
         ));
     }
 
@@ -345,15 +359,23 @@ class RoomPresenceBroadcaster
      *
      * @return array<int, array<string, mixed>>
      */
-    public function membersSnapshot(Room $room): array
+    public function membersSnapshot(Room $room, ?User $viewer = null): array
     {
+        $hideHands = $room->hasSecretNomination() && $viewer?->table_seat !== 'storyteller';
         return User::query()
             ->where('room_id', $room->id)
             ->orderByRaw("CASE WHEN table_seat = 'storyteller' THEN 0 ELSE 1 END")
             ->orderBy('table_seat')
             ->orderBy('id')
             ->get()
-            ->map(fn (User $user) => $this->memberPayload($user))
+            ->map(function (User $user) use ($hideHands, $viewer): array {
+                $member = $this->memberPayload($user);
+                if ($hideHands && $user->id !== $viewer?->id) {
+                    unset($member['hand_raised']);
+                }
+
+                return $member;
+            })
             ->values()
             ->all();
     }
@@ -363,10 +385,10 @@ class RoomPresenceBroadcaster
      *
      * @param  array<string, mixed>|null  $member
      */
-    private function dispatch(Room $room, string $eventType, ?array $member): void
+    private function dispatch(Room $room, string $eventType, ?array $member, ?array $roleDeal = null): void
     {
         $freshRoom = Room::query()
-            ->select(['id', 'identifier', 'status', 'game_uuid', 'table_state'])
+            ->select(['id', 'identifier', 'status', 'game_uuid', 'table_state', 'nomination_state'])
             ->find($room->id);
 
         if ($freshRoom === null) {
@@ -374,6 +396,9 @@ class RoomPresenceBroadcaster
         }
 
         $members = $this->membersSnapshot($freshRoom);
+        if ($freshRoom->hasSecretNomination()) {
+            unset($member['hand_raised']);
+        }
         $event = match ($eventType) {
             'table-joined' => new RoomTableJoined(
                 roomId: $freshRoom->id,
@@ -403,11 +428,12 @@ class RoomPresenceBroadcaster
                 status: (string) ($freshRoom->status ?? Room::STATUS_WAIT_START),
                 gameUuid: $this->normalizeGameUuid($freshRoom->game_uuid),
                 members: $members,
-                tableState: $this->normalizeRoomTableState($freshRoom->table_state),
+                tableState: $freshRoom->hideSecretDeadVotes($this->normalizeRoomTableState($freshRoom->table_state)),
                 tableSeatIds: $this->normalizeRoomSeatIds($freshRoom->table_seat_ids),
                 seatTokenRoles: $this->normalizeRoomSeatTokenRoles($freshRoom->seat_token_roles),
                 fabled: $this->serializeRoomFabledPayload($freshRoom),
                 updatedMember: $member,
+                roleDeal: $roleDeal,
             ),
         };
 

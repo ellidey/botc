@@ -4,6 +4,7 @@ import Token from '@/components/Token.vue'
 import { getTableSeatNumber } from '@/lib/tableSeatNumber'
 import { useNightStatements, shouldInsertNightBreak } from '@/features/play/useNightStatements'
 import RoleSelectModal from '@/components/RoleSelectModal.vue'
+import NightInfoHints from '@/components/NightInfoHints.vue'
 
 const props = defineProps({
   visible: {
@@ -54,6 +55,7 @@ const props = defineProps({
     type: Object,
     default: null,
   },
+  storytellerHints: { type: Array, default: () => [] },
 })
 
 const emit = defineEmits(['close', 'pick-player', 'submit-sequence', 'update-bluff-roles'])
@@ -641,6 +643,7 @@ defineExpose({
           </header>
 
           <div class="wake-info-modal-body">
+            <NightInfoHints :hints="storytellerHints" />
             <section v-if="wakeTargetRoleReminder" class="wake-info-reminder-card">
               <div class="wake-info-section-head">
                 <h4>{{ wakeTargetRoleReminderTitle }}</h4>

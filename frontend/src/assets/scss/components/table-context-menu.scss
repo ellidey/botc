@@ -1,0 +1,107 @@
+.table-seat-context-menu {
+  position: absolute;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: stretch;
+  z-index: 300;
+  width: max-content;
+  max-width: calc(100% - 16px);
+  padding: 4px;
+  border-radius: 7px;
+  border: 1px solid rgba(var(--color-border-rgb), 0.7);
+  background: rgba(var(--color-surface-3-rgb), 0.96);
+  box-shadow:
+    0 10px 28px rgba(0, 0, 0, 0.28),
+    0 0 0 1px rgba(var(--color-accent-rgb), 0.06);
+  backdrop-filter: blur(8px);
+
+  &.is-fixed {
+    position: fixed;
+    max-width: calc(100vw - 16px);
+  }
+}
+
+.table-seat-context-note {
+  margin: 0;
+  padding: 4px 9px;
+  color: var(--color-text-muted);
+  font-size: 12px;
+}
+
+.table-seat-context-shortcuts {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 4px;
+
+  &:not(:last-child) {
+    margin-bottom: 4px;
+  }
+}
+
+.table-seat-context-shortcut {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 34px;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: rgba(var(--color-accent-rgb), 0.1);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.2;
+  cursor: pointer;
+
+  i {
+    flex: none;
+    color: var(--color-accent);
+    font-size: 15px;
+  }
+
+  &:hover:not(:disabled),
+  &:focus-visible {
+    background: rgba(var(--color-accent-rgb), 0.2);
+  }
+
+  &:disabled {
+    opacity: 0.6;
+    cursor: wait;
+  }
+}
+
+.table-seat-context-button {
+  width: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+  border: 1px solid rgba(var(--color-border-rgb), 0.65);
+  background: rgba(var(--color-surface-2-rgb), 0.68);
+  color: rgba(var(--color-text-rgb), 0.94);
+  padding: 6px 8px;
+  border-radius: 5px;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.18s ease, border-color 0.18s ease, transform 0.18s ease;
+
+  &:hover:not(:disabled) {
+    background: rgba(var(--color-surface-2-rgb), 0.9);
+    border-color: rgba(var(--color-accent-rgb), 0.35);
+    transform: translateY(-1px);
+  }
+
+  &:disabled {
+    opacity: 0.6;
+    cursor: wait;
+  }
+
+  & + & {
+    margin-top: 3px;
+  }
+}

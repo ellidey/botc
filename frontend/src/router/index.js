@@ -36,7 +36,10 @@ async function validatePlayRoom(to) {
     }
 
     return true
-  } catch {
+  } catch (error) {
+    if (error.response?.status === 403) {
+      return { name: 'games-search', query: { tableAccess: 'banned' }, replace: true }
+    }
     return toNotFoundLocation(to)
   }
 }

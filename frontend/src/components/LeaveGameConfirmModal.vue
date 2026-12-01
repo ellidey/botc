@@ -2,6 +2,9 @@
 import { onBeforeUnmount, onMounted } from 'vue'
 
 const props = defineProps({
+  cancelLabel: { type: String, default: 'Отмена' },
+  error: { type: String, default: '' },
+  destructive: { type: Boolean, default: true },
   submitting: {
     type: Boolean,
     default: false,
@@ -59,9 +62,9 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="leave-game-confirm-backdrop" @click.self="closeModal">
-    <section class="leave-game-confirm-modal" role="dialog" aria-modal="true" aria-label="Подтверждение выхода">
+    <section class="leave-game-confirm-modal" role="dialog" aria-modal="true" aria-labelledby="leave-game-confirm-title">
       <header class="leave-game-confirm-header">
-        <h3>{{ title }}</h3>
+        <h3 id="leave-game-confirm-title">{{ title }}</h3>
         <button
           type="button"
           class="leave-game-confirm-close"
@@ -75,15 +78,17 @@ onBeforeUnmount(() => {
 
       <div class="leave-game-confirm-body">
         <p>{{ description }}</p>
+        <p v-if="error" role="alert">{{ error }}</p>
       </div>
 
       <footer class="leave-game-confirm-actions">
         <button type="button" class="leave-game-confirm-action" :disabled="submitting" @click="closeModal">
-          Отмена
+          {{ cancelLabel }}
         </button>
         <button
           type="button"
-          class="leave-game-confirm-action is-danger"
+          class="leave-game-confirm-action"
+          :class="{ 'is-danger': destructive, 'is-primary': !destructive }"
           :disabled="submitting"
           @click="confirmLeave"
         >

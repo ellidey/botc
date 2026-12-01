@@ -56,6 +56,7 @@ export function useSeatTokenRoles({
   roles,
   travelers,
   fallbackSeatRoleIds,
+  useSharedRoles,
 }) {
   const seatTokenRoleIds = ref({})
   const seatTokenRoleModalOpen = ref(false)
@@ -138,6 +139,8 @@ export function useSeatTokenRoles({
 
       mappedRoles[normalizedSeatId] = role
     })
+
+    if (useSharedRoles?.value) return mappedRoles
 
     Object.entries(seatTokenRoleIds.value).forEach(([seatKey, roleId]) => {
       const normalizedSeatId = normalizeSeatId(seatKey)

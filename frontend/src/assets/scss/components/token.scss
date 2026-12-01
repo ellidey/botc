@@ -112,10 +112,6 @@
     transition: opacity 280ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 
-  &.is-grimoire-token .token-face::after {
-    transition-delay: var(--grimoire-token-delay, 0ms);
-  }
-
   &.is-nomination-token-hidden {
     filter: none;
 
@@ -128,6 +124,77 @@
     .token-face::after {
       animation: token-seat-nomination-fade 250ms ease both;
       animation-delay: var(--nomination-token-flip-delay, 0ms);
+    }
+  }
+
+  &.is-grimoire-token-covered {
+    .token-face::after {
+      opacity: 1;
+      transition-delay: var(--grimoire-token-delay, 0ms);
+    }
+
+    .token-role-arc {
+      opacity: 0;
+      transition: opacity 180ms ease var(--grimoire-token-delay, 0ms);
+    }
+
+    &:hover .token-face::after {
+      border-color: rgba(var(--color-accent-rgb), 0.6);
+    }
+  }
+
+  &.is-grimoire-token-reveal-animating:not(.is-nomination-token-hidden) {
+    .token-face::after {
+      animation: grimoire-token-uncover 440ms cubic-bezier(0.2, 0.75, 0.25, 1) var(--grimoire-reveal-delay, 0ms) both;
+    }
+
+    .token-role-arc {
+      animation: grimoire-token-label-in 270ms ease calc(var(--grimoire-reveal-delay, 0ms) + 115ms) both;
+    }
+
+    &::after {
+      content: '';
+      position: absolute;
+      inset: -2px;
+      border-radius: 50%;
+      border: 1px solid rgba(var(--token-color), 0.5);
+      box-shadow: 0 0 16px rgba(var(--token-color), 0.3);
+      pointer-events: none;
+      animation: grimoire-token-halo 500ms ease-out calc(var(--grimoire-reveal-delay, 0ms) + 70ms) both;
+    }
+  }
+}
+
+@keyframes grimoire-token-uncover {
+  0%, 12% { opacity: 1; }
+  100% { opacity: 0; transform: scale(1.055); }
+}
+
+@keyframes grimoire-token-label-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes grimoire-token-halo {
+  0% { opacity: 0; transform: scale(0.96); }
+  26% { opacity: 0.9; }
+  100% { opacity: 0; transform: scale(1.22); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .token.table-seat-token.is-grimoire-token-covered .token-face::after,
+  .token.table-seat-token.is-grimoire-token-covered .token-role-arc {
+    transition: none;
+  }
+
+  .token.table-seat-token.is-grimoire-token-reveal-animating:not(.is-nomination-token-hidden) {
+    &::after {
+      content: none;
+    }
+
+    .token-face::after,
+    .token-role-arc {
+      animation: none;
     }
   }
 }

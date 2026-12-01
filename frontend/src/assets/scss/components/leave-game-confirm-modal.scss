@@ -124,3 +124,12 @@
     background: rgba(180, 80, 80, 0.2);
   }
 }
+
+.leave-game-confirm-action.is-primary {
+  background: rgba(var(--color-accent-rgb), 0.16);
+  color: var(--color-accent);
+
+  &:hover:not(:disabled) {
+    background: rgba(var(--color-accent-rgb), 0.25);
+  }
+}

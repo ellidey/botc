@@ -3,6 +3,7 @@ import AnimatedContent from '@/components/AnimatedContent.vue'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import Token from '@/components/Token.vue'
 import russianDjinnJinxes from '@/features/scripts/djinn-jinxes.ru.json'
+import { getNightWakeOrder } from '@/features/play/constants/lilMonsta'
 
 const props = defineProps({
   canWakePlayers: { type: Boolean, default: false },
@@ -27,6 +28,7 @@ const props = defineProps({
     type: Object,
     default: () => ({}),
   },
+  lilMonstaSeatIds: { type: Array, default: () => [] },
 })
 
 const emit = defineEmits(['close', 'wake-seat'])
@@ -56,16 +58,22 @@ const seatIdsByRole = computed(() => {
   for (const [seatKey, roleId] of Object.entries(props.seatRoleIds ?? {})) {
     const seatId = Number(seatKey)
     const id = normalizeRoleId(roleId)
-    if (!id || !Number.isInteger(seatId) || seatId < 1 || !seats.has(seatId)) continue
+    if (!id || id === 'lilmonsta' || !Number.isInteger(seatId) || seatId < 1 || !seats.has(seatId)) continue
     if (!byRole.has(id)) byRole.set(id, [])
     byRole.get(id).push(seatId)
   }
+  if (props.lilMonstaSeatIds.length) byRole.set('lilmonsta', [...props.lilMonstaSeatIds])
   for (const ids of byRole.values()) ids.sort((a, b) => a - b)
   return byRole
 })
 
 function wakeTargets(role) {
-  return props.canWakePlayers ? seatIdsByRole.value.get(normalizeRoleId(role.id)) ?? [] : []
+  if (!props.canWakePlayers) return []
+
+  const id = normalizeRoleId(role.id)
+  if (id === 'lilmonsta') return teamWakeTargets('minion').map(target => target.seatId)
+
+  return seatIdsByRole.value.get(id) ?? []
 }
 
 function wakeSeat(seatId) {
@@ -74,13 +82,8 @@ function wakeSeat(seatId) {
 
 function teamWakeTargets(team) {
   return rolesOnTable.value
-    .filter(role => role.team === team)
+    .filter(role => role.team === team && role.id !== 'lilmonsta')
     .flatMap(role => wakeTargets(role).map(seatId => ({ role, seatId })))
-}
-
-function normalizeRoleOrder(value) {
-  const order = Number(value)
-  return Number.isFinite(order) ? order : null
 }
 
 function compareRolesByName(left, right) {
@@ -99,12 +102,12 @@ const groupedRoles = computed(() =>
 )
 
 const roleIdsOnTable = computed(() => {
-  const ids = new Set()
+  const ids = new Set(props.lilMonstaSeatIds.length ? ['lilmonsta'] : [])
   const seatRoleMap = props.seatRoleIds && typeof props.seatRoleIds === 'object' ? props.seatRoleIds : {}
 
   Object.values(seatRoleMap).forEach((roleId) => {
     const normalizedRoleId = normalizeRoleId(roleId)
-    if (!normalizedRoleId) {
+    if (!normalizedRoleId || normalizedRoleId === 'lilmonsta') {
       return
     }
 
@@ -141,10 +144,10 @@ const firstNightRoles = computed(() =>
   rolesOnTable.value
     .map((role) => ({
       ...role,
-      order: normalizeRoleOrder(role?.firstNight),
+      order: getNightWakeOrder(role, true),
       reminder: String(role?.firstNightReminder ?? '').trim(),
     }))
-    .filter((role) => role.order !== null && role.order > 0)
+    .filter((role) => role.order > 0)
     .sort((left, right) => {
       const orderDiff = Number(left.order) - Number(right.order)
       if (orderDiff !== 0) {
@@ -159,10 +162,10 @@ const otherNightRoles = computed(() =>
   rolesOnTable.value
     .map((role) => ({
       ...role,
-      order: normalizeRoleOrder(role?.otherNight),
+      order: getNightWakeOrder(role, false),
       reminder: String(role?.otherNightReminder ?? '').trim(),
     }))
-    .filter((role) => role.order !== null && role.order > 0)
+    .filter((role) => role.order > 0)
     .sort((left, right) => {
       const orderDiff = Number(left.order) - Number(right.order)
       if (orderDiff !== 0) {

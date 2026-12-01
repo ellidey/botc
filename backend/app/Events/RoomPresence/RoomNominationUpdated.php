@@ -4,6 +4,7 @@ namespace App\Events\RoomPresence;
 
 use Illuminate\Broadcasting\InteractsWithSockets;
 use Illuminate\Broadcasting\PresenceChannel;
+use Illuminate\Broadcasting\PrivateChannel;
 use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
 use Illuminate\Foundation\Events\Dispatchable;
 use Illuminate\Queue\SerializesModels;
@@ -24,6 +25,7 @@ class RoomNominationUpdated implements ShouldBroadcastNow
         public ?int $markedSeatId = null,
         public array $markedSeatIds = [],
         public ?array $tableState = [],
+        public ?array $privateRecipients = null,
     ) {
     }
 
@@ -34,6 +36,13 @@ class RoomNominationUpdated implements ShouldBroadcastNow
      */
     public function broadcastOn(): array
     {
+        if ($this->privateRecipients !== null) {
+            return array_map(
+                static fn (int $userId) => new PrivateChannel("user.night-info.{$userId}"),
+                $this->privateRecipients,
+            );
+        }
+
         return [new PresenceChannel("presence.room.{$this->roomId}")];
     }
 

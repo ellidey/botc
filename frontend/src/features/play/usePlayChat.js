@@ -69,6 +69,7 @@ export function usePlayChat({
   isSpectatorUser,
   storytellerName,
   storytellerUserId,
+  storytellerIds,
   currentUserId,
   roomMembers,
   allowedPeerPrivateUserIds,
@@ -174,6 +175,7 @@ export function usePlayChat({
 
     if (isSpectatorUser.value) {
       return activeTabId === 'storyteller-direct'
+        || storytellerIds.value.includes(peerThreadRecipientIdFromTabId(activeTabId))
     }
 
     if (isStorytellerUser.value && activeTabId === 'private') {
@@ -687,12 +689,8 @@ export function usePlayChat({
 
     const senderId = Number(message.sender_id)
     const ownUserId = currentUserNumericId()
-    const roomStorytellerId = storytellerNumericId()
     const isOwnMessage = Number.isFinite(senderId) && senderId > 0 && ownUserId !== null && senderId === ownUserId
-    const isStorytellerMessage = Number.isFinite(senderId)
-      && senderId > 0
-      && roomStorytellerId !== null
-      && senderId === roomStorytellerId
+    const isStorytellerMessage = storytellerIds.value.includes(senderId)
 
     const author = isOwnMessage
       ? 'Вы'
@@ -753,10 +751,8 @@ export function usePlayChat({
     }
 
     const source = String(options?.source ?? 'live').trim().toLowerCase() || 'live'
-    const messageInvolvesStoryteller = roomStorytellerId !== null
-      && ((Number.isFinite(senderId) && senderId === roomStorytellerId)
-        || (Number.isFinite(recipientId) && recipientId === roomStorytellerId))
     const counterpartId = isOwnMessage ? recipientId : senderId
+    const messageInvolvesStoryteller = isStorytellerUser.value ? involvesOwnUser : counterpartId === roomStorytellerId
     const counterpartLabel = isOwnMessage ? '' : String(message.author ?? '').trim()
 
     let targetTab = isStorytellerUser.value ? 'private' : 'storyteller-direct'

@@ -3,6 +3,7 @@ import { getEchoClient } from '../client'
 function noop() {}
 
 const ROOM_NIGHT_INFO_EVENT_NAME = '.room.night-info.sent'
+const ROOM_NOMINATION_EVENT_NAME = '.room.nomination.updated'
 
 function normalizeCallback(callback) {
   return typeof callback === 'function' ? callback : noop
@@ -27,6 +28,7 @@ export function ensureUserNightInfoChannel({
   userId,
   currentChannelName = '',
   onNightInfo,
+  onNomination,
   onError,
 }) {
   const echo = getEchoClient()
@@ -64,6 +66,7 @@ export function ensureUserNightInfoChannel({
     const binding = channel.listen(ROOM_NIGHT_INFO_EVENT_NAME, (event) => {
       handleNightInfo(event)
     })
+    channel.listen(ROOM_NOMINATION_EVENT_NAME, normalizeCallback(onNomination))
 
     binding.error(() => {
       handleError()

@@ -1,4 +1,5 @@
 <script setup>
+import NightInfoHints from '@/components/NightInfoHints.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import Token from '@/components/Token.vue'
 import { getTableSeatNumber } from '@/lib/tableSeatNumber'
@@ -6,6 +7,7 @@ import { useNightStatements, shouldInsertNightBreak } from '@/features/play/useN
 import RoleSelectModal from '@/components/RoleSelectModal.vue'
 
 const props = defineProps({
+  storytellerHints: { type: Array, default: () => [] },
   visible: {
     type: Boolean,
     default: true,
@@ -316,6 +318,7 @@ const historyEntries = computed(() => {
       return {
         id: String(entry.id ?? `history-entry-${index}`),
         senderLabel,
+        senderIsStoryteller: entry.sender_is_storyteller,
         senderId: Number.isInteger(senderId) && senderId > 0 ? senderId : 0,
         messages,
       }
@@ -658,7 +661,7 @@ function historyEntryClass(entry) {
   const senderId = Number(entry?.senderId ?? 0)
   const classNames = []
 
-  if (senderId > 0 && senderId === Number(props.storytellerUserId ?? 0)) {
+  if (entry.senderIsStoryteller ?? (senderId > 0 && senderId === Number(props.storytellerUserId ?? 0))) {
     classNames.push('is-storyteller')
   }
 
@@ -756,6 +759,7 @@ defineExpose({
           </header>
 
           <div class="wake-info-modal-body">
+            <NightInfoHints :hints="storytellerHints" />
             <div v-if="historyEntries.length > 0" class="night-info-exchange-history-panel">
               <div class="wake-info-section-head night-info-exchange-section-head">
                 <h4>История</h4>

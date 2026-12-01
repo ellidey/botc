@@ -29,6 +29,12 @@ const createModalOpen = ref(false)
 const creatingRoom = ref(false)
 const createError = ref('')
 const joiningRoomId = ref('')
+const tableAccessMessage = computed(() => {
+  if (route.query.tableAccess === 'banned') return 'Один из рассказчиков добавил вас в банлист.'
+  if (route.query.tableAccess === 'kicked') return 'Рассказчик удалил вас из комнаты.'
+  if (route.query.tableAccess === 'removed') return 'Вы больше не состоите в этой комнате.'
+  return ''
+})
 
 const filters = [
   { id: 'all', label: 'Все комнаты' },
@@ -260,6 +266,8 @@ onBeforeUnmount(() => window.clearInterval(refreshTimer))
           <img class="games-search-art-image" :src="gameSearchArt" alt="">
         </div>
       </section>
+
+      <p v-if="tableAccessMessage" class="room-access-message" role="status">{{ tableAccessMessage }}</p>
 
       <section v-if="isAuthenticated && (activeRoomLoading || activeRoom || activeRoomError)" class="current-game-panel">
         <span class="current-game-icon"><i class="ri-door-open-line" aria-hidden="true"></i></span>

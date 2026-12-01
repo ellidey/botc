@@ -167,6 +167,7 @@ export function usePlayBluffs(characters, options = {}) {
 
   return {
     roleModalOpen,
+    activeBluffSlot,
     selectedRoleId,
     bluffRoleIds,
     bluffDisplaySlots,

@@ -1,8 +1,12 @@
 <script setup>
 import AnimatedContent from '@/components/AnimatedContent.vue'
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { soundVolumePercentToGain } from '@/lib/sound'
+import apiClient from '@/lib/api'
+import defaultAvatarImage from '@/assets/image/avatar.png'
+import lightDefaultAvatarImage from '@/assets/image/avatar-white.png'
+import { useAuthStore } from '@/stores/auth'
 import { useThemeStore } from '@/stores/theme'
 import { HOTKEY_ACTION_IDS, useSettingsStore } from '@/stores/settings'
 
@@ -23,6 +27,42 @@ const {
 } = storeToRefs(settingsStore)
 
 const activeTab = ref('general')
+const authStore = useAuthStore()
+const bans = ref([])
+const bansLoading = ref(false)
+const bansError = ref('')
+const unbanningUserId = ref(null)
+const defaultBanAvatar = computed(() => themeStore.activeTheme.mode === 'light' ? lightDefaultAvatarImage : defaultAvatarImage)
+
+async function loadBans() {
+  bansLoading.value = true
+  bansError.value = ''
+  try {
+    const { data } = await apiClient.get('/me/table-bans')
+    bans.value = data.data
+  } catch {
+    bansError.value = 'Не удалось загрузить банлист.'
+  } finally {
+    bansLoading.value = false
+  }
+}
+
+async function unbanUser(userId) {
+  unbanningUserId.value = userId
+  bansError.value = ''
+  try {
+    await apiClient.delete(`/me/table-bans/${userId}`)
+    bans.value = bans.value.filter(user => user.id !== userId)
+  } catch {
+    bansError.value = 'Не удалось снять бан.'
+  } finally {
+    unbanningUserId.value = null
+  }
+}
+
+watch(activeTab, (tab) => {
+  if (tab === 'bans' && !bansLoading.value) void loadBans()
+})
 const capturingHotkeyActionId = ref('')
 
 const hotkeyActions = [
@@ -319,6 +359,17 @@ onBeforeUnmount(() => {
           >
             Горячие клавиши
           </button>
+          <button
+            v-if="authStore.isAuthenticated"
+            class="settings-tab ui-tab"
+            type="button"
+            role="tab"
+            :class="{ 'is-active': activeTab === 'bans' }"
+            :aria-selected="activeTab === 'bans'"
+            @click="activeTab = 'bans'"
+          >
+            Банлист
+          </button>
         </div>
 
         <button type="button" class="settings-modal-close" aria-label="Закрыть настройки" @click="closeModal">
@@ -505,6 +556,27 @@ onBeforeUnmount(() => {
               <input v-model="chatCompact" type="checkbox" />
               <span>Компактный режим сообщений</span>
             </label>
+          </section>
+
+          <section v-else-if="activeTab === 'bans'" class="settings-pane settings-bans-pane">
+            <p class="settings-bans-note">Эти пользователи не могут присоединяться к играм, где вы рассказчик.</p>
+            <p v-if="bansError" class="settings-bans-error" role="alert">{{ bansError }}</p>
+            <p v-if="bansLoading" class="settings-bans-note" role="status">Загружаем банлист…</p>
+            <p v-else-if="!bans.length && !bansError" class="settings-bans-note">Банлист пуст.</p>
+            <ul v-else class="settings-bans-list">
+              <li v-for="user in bans" :key="user.id" class="settings-ban">
+                <img :src="user.avatar || defaultBanAvatar" alt="" />
+                <strong>{{ user.name }}</strong>
+                <button
+                  class="settings-hotkeys-reset"
+                  type="button"
+                  :disabled="unbanningUserId !== null"
+                  @click="unbanUser(user.id)"
+                >
+                  {{ unbanningUserId === user.id ? 'Снимаем бан…' : 'Снять бан' }}
+                </button>
+              </li>
+            </ul>
           </section>
 
           <section v-else class="settings-pane settings-hotkeys-pane">

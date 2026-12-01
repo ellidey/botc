@@ -85,6 +85,34 @@ class Room extends Model
         $this->writeNormalizedTableState($this->normalizeTableState($value));
     }
 
+    public function getSetupOutsiderCountAttribute(): ?int
+    {
+        return array_column($this->table_state, 'setup_outsider_count')[0] ?? null;
+    }
+
+    public function hasSecretNomination(): bool
+    {
+        return (bool) ($this->nomination_state['process']['secret_ballot'] ?? false);
+    }
+
+    /** @param  list<array<string, mixed>>  $tableState */
+    public function hideSecretDeadVotes(array $tableState, ?int $viewerSeatId = null): array
+    {
+        if (! $this->hasSecretNomination()) {
+            return $tableState;
+        }
+
+        $spentBeforeVote = $this->nomination_state['dead_vote_used_seat_ids_snapshot'] ?? [];
+        foreach ($tableState as &$seat) {
+            if ($seat['id'] !== $viewerSeatId) {
+                $seat['is_vote_used'] = in_array($seat['id'], $spentBeforeVote, true);
+            }
+        }
+        unset($seat);
+
+        return $tableState;
+    }
+
     /**
      * Legacy accessor for seat ids list.
      *
@@ -135,6 +163,10 @@ class Room extends Model
             ];
         }
 
+        $setupOutsiderCount = $this->setup_outsider_count;
+        if ($nextState !== [] && $setupOutsiderCount !== null && array_column($nextState, 'setup_outsider_count') === []) {
+            $nextState[0]['setup_outsider_count'] = $setupOutsiderCount;
+        }
         $this->writeNormalizedTableState($nextState);
     }
 
@@ -322,6 +354,9 @@ class Room extends Model
                     'victory_presentation_dismissed' => (bool) ($payload['victory_presentation_dismissed'] ?? false),
                     'reminder_tokens' => $this->normalizeReminderTokens($payload['reminder_tokens'] ?? []),
                 ];
+                if (isset($payload['setup_outsider_count'])) {
+                    $normalizedSeatsById[$seatId]['setup_outsider_count'] = (int) $payload['setup_outsider_count'];
+                }
             }
         }
 
@@ -572,6 +607,11 @@ class Room extends Model
     public function users(): HasMany
     {
         return $this->hasMany(User::class, 'room_id');
+    }
+
+    public function storytellers(): HasMany
+    {
+        return $this->users()->where('table_seat', 'storyteller');
     }
 
     /**

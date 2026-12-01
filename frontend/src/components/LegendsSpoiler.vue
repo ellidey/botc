@@ -28,9 +28,14 @@ const props = defineProps({
     type: Boolean,
     default: false,
   },
+  voteLegendId: {
+    type: Number,
+    default: null,
+  },
+  canStartVote: Boolean,
 })
 
-const emit = defineEmits(['toggle', 'open-picker', 'remove-legend', 'deal-roles'])
+const emit = defineEmits(['toggle', 'open-picker', 'remove-legend', 'deal-roles', 'start-vote'])
 
 const spoilerElement = ref(null)
 const legendMenuElement = ref(null)
@@ -182,6 +187,13 @@ function handleRemoveLegend(legendId) {
   closeLegendMenu()
 }
 
+function handleStartVote() {
+  if (!props.canManage || props.submitting || !props.canStartVote) return
+
+  closeLegendMenu()
+  emit('start-vote')
+}
+
 function canShowDealRolesAction(legendId) {
   const normalizedLegendId = Number(legendId)
   if (!Number.isInteger(normalizedLegendId) || normalizedLegendId < 1) {
@@ -301,6 +313,17 @@ onBeforeUnmount(() => {
                   >
                     <i class="ri-send-plane-2-line" aria-hidden="true"></i>
                     <span>Раздать роли</span>
+                  </button>
+                  <button
+                    v-if="legend.id === voteLegendId"
+                    class="legend-context-action legend-context-action--deal"
+                    type="button"
+                    role="menuitem"
+                    :disabled="submitting || !canStartVote"
+                    @click.stop="handleStartVote"
+                  >
+                    <i class="ri-checkbox-circle-line" aria-hidden="true"></i>
+                    <span>Начать голосование</span>
                   </button>
                   <button
                     class="legend-context-action legend-context-action--remove"

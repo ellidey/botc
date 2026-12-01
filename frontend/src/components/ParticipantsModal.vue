@@ -2,9 +2,11 @@
 import { computed, onBeforeUnmount, onMounted } from 'vue'
 import defaultAvatarImage from '@/assets/image/avatar.png'
 import lightDefaultAvatarImage from '@/assets/image/avatar-white.png'
+import { getTableSeatNumber } from '@/lib/tableSeatNumber'
 import { useThemeStore } from '@/stores/theme'
 
 const props = defineProps({
+  seatIds: { type: Array, default: () => [] },
   members: {
     type: Array,
     default: () => [],
@@ -35,7 +37,7 @@ function seatOrder(tableSeat) {
   if (value === 'storyteller') return -1
 
   const number = extractSeatNumber(value)
-  if (number !== null) return number
+  if (number !== null) return getTableSeatNumber(props.seatIds, number)
 
   return Number.MAX_SAFE_INTEGER
 }
@@ -50,7 +52,7 @@ function formatSeatLabel(tableSeat) {
 
   const number = extractSeatNumber(value)
   if (number !== null) {
-    return `Место ${number}`
+    return `Место ${getTableSeatNumber(props.seatIds, number)}`
   }
 
   return 'Зритель'

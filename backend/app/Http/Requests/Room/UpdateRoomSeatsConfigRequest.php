@@ -22,8 +22,9 @@ class UpdateRoomSeatsConfigRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'table_seat_ids' => ['required', 'array', 'max:20'],
+            'table_seat_ids' => ['present', 'array', 'max:20'],
             'table_seat_ids.*' => ['integer', 'min:1', 'max:20', 'distinct'],
+            'remove_seat_id' => ['sometimes', 'integer', 'min:1', 'max:20'],
         ];
     }
 
@@ -35,7 +36,7 @@ class UpdateRoomSeatsConfigRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'table_seat_ids.required' => 'Поле :attribute обязательно для заполнения.',
+            'table_seat_ids.present' => 'Поле :attribute должно присутствовать в запросе.',
             'table_seat_ids.array' => 'Поле :attribute должно быть массивом.',
             'table_seat_ids.max' => 'Поле :attribute не должно содержать больше :max элементов.',
             'table_seat_ids.*.integer' => 'Каждое значение поля :attribute должно быть целым числом.',

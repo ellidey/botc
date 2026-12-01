@@ -1,6 +1,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import Token from '@/components/Token.vue'
+import { getTableSeatNumber } from '@/lib/tableSeatNumber'
 import { useNightStatements, shouldInsertNightBreak } from '@/features/play/useNightStatements'
 import RoleSelectModal from '@/components/RoleSelectModal.vue'
 
@@ -138,7 +139,7 @@ const wakeTargetLabel = computed(() => {
   }
 
   const seatId = normalizedSeatId.value
-  return seatId ? `Место ${seatId}` : ''
+  return seatId ? `Место ${getTableSeatNumber(props.seatIds, seatId)}` : ''
 })
 
 const wakeModalTitle = computed(() => {
@@ -214,12 +215,11 @@ const wakeSeatEntries = computed(() =>
   (Array.isArray(props.seatIds) ? props.seatIds : [])
     .map((value) => Number(value))
     .filter((value) => Number.isInteger(value) && value > 0)
-    .sort((left, right) => left - right)
     .map((seatId) => {
       const member = props.members.find((entry) => extractSeatNumber(entry?.table_seat) === seatId) ?? null
       const roleId = normalizeRoleSelectionId(props.seatRoleIds?.[seatId])
       const role = roleId ? wakeRoleMap.value.get(roleId) ?? null : null
-      const label = String(member?.name ?? '').trim() || `Место ${seatId}`
+      const label = String(member?.name ?? '').trim() || `Место ${getTableSeatNumber(props.seatIds, seatId)}`
 
       return {
         seatId,
@@ -464,7 +464,7 @@ function appendSeatCard(seatEntry, tone = '') {
 
   appendSequenceCard({
     kind: 'action',
-    label: String(seatEntry.label ?? '').trim() || `Место ${seatEntry.seatId}`,
+    label: String(seatEntry.label ?? '').trim() || `Место ${getTableSeatNumber(props.seatIds, seatEntry.seatId)}`,
     icon: 'ri-user-3-line',
     tone: String(tone ?? '').trim(),
     lineBreak: false,

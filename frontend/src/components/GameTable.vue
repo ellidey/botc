@@ -1,5 +1,6 @@
 ﻿<script setup>
 import { getTableGeometry } from '@/lib/tableGeometry'
+import { getTableSeatNumber } from '@/lib/tableSeatNumber'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import HandRaiseIcon from '@/components/HandRaiseIcon.vue'
 import NightInfoEyeSlashIcon from '@/components/NightInfoEyeSlashIcon.vue'
@@ -74,6 +75,11 @@ const props = defineProps({
     type: Boolean,
     default: false,
   },
+  seatSettingsActive: Boolean,
+  seatSwapError: {
+    type: String,
+    default: '',
+  },
   currentUserId: {
     type: Number,
     default: 0,
@@ -114,6 +120,10 @@ const props = defineProps({
     type: Array,
     default: () => [],
   },
+  bansheeAbilitySeatIds: {
+    type: Array,
+    default: () => [],
+  },
   raisedHandUserIds: {
     type: Array,
     default: () => [],
@@ -121,6 +131,10 @@ const props = defineProps({
   nominationState: {
     type: Object,
     default: null,
+  },
+  boomdandyVoteError: {
+    type: String,
+    default: '',
   },
   persistentMarkedSeatIds: {
     type: Array,
@@ -143,6 +157,10 @@ const props = defineProps({
 const emit = defineEmits([
   'take-seat',
   'remove-seat',
+  'swap-seat-players',
+  'add-seat',
+  'clear-empty-seats',
+  'close-seat-settings',
   'occupied-seat-action',
   'seat-token-click',
   'grimoire-reveal-seat',
@@ -151,6 +169,7 @@ const emit = defineEmits([
   'nomination-process-start',
   'nomination-mark',
   'nomination-close',
+  'boomdandy-vote',
   'toggle-raised-hand',
   'dead-vote-used',
   'reminder-add',
@@ -164,6 +183,10 @@ let tableResizeObserver
 const tableGeometry = computed(() => getTableGeometry(tableDimensions.value.width, tableDimensions.value.height, tableSeats.value.length))
 const seatContextMenuRef = ref(null)
 const seatContextMenu = ref(null)
+const draggedSeatId = ref(null)
+const seatDropTargetId = ref(null)
+const seatDragPreview = ref(null)
+let seatDragStart = null
 const nominationSelectionSourceSeatId = ref(null)
 const activeNomination = ref(null)
 const nominationCountdownSeconds = ref(0)
@@ -293,7 +316,7 @@ function clearRoleDealAnimation() {
   }
 }
 
-const configuredSeatIds = computed(() => normalizeSeatIds(props.seatIds))
+const configuredSeatIds = computed(() => normalizeSeatIdsPreserveOrder(props.seatIds))
 
 const occupiedSeatNumbers = computed(() => {
   const seatNumbers = []
@@ -320,7 +343,7 @@ const renderedSeatIds = computed(() => {
     seenSeatIds.add(seatId)
   })
 
-  return mergedSeatIds.sort((left, right) => left - right)
+  return mergedSeatIds
 })
 
 const renderedSeatCount = computed(() => renderedSeatIds.value.length)
@@ -333,6 +356,7 @@ const currentUserSeatNumber = computed(() => extractSeatNumber(props.currentUser
 const neighborSeatIdSet = computed(() => new Set(normalizeSeatIds(props.neighborSeatIds)))
 const deadSeatIdSet = computed(() => new Set(normalizeSeatIds(props.deadSeatIds)))
 const deadVoteUsedSeatIdSet = computed(() => new Set(normalizeSeatIds(props.deadVoteUsedSeatIds)))
+const bansheeAbilitySeatIdSet = computed(() => new Set(normalizeSeatIds(props.bansheeAbilitySeatIds)))
 const raisedHandUserIdSet = computed(() => new Set(normalizeUserIds(props.raisedHandUserIds)))
 const nightInfoSeatStateMap = computed(() => {
   const source = props.nightInfoSeatStates && typeof props.nightInfoSeatStates === 'object'
@@ -414,6 +438,86 @@ const nominationParticipantSeatIds = computed(() => {
 })
 
 const nominationCountdownActive = computed(() => nominationCountdownSeconds.value > 0)
+const boomdandyRound = computed(() => props.nominationState?.type === 'boomdandy' ? props.nominationState : null)
+const boomdandyCountdown = ref(0)
+const boomdandyFinished = computed(() => Boolean(boomdandyRound.value?.ends_at) && boomdandyCountdown.value === 0)
+const boomdandyTargets = computed(() => new Set(boomdandyRound.value?.target_seat_ids ?? []))
+const boomdandyResult = computed(() => {
+  const counts = new Map()
+  for (const vote of Object.values(boomdandyRound.value?.votes ?? {})) {
+    const target = vote.target_seat_id
+    counts.set(target, (counts.get(target) ?? 0) + 1)
+  }
+  const votes = Math.max(0, ...counts.values())
+  const winners = [...counts].filter(([, count]) => count === votes).map(([seatId]) => seatId)
+  return { votes, winners: new Set(winners) }
+})
+const boomdandySelectedSeatId = computed(() => boomdandyVoteForSeat(currentUserSeatNumber.value))
+const boomdandyCenterNames = computed(() => {
+  if (boomdandyFinished.value) {
+    return [...boomdandyResult.value.winners].sort((a, b) => a - b).map(seatLabel)
+  }
+  if (boomdandyRound.value && !boomdandyCountdown.value && boomdandySelectedSeatId.value !== null) {
+    return [seatLabel(boomdandySelectedSeatId.value)]
+  }
+  return []
+})
+
+watch(() => boomdandyRound.value?.ends_at, (endsAt, previous, onCleanup) => {
+  const deadline = Date.parse(endsAt)
+  if (!Number.isFinite(deadline)) {
+    boomdandyCountdown.value = 0
+    return
+  }
+  const serverNow = Date.parse(boomdandyRound.value.server_now)
+  const localDeadline = Date.now() + deadline - (Number.isFinite(serverNow) ? serverNow : Date.now())
+  const updateCountdown = () => {
+    boomdandyCountdown.value = Math.max(0, Math.ceil((localDeadline - Date.now()) / 1000))
+  }
+  updateCountdown()
+  if (!boomdandyCountdown.value) return
+
+  const timer = window.setInterval(() => {
+    updateCountdown()
+    if (!boomdandyCountdown.value) window.clearInterval(timer)
+  }, 50)
+  onCleanup(() => window.clearInterval(timer))
+}, { immediate: true })
+
+function boomdandyVoteForSeat(seatId) {
+  const vote = boomdandyRound.value?.votes?.[seatMember(seatId)?.id]
+  return vote?.seat_id === seatId ? vote.target_seat_id : null
+}
+
+function canTargetBoomdandySeat(seatId) {
+  return boomdandyRound.value && !boomdandyFinished.value
+    && boomdandyTargets.value.has(seatId)
+}
+
+function boomdandyPointerStyle(seat) {
+  const target = tableSeatById.value.get(boomdandyVoteForSeat(seat.id))
+  const x = target && target.id !== seat.id ? target.x - seat.x : seat.x
+  const y = target && target.id !== seat.id ? target.y - seat.y : seat.y
+  return {
+    '--pointing-angle': `${Math.atan2(y, x) * 180 / Math.PI + 90}deg`,
+  }
+}
+
+function canOpenBoomdandyVote(seatId) {
+  return props.canManageSeats && !props.seatSettingsActive && !props.managingSeats && !props.nominationSyncing
+    && !props.nominationState && !props.grimoireRevealState && !props.wakeSeatPickActive
+    && seatTokenRole(seatId)?.id === 'boomdandy'
+}
+
+function handleRoleTokenContextMenu(event, seatId) {
+  if (!canOpenBoomdandyVote(seatId)) return
+  event.preventDefault()
+  openSeatContextMenu(event, seatId, [
+    { key: 'boomdandy-vote', label: 'Начать голосование', icon: 'ri-checkbox-circle-line' },
+    ...seatContextMenuItems(seatId),
+  ])
+}
+
 const nominationRequiredVotes = computed(() => Math.max(0, Math.ceil(Number(renderedSeatCount.value ?? 0) / 2)))
 const currentUserCanToggleNominationHand = computed(
   () => nominationActive.value && currentUserSeatNumber.value !== null,
@@ -610,12 +714,14 @@ function recordNominationSweepSeatVoteMarker(seatId) {
   }
 
   const nextMarkers = { ...(nominationSweepSeatVoteMarkers.value ?? {}) }
-  const canCountDeadVote = !isSeatDead(normalizedSeatId) || !isSeatDeadVoteUsedForCurrentNomination(normalizedSeatId)
+  const bansheeVote = isSeatDead(normalizedSeatId) && isBansheeWithAbility(normalizedSeatId)
+  const canCountDeadVote = bansheeVote || !isSeatDead(normalizedSeatId) || !isSeatDeadVoteUsedForCurrentNomination(normalizedSeatId)
   if (isSeatRaisedHandVisible(normalizedSeatId) && canCountDeadVote) {
-    const nextOrder = Number(nominationSweepVoteCounter.value ?? 0) + 1
+    const voteWeight = seatVoteWeight(normalizedSeatId)
+    const nextOrder = Number(nominationSweepVoteCounter.value ?? 0) + voteWeight
     nominationSweepVoteCounter.value = nextOrder
     nextMarkers[normalizedSeatId] = { type: 'vote', order: nextOrder }
-    if (props.canManageSeats && isSeatDead(normalizedSeatId) && !isSeatDeadVoteUsed(normalizedSeatId)) {
+    if (props.canManageSeats && isSeatDead(normalizedSeatId) && !bansheeVote && !isSeatDeadVoteUsed(normalizedSeatId)) {
       emit('dead-vote-used', normalizedSeatId)
     }
   } else {
@@ -676,9 +782,10 @@ function rebuildNominationSweepSeatVoteMarkersFromSequence(sweepSequence, proces
       continue
     }
 
-    const canCountDeadVote = !isSeatDead(stepSeatId) || !isSeatDeadVoteUsedForCurrentNomination(stepSeatId)
+    const bansheeVote = isSeatDead(stepSeatId) && isBansheeWithAbility(stepSeatId)
+    const canCountDeadVote = bansheeVote || !isSeatDead(stepSeatId) || !isSeatDeadVoteUsedForCurrentNomination(stepSeatId)
     if (isSeatRaisedHandVisible(stepSeatId) && canCountDeadVote) {
-      voteOrder += 1
+      voteOrder += seatVoteWeight(stepSeatId)
       nextMarkers[stepSeatId] = { type: 'vote', order: voteOrder }
     } else {
       nextMarkers[stepSeatId] = { type: 'miss' }
@@ -699,6 +806,27 @@ function nominationSweepMarkerTriggerOffsetMs(stepMs, transitionMs) {
 function seatTokenRole(seatId) {
   const role = props.seatTokenRoles?.[seatId]
   return role && typeof role === 'object' ? role : null
+}
+
+function isBansheeWithAbility(seatId) {
+  if (bansheeAbilitySeatIdSet.value.has(Number(seatId))) return true
+  if (!props.canManageSeats) return false
+
+  const role = seatTokenRole(seatId)
+  const roleId = String(role?.id ?? role?.code ?? '').trim().toLowerCase()
+  if (roleId !== 'banshee') return false
+
+  return reminderTokensForSeat(seatId).some((token) => (
+    String(token?.label ?? '').trim().toLocaleLowerCase('ru') === 'есть способность'
+  ))
+}
+
+function isDeadBansheeWithAbility(seatId) {
+  return isSeatDead(seatId) && isBansheeWithAbility(seatId)
+}
+
+function seatVoteWeight(seatId) {
+  return isSeatDead(seatId) && isBansheeWithAbility(seatId) ? 2 : 1
 }
 
 function isGrimoireSeatRevealed(seatId) {
@@ -920,12 +1048,13 @@ function seatTokenOrderLabel(seatId) {
 }
 
 function seatTokenAriaLabel(seatId) {
+  const seatNumber = getTableSeatNumber(renderedSeatIds.value, seatId)
   const roleName = String(seatTokenRole(seatId)?.name ?? '').trim()
   if (roleName) {
-    return `Роль места ${seatId}: ${roleName}. Изменить роль`
+    return `Роль места ${seatNumber}: ${roleName}. Изменить роль`
   }
 
-  return `Выбрать роль для места ${seatId}`
+  return `Выбрать роль для места ${seatNumber}`
 }
 
 function seatLabel(seatId) {
@@ -933,7 +1062,7 @@ function seatLabel(seatId) {
   const memberName = String(member?.name ?? '').trim()
   if (memberName) return memberName
 
-  return `Место ${seatId}`
+  return `Место ${getTableSeatNumber(renderedSeatIds.value, seatId)}`
 }
 
 function isSeatOccupied(seatId) {
@@ -961,8 +1090,10 @@ function canStartNominationFromSeat(seatId) {
   const normalizedSeatId = normalizeSeatId(seatId)
   return (
     props.canManageSeats &&
+    !props.seatSettingsActive &&
     !props.managingSeats &&
     !nominationActive.value &&
+    !boomdandyRound.value &&
     normalizedSeatId !== null &&
     tableSeatById.value.has(normalizedSeatId)
   )
@@ -1150,24 +1281,10 @@ function grimoireTokenDelayMs(seatId) {
 function seatRaisedHandStyle(seat) {
   const x = Number(seat?.x ?? 0)
   const y = Number(seat?.y ?? 0)
-  const vectorLength = Math.hypot(x, y) || 1
-  const raisedHandKind = seatRaisedHandDisplay(seat?.id).kind
-  const tokenCenterOffset = Math.max(0, tableGeometry.value.playerOrbit - tableGeometry.value.tokenOrbit)
-  const inwardDistance = raisedHandKind === 'miss'
-    ? tokenCenterOffset
-    : (nominationActive.value ? tokenCenterOffset : 185)
-  const inwardX = (-x / vectorLength) * inwardDistance
-  const inwardY = (-y / vectorLength) * inwardDistance
   const inwardAngleDegrees = (Math.atan2(-y, -x) * 180) / Math.PI
 
   return {
-    '--raised-hand-offset-x': `${inwardX.toFixed(2)}px`,
-    '--raised-hand-offset-y': `${inwardY.toFixed(2)}px`,
-    '--raised-hand-offset-x-start': `${(inwardX * (raisedHandKind === 'miss' ? 1 : 0.88)).toFixed(2)}px`,
-    '--raised-hand-offset-y-start': `${(inwardY * (raisedHandKind === 'miss' ? 1 : 0.88)).toFixed(2)}px`,
     '--raised-hand-rotation': `${(inwardAngleDegrees + 90).toFixed(2)}deg`,
-    '--raised-hand-rotation-start': `${(inwardAngleDegrees + (raisedHandKind === 'miss' ? 90 : 96)).toFixed(2)}deg`,
-    '--raised-hand-content-rotation': `${(-(inwardAngleDegrees + 90)).toFixed(2)}deg`,
   }
 }
 
@@ -1255,7 +1372,7 @@ function isSeatClickable(seatId) {
     props.canTakeSeat &&
     !props.takingSeat &&
     configuredSeatIdSet.value.has(seatId) &&
-    seatId <= MAX_SELECTABLE_TABLE_SEAT_COUNT &&
+    getTableSeatNumber(configuredSeatIds.value, seatId) <= MAX_SELECTABLE_TABLE_SEAT_COUNT &&
     !isSeatOccupied(seatId)
   )
 }
@@ -1361,7 +1478,57 @@ function seatContextMenuItems(seatId) {
 }
 
 function canOpenSeatContextMenu(seatId) {
-  return seatContextMenuItems(seatId).length > 0
+  return !props.seatSettingsActive && seatContextMenuItems(seatId).length > 0
+}
+
+function startSeatDrag(event, seatId) {
+  if (!props.seatSettingsActive || props.managingSeats || !event.isPrimary || event.button !== 0) return
+
+  event.preventDefault()
+  event.currentTarget.setPointerCapture(event.pointerId)
+  seatDragStart = { seatId, pointerId: event.pointerId, x: event.clientX, y: event.clientY }
+}
+
+function seatDragTarget(event) {
+  for (const element of document.elementsFromPoint(event.clientX, event.clientY)) {
+    const target = element.closest('[data-seat-drag-label], [data-seat-drop-avatar]')
+    if (!target || !tableCanvasRef.value?.contains(target)) continue
+
+    const seatId = normalizeSeatId(target.dataset.seatDragLabel ?? target.dataset.seatDropAvatar)
+    return seatId !== draggedSeatId.value ? seatId : null
+  }
+  return null
+}
+
+function moveSeatDrag(event) {
+  if (seatDragStart?.pointerId !== event.pointerId || !props.seatSettingsActive || props.managingSeats) return
+
+  if (draggedSeatId.value === null) {
+    const distance = Math.hypot(event.clientX - seatDragStart.x, event.clientY - seatDragStart.y)
+    if (distance < 6) return
+    draggedSeatId.value = seatDragStart.seatId
+  }
+
+  seatDragPreview.value = { x: event.clientX, y: event.clientY }
+  seatDropTargetId.value = seatDragTarget(event)
+}
+
+function clearSeatDrag() {
+  seatDragStart = null
+  draggedSeatId.value = null
+  seatDropTargetId.value = null
+  seatDragPreview.value = null
+}
+
+function dropSeatPlayer(event) {
+  if (seatDragStart?.pointerId !== event.pointerId) return
+
+  const fromSeatId = draggedSeatId.value
+  const toSeatId = fromSeatId !== null ? seatDragTarget(event) : null
+  clearSeatDrag()
+  if (fromSeatId !== null && toSeatId !== null && props.seatSettingsActive && !props.managingSeats) {
+    emit('swap-seat-players', { fromSeatId, toSeatId })
+  }
 }
 
 function closeSeatContextMenu() {
@@ -1372,8 +1539,7 @@ function clampMenuPosition(value, min, max) {
   return Math.min(Math.max(value, min), max)
 }
 
-function openSeatContextMenu(event, seatId) {
-  const items = seatContextMenuItems(seatId)
+function openSeatContextMenu(event, seatId, items = seatContextMenuItems(seatId)) {
   if (items.length === 0) {
     closeSeatContextMenu()
     return
@@ -1429,7 +1595,7 @@ function openSeatContextMenu(event, seatId) {
 
 function stopNominationSyncTicker() {
   if (nominationSyncTickIntervalId !== null) {
-    window.clearInterval(nominationSyncTickIntervalId)
+    window.cancelAnimationFrame(nominationSyncTickIntervalId)
     nominationSyncTickIntervalId = null
   }
 }
@@ -1498,7 +1664,7 @@ function clearNominationRuntimeStateOnly() {
 function applyNominationRuntimeFromSyncedState(options = {}) {
   const { resyncClock = true } = options
   const syncedNomination = props.nominationState
-  if (!syncedNomination || typeof syncedNomination !== 'object') {
+  if (!syncedNomination || typeof syncedNomination !== 'object' || syncedNomination.type === 'boomdandy') {
     nominationSelectionSourceSeatId.value = null
     activeNomination.value = null
     nominationMarkedSeatIds.value = []
@@ -1619,6 +1785,31 @@ function applyNominationRuntimeFromSyncedState(options = {}) {
       rebuildNominationSweepSeatVoteMarkersFromSequence(sweepSequence, triggeredStepIndex)
       nominationSyncSweepMarkerStepIndex.value =
         triggeredStepIndex >= 0 ? clampNumber(triggeredStepIndex, 0, sweepSequence.length - 1) : null
+    } else {
+      const triggeredStepIndex = Math.floor((elapsedSweepMs - sweepMarkerTriggerMs) / sweepStepMs)
+      const targetStepIndex = triggeredStepIndex >= 0
+        ? clampNumber(triggeredStepIndex, 0, sweepSequence.length - 1)
+        : -1
+      const lastProcessedStepIndex = Number.isInteger(nominationSyncSweepMarkerStepIndex.value)
+        ? nominationSyncSweepMarkerStepIndex.value
+        : -1
+
+      if (targetStepIndex > lastProcessedStepIndex) {
+        let lastSeatWithMarker = null
+        for (let index = lastProcessedStepIndex + 1; index <= targetStepIndex; index += 1) {
+          if (!shouldApplyNominationSweepMarkerAtStep(sweepSequence, index)) continue
+
+          const seatId = Number(sweepSequence[index]?.seatId ?? 0)
+          if (recordNominationSweepSeatVoteMarker(seatId)) {
+            lastSeatWithMarker = seatId
+          }
+        }
+
+        if (lastSeatWithMarker !== null) {
+          playNominationSweepClockForSeat(lastSeatWithMarker)
+        }
+        nominationSyncSweepMarkerStepIndex.value = targetStepIndex
+      }
     }
 
     const stepIndex = Math.floor(elapsedSweepMs / sweepStepMs)
@@ -1642,8 +1833,9 @@ function applyNominationRuntimeFromSyncedState(options = {}) {
         const previousStep = sweepSequence[safeStepIndex - 1]
         const transitionProgress =
           sweepTransitionMs > 0 ? clampNumber(stepOffsetMs / sweepTransitionMs, 0, 1) : 1
+        const easedTransitionProgress = 1 - ((1 - transitionProgress) ** 3)
         rotationDegrees =
-          previousStep.rotation + ((currentStep.rotation - previousStep.rotation) * transitionProgress)
+          previousStep.rotation + ((currentStep.rotation - previousStep.rotation) * easedTransitionProgress)
       }
 
       nominationSweepRunning.value = true
@@ -1652,14 +1844,6 @@ function applyNominationRuntimeFromSyncedState(options = {}) {
 
       if (nominationSyncSweepStepIndex.value !== safeStepIndex) {
         nominationSyncSweepStepIndex.value = safeStepIndex
-      }
-
-      const markerReady = stepOffsetMs >= sweepMarkerTriggerMs
-      if (markerReady && nominationSyncSweepMarkerStepIndex.value !== safeStepIndex) {
-        nominationSyncSweepMarkerStepIndex.value = safeStepIndex
-        if (shouldApplyNominationSweepMarkerAtStep(sweepSequence, safeStepIndex)) {
-          markNominationSweepSeatVoteWithClock(currentStep.seatId)
-        }
       }
     }
   }
@@ -1674,9 +1858,10 @@ function applyNominationRuntimeFromSyncedState(options = {}) {
 
   if (shouldTick) {
     if (nominationSyncTickIntervalId === null) {
-      nominationSyncTickIntervalId = window.setInterval(() => {
+      nominationSyncTickIntervalId = window.requestAnimationFrame(() => {
+        nominationSyncTickIntervalId = null
         applyNominationRuntimeFromSyncedState({ resyncClock: false })
-      }, 50)
+      })
     }
   } else {
     stopNominationSyncTicker()
@@ -2090,6 +2275,8 @@ function nominationArrowStyle(kind) {
 }
 
 function handleSeatClick(event, seatId) {
+  if (props.seatSettingsActive) return
+
   if (props.wakeSeatPickActive) {
     closeSeatContextMenu()
     return
@@ -2132,8 +2319,17 @@ function handleSeatContextMenu(event, seatId) {
 }
 
 function handleSeatTokenClick(seatId) {
+  if (props.seatSettingsActive) return
+
   const normalizedSeatId = normalizeSeatId(seatId)
   if (normalizedSeatId === null) {
+    return
+  }
+
+  if (boomdandyRound.value) {
+    if (canTargetBoomdandySeat(normalizedSeatId) && currentUserSeatNumber.value !== null && !props.nominationSyncing) {
+      emit('boomdandy-vote', { action: 'vote', seatId: normalizedSeatId })
+    }
     return
   }
 
@@ -2168,6 +2364,11 @@ function handleWakeSeatPick(seatId) {
   })
 }
 
+function handleNightInfoMarkClick(seatId) {
+  closeSeatContextMenu()
+  emit('occupied-seat-action', { action: 'wake-seat', seatId, member: seatMember(seatId) })
+}
+
 function handleSeatContextAction(actionKey) {
   const action = String(actionKey ?? '').trim()
   if (!action) {
@@ -2183,6 +2384,11 @@ function handleSeatContextAction(actionKey) {
 
   const member = seatMember(seatId)
   closeSeatContextMenu()
+
+  if (action === 'boomdandy-vote') {
+    if (canOpenBoomdandyVote(seatId)) emit('boomdandy-vote', { action: 'open', seatId })
+    return
+  }
 
   if (action === 'remove-seat') {
     emit('remove-seat', seatId)
@@ -2329,6 +2535,13 @@ watch(
   { deep: true, immediate: true },
 )
 
+watch(() => props.seatSettingsActive, (active) => {
+  clearSeatDrag()
+  if (!active) return
+  closeSeatContextMenu()
+  nominationSelectionSourceSeatId.value = null
+})
+
 watch(
   () => renderedSeatIds.value.join(','),
   () => {
@@ -2447,6 +2660,15 @@ function tableSeatStyle(seat) {
     '--seat-avatar-size': `${geometry.avatarSize}px`,
   }
 }
+
+const seatDragPreviewStyle = computed(() => {
+  const preview = seatDragPreview.value
+  const seat = tableSeatById.value.get(draggedSeatId.value)
+  if (!preview || !seat) return null
+
+  return { ...tableSeatStyle(seat), left: `${preview.x}px`, top: `${preview.y}px` }
+})
+
 </script>
 
 <template>
@@ -2458,11 +2680,15 @@ function tableSeatStyle(seat) {
         class="table-token"
         :class="{
           'is-role-deal-animating': isRoleDealAnimating(seat.id),
-          'is-dimmed-by-nomination': isNominationDimmedSeat(seat.id),
+          'is-dimmed-by-nomination': nominationActive,
           'is-nomination-source': isNominationSourceSeat(seat.id),
           'is-nomination-target': isNominationTargetSeat(seat.id),
+          'is-boomdandy-voting': boomdandyRound && !boomdandyFinished,
+          'is-boomdandy-selected': boomdandyRound && !boomdandyFinished && boomdandySelectedSeatId === seat.id,
+          'is-boomdandy-winner': boomdandyFinished && boomdandyResult.winners.has(seat.id),
         }"
         :style="tableSeatStyle(seat)"
+        @contextmenu.stop="handleRoleTokenContextMenu($event, seat.id)"
       >
         <Token
           class="table-seat-token"
@@ -2480,17 +2706,44 @@ function tableSeatStyle(seat) {
             '--role-deal-delay': seatRoleDealDelayMs(seat.id),
             '--grimoire-token-delay': grimoireTokenDelayMs(seat.id),
           }"
-          :aria-label="seatTokenAriaLabel(seat.id)"
+          :aria-label="canTargetBoomdandySeat(seat.id) ? `Голосовать за ${seatLabel(seat.id)}` : seatTokenAriaLabel(seat.id)"
+          :aria-pressed="canTargetBoomdandySeat(seat.id) ? boomdandySelectedSeatId === seat.id : undefined"
+          :aria-disabled="boomdandyRound && (!canTargetBoomdandySeat(seat.id) || currentUserSeatNumber === null || props.nominationSyncing) ? true : undefined"
           :team="seatTokenRole(seat.id)?.team ?? 'townsfolk'"
           :image-src="isNominationTokenMasked(seat.id) || isGrimoireSeatMasked(seat.id) ? '' : (seatTokenRole(seat.id)?.image ?? '')"
           :arc-label="isNominationTokenMasked(seat.id) || isGrimoireSeatMasked(seat.id) ? '' : (seatTokenRole(seat.id)?.name ?? '')"
           :order-label="isNominationTokenMasked(seat.id) || isGrimoireSeatMasked(seat.id) ? '' : seatTokenOrderLabel(seat.id)"
-          :tooltip="isNominationTokenMasked(seat.id) || isGrimoireSeatMasked(seat.id) ? '' : (seatTokenRole(seat.id)?.ability ?? '')"
+          :tooltip="boomdandyRound || isNominationTokenMasked(seat.id) || isGrimoireSeatMasked(seat.id) ? '' : (seatTokenRole(seat.id)?.ability ?? '')"
           @pointerenter="expandReminderTokensFromPlayer(seat.id)"
           @pointerleave="handleReminderPlayerLeave($event, seat.id)"
           @animationend="handleSeatTokenAnimationEnd(seat.id, $event)"
           @click="handleSeatTokenClick(seat.id)"
-        />
+        >
+          <template #overlay>
+            <span
+              v-if="canTargetBoomdandySeat(seat.id)"
+              class="table-boomdandy-target"
+              aria-hidden="true"
+            >
+              <i class="ri-check-line"></i>
+            </span>
+            <span
+              v-if="boomdandyRound && !boomdandyFinished && boomdandyVoteForSeat(seat.id) !== null"
+              class="table-boomdandy-pointer"
+              :style="boomdandyPointerStyle(seat)"
+              aria-hidden="true"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M8 13V4a2 2 0 0 1 4 0v7a2 2 0 0 1 4 0v1a2 2 0 0 1 4 0v4a6 6 0 0 1-6 6h-2a5 5 0 0 1-4-2l-4-5a2 2 0 0 1 3-2l1 1" />
+              </svg>
+            </span>
+            <span
+              v-if="boomdandyFinished && boomdandyResult.winners.has(seat.id)"
+              class="table-boomdandy-result-count"
+              :aria-label="`Голосов: ${boomdandyResult.votes}`"
+            >{{ boomdandyResult.votes }}</span>
+          </template>
+        </Token>
         <img
           v-if="isSeatDead(seat.id)"
           class="table-seat-token-shroud"
@@ -2502,18 +2755,22 @@ function tableSeatStyle(seat) {
         <div v-if="isNominationMarkedSeat(seat.id)" class="table-seat-token-mark" aria-hidden="true">
           <NominationSkullIcon class="table-seat-token-mark-icon" />
         </div>
-        <div
-          v-if="isSeatNightInfoMarked(seat.id)"
+        <button
+          v-if="!boomdandyRound && props.canManageSeats && props.isNightPhase && isSeatNightInfoMarked(seat.id)"
+          type="button"
           class="table-seat-token-night-info-mark"
           :class="`is-state-${seatNightInfoState(seat.id)}`"
-          aria-hidden="true"
+          :aria-label="`Разбудить: ${seatLabel(seat.id)}`"
+          @pointerenter="expandReminderTokensFromPlayer(seat.id)"
+          @pointerleave="handleReminderPlayerLeave($event, seat.id)"
+          @click.stop="handleNightInfoMarkClick(seat.id)"
         >
           <NightInfoThumbUpIcon
             v-if="seatNightInfoState(seat.id) === 'acknowledged'"
             class="table-seat-token-night-info-mark-icon"
           />
           <NightInfoEyeSlashIcon v-else class="table-seat-token-night-info-mark-icon" />
-        </div>
+        </button>
       </div>
 
       <div v-if="props.canManageReminderTokens" class="table-reminder-layer" aria-label="Жетоны напоминаний">
@@ -2523,7 +2780,7 @@ function tableSeatStyle(seat) {
           class="table-reminder-ray"
           :data-seat-id="seat.id"
           :style="reminderRayStyle(seat)"
-          :aria-label="`Линия напоминаний места ${seat.id}`"
+          :aria-label="`Линия напоминаний места ${getTableSeatNumber(renderedSeatIds, seat.id)}`"
         >
           <div
             v-for="(reminder, reminderIndex) in reminderTokensForSeat(seat.id)"
@@ -2564,7 +2821,7 @@ function tableSeatStyle(seat) {
             class="table-reminder-token-add"
             :class="{ 'is-visible': expandedReminderSeatIds.has(seat.id) }"
             :style="reminderTokenStyle(seat, reminderTokensForSeat(seat.id).length)"
-            :aria-label="`Добавить жетон напоминания для места ${seat.id}`"
+            :aria-label="`Добавить жетон напоминания для места ${getTableSeatNumber(renderedSeatIds, seat.id)}`"
             title="Добавить жетон напоминания"
             @pointerenter="expandReminderTokens(seat.id)"
             @click.stop="openReminderTokenPicker(seat.id)"
@@ -2578,6 +2835,8 @@ function tableSeatStyle(seat) {
         class="table-player"
         :class="{
           'has-top-label': seat.y <= -0.3,
+          'is-seat-dragging': draggedSeatId === seat.id,
+          'is-seat-drop-target': seatDropTargetId === seat.id,
           'is-clickable': isSeatClickable(seat.id),
           'is-seat-manageable': canOpenSeatContextMenu(seat.id),
           'is-seat-menu-open': seatContextMenu?.seatId === seat.id,
@@ -2595,7 +2854,10 @@ function tableSeatStyle(seat) {
         @pointerleave="handleReminderPlayerLeave($event, seat.id)"
         @contextmenu="handleSeatContextMenu($event, seat.id)"
       >
-        <div class="table-player-avatar">
+        <div
+          class="table-player-avatar"
+          :data-seat-drop-avatar="props.seatSettingsActive && !props.managingSeats ? seat.id : undefined"
+        >
           <div class="avatar"></div>
           <button
             v-if="showWakeSeatPickButton(seat.id)"
@@ -2622,20 +2884,50 @@ function tableSeatStyle(seat) {
             aria-hidden="true"
           ></i>
         </div>
-        <span class="table-player-name" :title="seatLabel(seat.id)">{{ seatLabel(seat.id) }}</span>
+        <div
+          class="table-player-name"
+          :class="{
+            'is-editing': props.seatSettingsActive,
+            'is-dragging': draggedSeatId === seat.id,
+            'is-drop-target': seatDropTargetId === seat.id,
+          }"
+          :title="seatLabel(seat.id)"
+        >
+          <span
+            class="table-player-name-text"
+            :data-seat-drag-label="props.seatSettingsActive && !props.managingSeats ? seat.id : undefined"
+            @pointerdown="startSeatDrag($event, seat.id)"
+            @pointermove="moveSeatDrag"
+            @pointerup="dropSeatPlayer"
+            @pointercancel="clearSeatDrag"
+            @lostpointercapture="clearSeatDrag"
+          >
+            {{ props.seatSettingsActive && isSeatOccupied(seat.id) ? `№${getTableSeatNumber(renderedSeatIds, seat.id)} · ` : '' }}{{ seatLabel(seat.id) }}
+          </span>
+          <button
+            v-if="props.seatSettingsActive"
+            type="button"
+            class="table-chair-remove"
+            :aria-label="`Удалить место ${getTableSeatNumber(renderedSeatIds, seat.id)}`"
+            :disabled="props.managingSeats"
+            @click.stop="emit('remove-seat', seat.id)"
+          >
+            <i class="ri-close-line" aria-hidden="true"></i>
+          </button>
+        </div>
       </div>
 
       <div
         v-for="seat in tableSeats"
         :key="`table-hand-${seat.id}`"
         class="table-seat-raised-hand-layer"
-        :class="{ 'is-over-token': nominationActive && shouldShowSeatRaisedHandLayer(seat.id) }"
+        :class="{ 'is-over-token': nominationActive }"
         :style="tableSeatStyle(seat)"
         aria-hidden="true"
       >
-        <transition name="table-raised-hand" :duration="420">
+        <transition :name="nominationActive ? 'table-raised-hand' : 'table-hand-gesture'">
           <div
-            v-if="shouldShowSeatRaisedHandLayer(seat.id)"
+            v-if="!boomdandyRound && shouldShowSeatRaisedHandLayer(seat.id)"
             class="table-seat-raised-hand"
             :class="[
               { 'is-over-token': nominationActive },
@@ -2643,7 +2935,7 @@ function tableSeatStyle(seat) {
             ]"
             :style="seatRaisedHandStyle(seat)"
           >
-            <transition name="table-raised-hand-content" mode="out-in" :duration="340">
+            <transition name="table-raised-hand-content" :duration="140">
               <span
                 v-if="seatRaisedHandDisplay(seat.id).kind === 'vote'"
                 :key="`vote-${seatRaisedHandDisplay(seat.id).text}`"
@@ -2674,7 +2966,12 @@ function tableSeatStyle(seat) {
                   stroke-linejoin="round"
                 />
               </svg>
-              <HandRaiseIcon v-else key="hand" class="table-seat-raised-hand-icon" />
+              <HandRaiseIcon
+                v-else
+                key="hand"
+                class="table-seat-raised-hand-icon"
+                :double="nominationActive && isDeadBansheeWithAbility(seat.id)"
+              />
             </transition>
           </div>
         </transition>
@@ -2710,7 +3007,7 @@ function tableSeatStyle(seat) {
     </transition>
 
         <div
-      v-if="props.canManageSeats && nominationActive"
+      v-if="!props.seatSettingsActive && props.canManageSeats && nominationActive"
       class="table-nomination-controls"
       role="group"
       aria-label="Управление номинацией"
@@ -2755,7 +3052,7 @@ function tableSeatStyle(seat) {
     </div>
 
     <div
-      v-else-if="currentUserCanToggleNominationHand"
+      v-else-if="!props.seatSettingsActive && currentUserCanToggleNominationHand"
       class="table-nomination-controls is-player"
       role="group"
       aria-label="Голосование в номинации"
@@ -2776,14 +3073,72 @@ function tableSeatStyle(seat) {
       </div>
     </div>
 
+    <div v-if="!props.seatSettingsActive && (boomdandyRound || props.boomdandyVoteError)" class="table-boomdandy-controls">
+      <p v-if="props.boomdandyVoteError" role="alert">{{ props.boomdandyVoteError }}</p>
+      <p v-else-if="boomdandyFinished" role="status">
+        {{ boomdandyResult.winners.size === 0 ? 'Голосов нет' : boomdandyResult.winners.size > 1 ? 'Ничья' : 'Голосование завершено' }}
+      </p>
+      <div v-if="props.canManageSeats && boomdandyRound" class="table-boomdandy-control-row">
+        <button
+          v-if="!boomdandyRound.ends_at"
+          type="button"
+          class="table-nomination-control-button"
+          :disabled="props.nominationSyncing"
+          @click="emit('boomdandy-vote', { action: 'start' })"
+        >Начать голосование</button>
+        <button
+          type="button"
+          class="table-nomination-control-button"
+          :disabled="props.nominationSyncing"
+          @click="emit('boomdandy-vote', { action: 'close' })"
+        >Закрыть</button>
+      </div>
+    </div>
+
+    <div v-if="props.seatSettingsActive" class="table-chair-controls" role="group" aria-label="Настройка мест">
+      <p v-if="props.seatSwapError" class="table-chair-error" role="alert">{{ props.seatSwapError }}</p>
+      <button type="button" class="table-nomination-control-button" :disabled="props.managingSeats || renderedSeatCount >= MAX_VISIBLE_TABLE_SEAT_COUNT" @click="emit('add-seat')">
+        <i class="ri-add-circle-line" aria-hidden="true"></i>
+        Добавить место
+      </button>
+      <button type="button" class="table-nomination-control-button" :disabled="props.managingSeats || renderedSeatCount === occupiedSeatNumbers.length" @click="emit('clear-empty-seats')">
+        <i class="ri-eraser-line" aria-hidden="true"></i>
+        Очистить пустые места
+      </button>
+      <button type="button" class="table-nomination-control-button" @click="emit('close-seat-settings')">Готово</button>
+    </div>
+
+    <Teleport to="body">
+      <div
+        v-if="seatDragPreviewStyle"
+        class="table-chair-drag-preview"
+        :style="seatDragPreviewStyle"
+        aria-hidden="true"
+      >
+        <span class="table-chair-drag-avatar"><span></span></span>
+        <span class="table-chair-drag-name">{{ seatLabel(draggedSeatId) }}</span>
+      </div>
+    </Teleport>
+
+    <transition name="table-nomination-countdown">
+      <div v-if="boomdandyCenterNames.length" class="table-boomdandy-center" aria-live="polite">
+        <div class="table-boomdandy-center-label" :class="{ 'is-result': boomdandyFinished }">
+          <span>{{ boomdandyFinished ? (boomdandyCenterNames.length > 1 ? 'Ничья' : 'Выбран игрок') : 'Ваш выбор' }}</span>
+          <strong>{{ boomdandyCenterNames.join(', ') }}</strong>
+        </div>
+      </div>
+    </transition>
+
     <transition name="table-nomination-countdown">
       <div
-        v-if="nominationCountdownActive"
+        v-if="nominationCountdownActive || boomdandyCountdown"
         class="table-nomination-countdown"
         aria-live="assertive"
         aria-atomic="true"
       >
-        <span class="table-nomination-countdown-value">{{ nominationCountdownSeconds }}</span>
+        <span :key="boomdandyCountdown || nominationCountdownSeconds" class="table-nomination-countdown-value">
+          {{ boomdandyCountdown || nominationCountdownSeconds }}
+        </span>
       </div>
     </transition>
 

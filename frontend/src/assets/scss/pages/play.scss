@@ -697,32 +697,42 @@
 
 .play-night-info-button {
   min-width: 0;
-  height: 51px;
-  padding: 0 14px;
-  border: 0;
-  background: transparent;
+  flex: 0 0 auto;
+  height: 38px;
+  padding: 0 12px;
+  border: 1px solid rgba(var(--color-accent-rgb), 0.24);
+  border-radius: 999px;
+  background: rgba(var(--color-accent-rgb), 0.12);
   color: var(--color-text);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 6px;
   cursor: pointer;
   font: inherit;
   font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.02em;
+  font-weight: 650;
   white-space: nowrap;
-  transition: color 0.24s ease, background-color 0.24s ease;
+  transition: background-color 160ms ease, border-color 160ms ease;
 
   i {
-    font-size: 18px;
+    font-size: 16px;
     line-height: 1;
     color: var(--color-accent);
   }
 
   &:hover {
-    color: var(--color-accent);
-    background: var(--play-menu-hover);
+    border-color: rgba(var(--color-accent-rgb), 0.36);
+    background: rgba(var(--color-accent-rgb), 0.22);
+  }
+
+  @media (max-width: 560px) {
+    width: 38px;
+    padding: 0;
+
+    span {
+      display: none;
+    }
   }
 }
 

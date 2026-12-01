@@ -162,6 +162,7 @@ onBeforeUnmount(() => {
         </text>
       </svg>
     </span>
+    <slot name="overlay" />
   </button>
 
   <Teleport to="body">

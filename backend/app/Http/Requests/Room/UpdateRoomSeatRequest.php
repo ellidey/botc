@@ -22,7 +22,7 @@ class UpdateRoomSeatRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'table_seat' => ['required', 'string', 'regex:/^seat-(?:[1-9]|1[0-2])$/'],
+            'table_seat' => ['required', 'string', 'regex:/^seat-(?:[1-9]|1[0-9]|20)$/'],
         ];
     }
 

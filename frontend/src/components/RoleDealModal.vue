@@ -53,6 +53,10 @@ const props = defineProps({
 })
 
 const emit = defineEmits(['close', 'distribute'])
+const reminderOnlyRoleHints = new Map([
+  ['drunk', 'Добавьте на одного горожанина больше и поставьте ему жетон напоминания «Пьяница».'],
+  ['lilmonsta', 'Выберите ещё одного приспешника и поставьте жетон «Демон» на приспешника, который нянчится с Малышом Монстром.'],
+])
 
 const selectedTownsfolkRoleIds = ref([])
 const selectedOutsiderRoleIds = ref([])
@@ -99,7 +103,7 @@ function selectCurrentRole(roleId) {
   if (props.submitting) return
   const id = normalizeRoleId(roleId)
   if (!isBluffStep.value) {
-    if (id === 'drunk') return
+    if (reminderOnlyRoleHints.has(id)) return
     handleRoleSelect(currentStep.value.id, roleId)
     return
   }
@@ -111,8 +115,8 @@ function isCurrentRoleSelected(roleId) {
   return isBluffStep.value ? selectedBluffRoleIds.value.includes(normalizeRoleId(roleId)) : isSelected(currentStep.value.id, roleId)
 }
 
-function isDrunkRole(role) {
-  return normalizeRoleId(role?.id) === 'drunk'
+function reminderOnlyRoleHint(role) {
+  return reminderOnlyRoleHints.get(normalizeRoleId(role?.id))
 }
 
 function changeStep(index) {
@@ -361,7 +365,8 @@ function submitDistribute(deferBluffs = false) {
   const availableBluffIds = props.popeActive
     ? [...selectedBluffRoleIds.value]
     : selectedBluffRoleIds.value.filter((id) => isVillageIdiot(id) || !inPlay.has(normalizeRoleId(id)))
-  if (props.submitting || !canDistributeRoles.value || inPlay.has('drunk') || !isReadyToDistribute.value || (!deferBluffs && availableBluffIds.length !== 3)) {
+  const hasReminderOnlyRole = [...inPlay].some(id => reminderOnlyRoleHints.has(id))
+  if (props.submitting || !canDistributeRoles.value || hasReminderOnlyRole || !isReadyToDistribute.value || (!deferBluffs && availableBluffIds.length !== 3)) {
     return
   }
 
@@ -448,8 +453,20 @@ onBeforeUnmount(() => {
 
               <ul class="role-deal-token-grid" :aria-label="`Выбор: ${currentStep.title}`">
                 <li v-for="role in currentStep.roles" :key="role.id">
-                  <div class="deal-role" :class="{ 'is-selected': isCurrentRoleSelected(role.id), 'is-unavailable': isDrunkRole(role) }">
-                    <Token :class="{ 'role-deal-drunk-token': isDrunkRole(role) }" :team="role.team" :selected="isCurrentRoleSelected(role.id)" :image-src="role.image || ''" :arc-label="role.name" :tooltip="isDrunkRole(role) ? 'добавьте на одного горожанина больше и поставьте ему токен напоминания пьяница' : (role.ability || '')" :aria-label="isDrunkRole(role) ? 'Пьяница. Недоступна для выбора: добавьте на одного горожанина больше и поставьте ему токен напоминания пьяница' : `Выбрать роль ${role.name}`" :aria-pressed="isCurrentRoleSelected(role.id)" :aria-disabled="isDrunkRole(role) || undefined" :disabled="submitting || (isBluffStep && selectedBluffRoleIds.length === 3 && !isCurrentRoleSelected(role.id))" @click="selectCurrentRole(role.id)" />
+                  <div class="deal-role" :class="{ 'is-selected': isCurrentRoleSelected(role.id), 'is-unavailable': reminderOnlyRoleHint(role) }">
+                    <Token
+                      :class="{ 'role-deal-reminder-only-token': reminderOnlyRoleHint(role) }"
+                      :team="role.team"
+                      :selected="isCurrentRoleSelected(role.id)"
+                      :image-src="role.image || ''"
+                      :arc-label="role.name"
+                      :tooltip="reminderOnlyRoleHint(role) || role.ability || ''"
+                      :aria-label="reminderOnlyRoleHint(role) ? role.name : `Выбрать роль ${role.name}`"
+                      :aria-pressed="isCurrentRoleSelected(role.id)"
+                      :aria-disabled="Boolean(reminderOnlyRoleHint(role)) || undefined"
+                      :disabled="submitting || (isBluffStep && selectedBluffRoleIds.length === 3 && !isCurrentRoleSelected(role.id))"
+                      @click="selectCurrentRole(role.id)"
+                    />
                     <i v-if="isCurrentRoleSelected(role.id) && !showCounterControls(currentStep.id, role.id)" class="deal-role-check ri-check-line" aria-hidden="true"></i>
                     <div v-if="!isBluffStep && showCounterControls(currentStep.id, role.id)" class="role-deal-token-counter">
                       <button type="button" :disabled="submitting || selectedCount(currentStep.id, role.id) <= 1" :aria-label="`Уменьшить количество роли ${role.name}`" @click="decrementSelection(currentStep.id, role.id)">−</button>

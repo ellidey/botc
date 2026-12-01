@@ -346,8 +346,6 @@ class Room extends Model
             return [];
         }
 
-        ksort($normalizedSeatsById);
-
         $normalizedSeats = array_values($normalizedSeatsById);
         $markedSeatApplied = false;
 
@@ -446,8 +444,6 @@ class Room extends Model
         if ($normalizedSeatIds === []) {
             return [];
         }
-
-        ksort($normalizedSeatIds);
 
         return array_values($normalizedSeatIds);
     }

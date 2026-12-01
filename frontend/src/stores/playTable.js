@@ -148,7 +148,7 @@ export const usePlayTableStore = defineStore('playTable', () => {
       }
     })
 
-    return [...uniqueSeatIds].sort((left, right) => left - right)
+    return [...uniqueSeatIds]
   }
 
   function setTableSeatIds(nextSeatIds) {
@@ -160,7 +160,7 @@ export const usePlayTableStore = defineStore('playTable', () => {
 
     for (let seatId = 1; seatId <= MAX_TABLE_SEAT_ID; seatId += 1) {
       if (!existingSeatIds.has(seatId)) {
-        tableSeatIds.value = [...tableSeatIds.value, seatId].sort((left, right) => left - right)
+        tableSeatIds.value = [...tableSeatIds.value, seatId]
         return seatId
       }
     }
@@ -171,10 +171,6 @@ export const usePlayTableStore = defineStore('playTable', () => {
   function clearEmptyTableSeats(occupiedSeatIds = []) {
     const occupiedSet = new Set(normalizeSeatIdList(occupiedSeatIds))
     tableSeatIds.value = tableSeatIds.value.filter((seatId) => occupiedSet.has(seatId))
-  }
-
-  function clearAllTableSeats() {
-    tableSeatIds.value = []
   }
 
   return {
@@ -201,6 +197,5 @@ export const usePlayTableStore = defineStore('playTable', () => {
     setTableSeatIds,
     addTableSeat,
     clearEmptyTableSeats,
-    clearAllTableSeats,
   }
 })

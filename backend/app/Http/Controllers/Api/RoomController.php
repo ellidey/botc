@@ -237,7 +237,7 @@ class RoomController extends Controller
                     'game_uuid' => $this->normalizeGameUuid($room->game_uuid),
                     'night_info_seat_ids' => $this->nightInfoSeatIdsForViewer($room, $user),
                     'table_state' => $viewerTableState,
-                    'table_seat_ids' => $this->normalizeRoomSeatIds($room->table_seat_ids),
+                    'table_seat_ids' => $room->table_seat_ids,
                     'seat_token_roles' => $viewerSeatTokenRoles,
                     'fabled' => $this->serializeRoomFabledPayload($room),
                     'nomination' => $this->serializeRoomNominationPayload($room),
@@ -716,6 +716,87 @@ class RoomController extends Controller
         ]);
     }
 
+    public function updateBoomdandyVote(Request $request, string $identifier): JsonResponse
+    {
+        $validated = $request->validate([
+            'action' => ['required', 'in:open,vote,start,close'],
+            'seat_id' => ['required_if:action,open,vote', 'integer', 'min:1', 'max:20'],
+            'round_id' => ['required_unless:action,open', 'uuid'],
+        ]);
+        $action = $validated['action'];
+        $seatId = (int) ($validated['seat_id'] ?? 0);
+
+        [$room, $payload] = DB::transaction(function () use ($request, $identifier, $validated, $action, $seatId) {
+            $room = Room::query()->where('identifier', $identifier)->lockForUpdate()->firstOrFail();
+            $user = $request->user();
+            abort_unless((int) $user->room_id === (int) $room->id, 403, 'Вы не находитесь в этой комнате.');
+
+            if ($action !== 'vote') {
+                abort_unless(trim((string) $user->table_seat) === 'storyteller', 403, 'Только ведущий управляет голосованием.');
+            }
+
+            $state = $room->nomination_state;
+            if ($action === 'open') {
+                abort_if($state !== null, 409, 'Сначала закройте текущее голосование.');
+                $seats = collect($room->table_state ?? [])->filter(static fn ($seat): bool => is_array($seat))->keyBy('id');
+                $role = $seats->get($seatId);
+                $targets = $this->visibleRoomSeatIds($room);
+                abort_unless(
+                    strtolower(trim((string) ($role['role_id'] ?? $role['role'] ?? ''))) === 'boomdandy'
+                        && in_array($seatId, $targets, true),
+                    422,
+                    'На этом жетоне нет Бумданди.',
+                );
+
+                $state = [
+                    'type' => 'boomdandy',
+                    'round_id' => (string) Str::uuid(),
+                    'revision' => 0,
+                    'target_seat_ids' => $targets,
+                    'votes' => [],
+                    'ends_at' => null,
+                ];
+            } else {
+                abort_unless(($state['type'] ?? null) === 'boomdandy'
+                    && ($state['round_id'] ?? null) === $validated['round_id'], 409, 'Голосование уже закрыто.');
+
+                if ($action === 'close') {
+                    $state = null;
+                } elseif ($action === 'start') {
+                    abort_if($state['ends_at'] !== null, 409, 'Отсчёт уже запущен.');
+                    $state['ends_at'] = $this->formatIso8601Milliseconds(now()->addSeconds(self::NOMINATION_COUNTDOWN_SECONDS));
+                } else {
+                    $voterSeatId = $this->extractSeatNumber($user->table_seat);
+                    abort_if($voterSeatId === null, 403, 'Голосовать могут только игроки за столом.');
+                    $endsAt = $this->parseIso8601Milliseconds($state['ends_at']);
+                    abort_if($endsAt !== null && $endsAt <= now()->getTimestampMs(), 409, 'Голосование завершено.');
+                    abort_unless(
+                        in_array($seatId, $state['target_seat_ids'], true)
+                            && in_array($seatId, $this->visibleRoomSeatIds($room), true),
+                        422,
+                        'За это место нельзя голосовать.',
+                    );
+                    $state['votes'][(int) $user->id] = ['seat_id' => $voterSeatId, 'target_seat_id' => $seatId];
+                }
+            }
+
+            if ($state !== null) {
+                $state['revision']++;
+            }
+            $room->forceFill(['nomination_state' => $state])->save();
+
+            $payload = $action === 'close'
+                ? ['type' => 'boomdandy', 'round_id' => $validated['round_id'], 'closed' => true]
+                : $this->serializeRoomNominationPayload($room);
+
+            return [$room, $payload];
+        });
+
+        $this->roomPresenceBroadcaster->broadcastNominationUpdated($room, $payload, includeTableState: false);
+
+        return response()->json(['data' => ['nomination' => $payload]]);
+    }
+
     /**
      * Start or replace current nomination pair (storyteller only).
      */
@@ -753,6 +834,7 @@ class RoomController extends Controller
         }
 
         $nominatorSeatId = (int) $validated['nominator_seat_id'];
+        abort_if(($room->nomination_state['type'] ?? null) === 'boomdandy', 409, 'Сначала закройте голосование Бумданди.');
         $nomineeSeatId = (int) $validated['nominee_seat_id'];
         if ($nominatorSeatId === $nomineeSeatId) {
             return response()->json(['message' => 'Номинирующий и номинируемый должны отличаться.'], Response::HTTP_UNPROCESSABLE_ENTITY);
@@ -1446,8 +1528,13 @@ class RoomController extends Controller
         $fromNomination = (bool) ($request->validated('from_nomination') ?? false);
         $currentHandRaised = (bool) ($user->hand_raised ?? false);
         $seatId = $this->extractSeatNumber($user->table_seat);
+        $seatPayload = collect(is_array($room->table_state) ? $room->table_state : [])->first(
+            fn ($seat) => is_array($seat)
+                && $this->extractSeatNumber($seat['id'] ?? $seat['seat_id'] ?? null) === $seatId,
+        );
+        $bansheeHasAbility = is_array($seatPayload) && $this->isBansheeWithAbility($seatPayload);
 
-        if ($nextHandRaised && $fromNomination && $seatId !== null) {
+        if ($nextHandRaised && $fromNomination && $seatId !== null && ! $bansheeHasAbility) {
             foreach (is_array($room->table_state) ? $room->table_state : [] as $seatPayload) {
                 if (! is_array($seatPayload)) {
                     continue;
@@ -2025,22 +2112,7 @@ class RoomController extends Controller
         ])->save();
 
         $freshTargetUser = $targetUser->fresh() ?? $targetUser;
-        if ($targetHandRaised) {
-            $this->roomPresenceBroadcaster->broadcastHandRaisedUpdated($room, $freshTargetUser, false);
-        }
-        $seatLeaveMessage = $this->roomEventMessageService->createSeatLeaveMessage(
-            $room,
-            $freshTargetUser,
-            $previousSeat,
-        );
-        $this->roomPresenceBroadcaster->broadcastSeatLeave(
-            $freshTargetUser,
-            $room,
-            $previousSeat,
-        );
-        if ($seatLeaveMessage !== null) {
-            $this->roomPresenceBroadcaster->broadcastTableMessage($room, $seatLeaveMessage);
-        }
+        $this->broadcastReleasedSeat($room, $freshTargetUser, $previousSeat, $targetHandRaised);
 
         return (new UserResource($freshTargetUser))
             ->additional(['message' => 'Место участника освобождено.'])
@@ -2075,21 +2147,35 @@ class RoomController extends Controller
             ], Response::HTTP_FORBIDDEN);
         }
 
-        $requestedSeatIds = $this->normalizeRoomSeatIds($request->validated('table_seat_ids'));
-        $occupiedSeatIds = $this->occupiedRoomSeatIds($room);
-        $nextSeatIds = $this->mergeSeatIds($requestedSeatIds, $occupiedSeatIds);
-        $nextSeatLookup = array_flip($nextSeatIds);
-        $nextSeatTokenRoles = array_filter(
-            $this->normalizeRoomSeatTokenRoles($room->seat_token_roles),
-            static fn (int $seatId): bool => isset($nextSeatLookup[$seatId]),
-            ARRAY_FILTER_USE_KEY
-        );
+        $requestedSeatIds = $this->normalizeRoomSeatIdsPreserveOrder($request->validated('table_seat_ids'));
+        $removeSeatId = $this->extractSeatNumber($request->validated('remove_seat_id'));
+        abort_if($removeSeatId !== null && $user->table_seat !== 'storyteller', 403, 'Удалять места может только ведущий.');
+        [$room, $releasedUsers] = DB::transaction(function () use ($room, $requestedSeatIds, $removeSeatId) {
+            $room = Room::query()->lockForUpdate()->findOrFail($room->id);
+            $releasedUsers = [];
 
-        $room->forceFill([
-            'table_seat_ids' => $nextSeatIds,
-            'seat_token_roles' => $nextSeatTokenRoles,
-        ])->save();
+            if ($removeSeatId !== null) {
+                $seatedUsers = User::query()->where('room_id', $room->id)->whereNotNull('table_seat')->lockForUpdate()->get();
+                foreach ($seatedUsers as $seatedUser) {
+                    $seatId = $this->extractSeatNumber($seatedUser->table_seat);
+                    if ($seatId !== $removeSeatId) {
+                        continue;
+                    }
+                    $releasedUsers[] = [$seatedUser, (string) $seatedUser->table_seat, (bool) $seatedUser->hand_raised];
+                    $seatedUser->forceFill(['table_seat' => null, 'hand_raised' => false])->save();
+                }
+                $requestedSeatIds = array_values(array_diff($room->table_seat_ids, [$removeSeatId]));
+            }
 
+            $nextSeatIds = $this->mergeSeatIds($requestedSeatIds, $this->occupiedRoomSeatIds($room));
+            $room->forceFill(['table_seat_ids' => $nextSeatIds])->save();
+
+            return [$room, $releasedUsers];
+        });
+
+        foreach ($releasedUsers as [$releasedUser, $previousSeat, $handRaised]) {
+            $this->broadcastReleasedSeat($room, $releasedUser, $previousSeat, $handRaised);
+        }
         $this->roomPresenceBroadcaster->broadcastSync($room, $user->fresh() ?? $user);
 
         return response()->json([
@@ -2097,11 +2183,60 @@ class RoomController extends Controller
                 'room_id' => $room->id,
                 'identifier' => $room->identifier,
                 'table_state' => is_array($room->table_state) ? $room->table_state : [],
-                'table_seat_ids' => $nextSeatIds,
-                'seat_token_roles' => $nextSeatTokenRoles,
+                'table_seat_ids' => $room->table_seat_ids,
+                'seat_token_roles' => $room->seat_token_roles,
             ],
             'message' => 'Список стульев обновлен.',
         ]);
+    }
+
+    public function swapSeatPlayers(Request $request, string $identifier): JsonResponse
+    {
+        $validated = $request->validate([
+            'from_seat_id' => ['required', 'integer', 'min:1', 'max:20'],
+            'to_seat_id' => ['required', 'integer', 'min:1', 'max:20', 'different:from_seat_id'],
+        ]);
+        $fromSeatId = (int) $validated['from_seat_id'];
+        $toSeatId = (int) $validated['to_seat_id'];
+        $user = $request->user();
+
+        $room = DB::transaction(function () use ($identifier, $user, $fromSeatId, $toSeatId) {
+            $room = Room::query()->where('identifier', $identifier)->lockForUpdate()->firstOrFail();
+            abort_unless((int) $user->room_id === (int) $room->id && $user->table_seat === 'storyteller', 403, 'Перемещать игроков может только ведущий комнаты.');
+
+            $seatIds = $room->table_seat_ids;
+            abort_unless(in_array($fromSeatId, $seatIds, true) && in_array($toSeatId, $seatIds, true), 422, 'Одно из мест отсутствует на столе.');
+
+            $seatedUsers = User::query()->where('room_id', $room->id)->whereNotNull('table_seat')->lockForUpdate()->get();
+            foreach ($seatedUsers as $seatedUser) {
+                $nextSeatId = match ($this->extractSeatNumber($seatedUser->table_seat)) {
+                    $fromSeatId => $toSeatId,
+                    $toSeatId => $fromSeatId,
+                    default => null,
+                };
+                if ($nextSeatId !== null) {
+                    $seatedUser->forceFill(['table_seat' => 'seat-'.$nextSeatId])->save();
+                }
+            }
+
+            return $room;
+        });
+
+        $this->roomPresenceBroadcaster->broadcastSync($room);
+
+        return response()->json(['data' => ['members' => $this->roomPresenceBroadcaster->membersSnapshot($room)]]);
+    }
+
+    private function broadcastReleasedSeat(Room $room, User $user, string $previousSeat, bool $handRaised): void
+    {
+        if ($handRaised) {
+            $this->roomPresenceBroadcaster->broadcastHandRaisedUpdated($room, $user, false);
+        }
+        $message = $this->roomEventMessageService->createSeatLeaveMessage($room, $user, $previousSeat);
+        $this->roomPresenceBroadcaster->broadcastSeatLeave($user, $room, $previousSeat);
+        if ($message !== null) {
+            $this->roomPresenceBroadcaster->broadcastTableMessage($room, $message);
+        }
     }
 
     /**
@@ -2446,7 +2581,7 @@ class RoomController extends Controller
     public function updateSeat(UpdateRoomSeatRequest $request, string $identifier): JsonResponse
     {
         $room = Room::query()
-            ->select(['id', 'identifier', 'creator_id'])
+            ->select(['id', 'identifier', 'creator_id', 'table_state'])
             ->where('identifier', $identifier)
             ->firstOrFail();
 
@@ -2464,6 +2599,11 @@ class RoomController extends Controller
         }
 
         $nextSeat = (string) $request->validated('table_seat');
+        abort_unless(
+            in_array($this->extractSeatNumber($nextSeat), array_slice($room->table_seat_ids, 0, 12), true),
+            422,
+            'Это место недоступно для посадки.',
+        );
         $occupiedByAnotherUser = User::query()
             ->where('room_id', $room->id)
             ->where('table_seat', $nextSeat)
@@ -2811,7 +2951,8 @@ class RoomController extends Controller
 
             return false;
         };
-        $applyDrunkGrimoireRole = static function (array $seat) use ($hasDrunkReminder, $revealEveryRole): array {
+        $applyDrunkGrimoireRole = function (array $seat) use ($hasDrunkReminder, $revealEveryRole): array {
+            $seat['has_banshee_ability'] = $this->isBansheeWithAbility($seat);
             if (($revealEveryRole || (bool) ($seat['grimoire_role_revealed'] ?? false)) && $hasDrunkReminder($seat)) {
                 $seat['role_id'] = 'drunk';
                 $seat['is_role_revealed'] = true;
@@ -2964,6 +3105,30 @@ class RoomController extends Controller
     }
 
     /**
+     * A dead Banshee with this reminder keeps its vote and contributes two votes.
+     *
+     * @param  array<string, mixed>  $seatPayload
+     */
+    private function isBansheeWithAbility(array $seatPayload): bool
+    {
+        if (strtolower(trim((string) ($seatPayload['role_id'] ?? $seatPayload['role'] ?? ''))) !== 'banshee') {
+            return false;
+        }
+
+        foreach (is_array($seatPayload['reminder_tokens'] ?? null) ? $seatPayload['reminder_tokens'] : [] as $token) {
+            if (! is_array($token)) {
+                continue;
+            }
+
+            if (mb_strtolower(trim((string) ($token['label'] ?? ''))) === 'есть способность') {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * Parse numeric seat from room user seat value.
      */
     private function extractSeatNumber(mixed $tableSeat): ?int
@@ -3039,8 +3204,6 @@ class RoomController extends Controller
             return [];
         }
 
-        ksort($merged);
-
         return array_values($merged);
     }
 
@@ -3052,7 +3215,7 @@ class RoomController extends Controller
     private function visibleRoomSeatIds(Room $room): array
     {
         return $this->mergeSeatIds(
-            $this->normalizeRoomSeatIds($room->table_seat_ids),
+            $room->table_seat_ids,
             $this->occupiedRoomSeatIds($room),
         );
     }
@@ -3182,6 +3345,19 @@ class RoomController extends Controller
      */
     private function serializeRoomNominationPayload(Room $room): ?array
     {
+        $state = $room->nomination_state;
+        if (($state['type'] ?? null) === 'boomdandy') {
+            return [
+                'type' => 'boomdandy',
+                'round_id' => $state['round_id'],
+                'revision' => $state['revision'],
+                'target_seat_ids' => $state['target_seat_ids'],
+                'votes' => (object) $state['votes'],
+                'ends_at' => $state['ends_at'],
+                'server_now' => $this->formatIso8601Milliseconds(now()),
+            ];
+        }
+
         $nominationState = $this->normalizeStoredNominationState($room->nomination_state);
         if ($nominationState === null) {
             return null;
@@ -3198,7 +3374,7 @@ class RoomController extends Controller
      */
     private function buildNominationSweepSeatIds(array $visibleSeatIds, int $nomineeSeatId): array
     {
-        $normalizedVisibleSeatIds = $this->normalizeRoomSeatIds($visibleSeatIds);
+        $normalizedVisibleSeatIds = $this->normalizeRoomSeatIdsPreserveOrder($visibleSeatIds);
         if ($normalizedVisibleSeatIds === []) {
             return [];
         }
@@ -3250,7 +3426,7 @@ class RoomController extends Controller
         }
 
         $seatIds = $this->mergeSeatIds(
-            $this->normalizeRoomSeatIds($room->table_seat_ids),
+            $room->table_seat_ids,
             $this->occupiedRoomSeatIds($room),
         );
         $seatCount = count($seatIds);
@@ -3509,12 +3685,12 @@ class RoomController extends Controller
     /**
      * Capture the storyteller's current grimoire for a private night message.
      *
-     * @return array{seats: array<int, array{seat_id: int, role_id: string|null, reminder_tokens: array<int, array{id: string|null, label: string, role_id: string|null}>}>}
+     * @return array{seats: array<int, array{seat_id: int, seat_number: int, role_id: string|null, reminder_tokens: array<int, array{id: string|null, label: string, role_id: string|null}>}>}
      */
     private function roomGrimoireSnapshot(Room $room): array
     {
         $seats = [];
-        foreach ($room->table_state as $seat) {
+        foreach ($room->table_state as $index => $seat) {
             if (! is_array($seat)) {
                 continue;
             }
@@ -3557,12 +3733,11 @@ class RoomController extends Controller
 
             $seats[] = [
                 'seat_id' => $seatId,
+                'seat_number' => $index + 1,
                 'role_id' => $roleId,
                 'reminder_tokens' => $reminderTokens,
             ];
         }
-
-        usort($seats, static fn (array $left, array $right): int => $left['seat_id'] <=> $right['seat_id']);
 
         return ['seats' => $seats];
     }

@@ -23,7 +23,7 @@ class RoomNominationUpdated implements ShouldBroadcastNow
         public ?array $nomination,
         public ?int $markedSeatId = null,
         public array $markedSeatIds = [],
-        public array $tableState = [],
+        public ?array $tableState = [],
     ) {
     }
 

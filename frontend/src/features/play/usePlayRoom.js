@@ -346,9 +346,12 @@ export function usePlayRoom({
   const availableFabled = ref([])
   const roomTimer = ref(createEmptyRoomTimerState())
   const roomNomination = ref(null)
+  const boomdandyVoteError = ref('')
+  let closedBoomdandyRoundId = null
   const roomMarkedSeatIds = ref([])
   const roomDeadSeatIds = ref([])
   const roomDeadVoteUsedSeatIds = ref([])
+  const roomBansheeAbilitySeatIds = ref([])
   const roomSeatReminderTokens = ref({})
   const roomSeatRoleRevealMap = ref({})
   const roomGrimoireRolesRevealed = ref(false)
@@ -370,6 +373,7 @@ export function usePlayRoom({
   const handUpdating = ref(false)
   const nominationUpdating = ref(false)
   const chairsUpdating = ref(false)
+  const seatSwapError = ref('')
   const scriptsLoading = ref(false)
   const travelersLoading = ref(false)
   const fabledLoading = ref(false)
@@ -524,6 +528,23 @@ export function usePlayRoom({
     }
 
     const nomination = { ...nominationPayload }
+    if (nomination.type === 'boomdandy' && nomination.closed) {
+      closedBoomdandyRoundId = nomination.round_id
+      if (roomNomination.value?.round_id === nomination.round_id) {
+        roomNomination.value = null
+        boomdandyVoteError.value = ''
+      }
+      return
+    }
+
+    if (
+      nomination.type === 'boomdandy'
+      && (
+        closedBoomdandyRoundId === nomination.round_id
+        || (roomNomination.value?.round_id === nomination.round_id
+          && Number(roomNomination.value.revision) > Number(nomination.revision))
+      )
+    ) return
     if (Array.isArray(nomination.marked_seat_ids)) {
       nomination.marked_seat_ids = normalizeRoomMarkedSeatIds(nomination.marked_seat_ids)
     }
@@ -604,6 +625,7 @@ export function usePlayRoom({
           is_marked: Boolean(item.is_marked ?? item.marked ?? false),
           is_dead: Boolean(item.is_dead ?? item.dead ?? false),
           is_vote_used: Boolean(item.is_vote_used ?? item.vote_used ?? item.isVoteUsed ?? false),
+          has_banshee_ability: Boolean(item.has_banshee_ability ?? item.hasBansheeAbility ?? false),
           grimoire_revealed: Boolean(item.grimoire_revealed ?? false),
           grimoire_role_revealed: Boolean(item.grimoire_role_revealed ?? false),
           victory_presentation_dismissed: Boolean(item.victory_presentation_dismissed ?? false),
@@ -632,7 +654,7 @@ export function usePlayRoom({
       })
     })
 
-    const normalizedState = [...stateBySeatId.values()].sort((left, right) => left.id - right.id)
+    const normalizedState = [...stateBySeatId.values()]
     if (normalizedState.length === 0) {
       return []
     }
@@ -685,6 +707,7 @@ export function usePlayRoom({
     const markedSeatIds = []
     const deadSeatIds = []
     const deadVoteUsedSeatIds = []
+    const bansheeAbilitySeatIds = []
     const remindersBySeatId = {}
 
     normalizedState.forEach((seat) => {
@@ -711,6 +734,10 @@ export function usePlayRoom({
         deadVoteUsedSeatIds.push(seatId)
       }
 
+      if (seat.has_banshee_ability) {
+        bansheeAbilitySeatIds.push(seatId)
+      }
+
       if (Array.isArray(seat.reminder_tokens) && seat.reminder_tokens.length) {
         remindersBySeatId[seatId] = [...seat.reminder_tokens]
       }
@@ -721,6 +748,7 @@ export function usePlayRoom({
     applyRoomSeatTokenRoleIds(seatRoleIds)
     roomDeadSeatIds.value = deadSeatIds
     roomDeadVoteUsedSeatIds.value = deadVoteUsedSeatIds
+    roomBansheeAbilitySeatIds.value = bansheeAbilitySeatIds
     if (normalizedState.some((seat) => Array.isArray(seat.reminder_tokens))) {
       roomSeatReminderTokens.value = remindersBySeatId
     }
@@ -918,7 +946,7 @@ export function usePlayRoom({
       uniqueSeatIds.add(seatId)
     })
 
-    return [...uniqueSeatIds].sort((left, right) => left - right)
+    return [...uniqueSeatIds]
   }
 
   function applyRoomSeatIds(values) {
@@ -1062,6 +1090,15 @@ export function usePlayRoom({
     }
 
     roomMembers.value = normalizedMembers
+    const currentUser = authStore.user
+    const currentMember = normalizedMembers.find(member => member.id === Number(currentUser?.id))
+    if (currentMember && (currentUser.table_seat !== currentMember.table_seat
+      || Boolean(currentUser.hand_raised) !== currentMember.hand_raised)) {
+      authStore.patchUser({
+        table_seat: currentMember.table_seat,
+        hand_raised: currentMember.hand_raised,
+      })
+    }
     syncStorytellerFromRoomMembers()
   }
 
@@ -1263,6 +1300,7 @@ export function usePlayRoom({
     roomGrimoireRevealedSeatIds.value = []
     roomVictoryPresentationDismissed.value = false
     roomSeatReminderTokens.value = {}
+    roomBansheeAbilitySeatIds.value = []
     connectedMemberIds = new Set()
     hasPresenceRoster = false
     stopRoomTimerTicker()
@@ -1276,6 +1314,7 @@ export function usePlayRoom({
 
     if (eventName === '.room.nomination.updated') {
       applyRoomNomination(event?.nomination ?? null)
+      if (event?.table_state === null) return
       const tableStateApplied = applyRoomTableState(event?.table_state)
       if (!tableStateApplied) {
         applyRoomMarkedSeatIds(event?.marked_seat_ids, event?.marked_seat_id)
@@ -1315,19 +1354,19 @@ export function usePlayRoom({
       applyRoomGameUuid(event?.game_uuid)
       applyRoomFabled(event?.fabled)
 
+      const syncedMembers = event?.members
+      if (Array.isArray(syncedMembers)) {
+        applyRoomMembers(syncedMembers)
+      } else if (event?.updated_member) {
+        upsertRoomMember(event.updated_member)
+      }
+
       const tableStateApplied = applyRoomTableState(event?.table_state, { applyMarked: false })
       if (!tableStateApplied) {
         if (Array.isArray(event?.table_seat_ids)) {
           applyRoomSeatIds(event.table_seat_ids)
         }
         applyRoomSeatTokenRoleIds(event?.seat_token_roles)
-      }
-
-      const syncedMembers = event?.members
-      if (Array.isArray(syncedMembers)) {
-        applyRoomMembers(syncedMembers)
-      } else if (event?.updated_member) {
-        upsertRoomMember(event.updated_member)
       }
 
       return
@@ -1710,7 +1749,7 @@ export function usePlayRoom({
     }
   }
 
-  async function updateRoomSeatIdsOnServer(nextSeatIds) {
+  async function updateRoomSeatIdsOnServer(nextSeatIds, { removeSeatId } = {}) {
     if (chairsUpdating.value || !authStore.isAuthenticated || !isStorytellerUser.value) {
       return null
     }
@@ -1725,6 +1764,7 @@ export function usePlayRoom({
     try {
       const { data } = await apiClient.patch(`/rooms/${encodeURIComponent(identifier)}/chairs`, {
         table_seat_ids: normalizeRoomSeatIds(nextSeatIds),
+        remove_seat_id: removeSeatId,
       })
 
       const tableStateApplied = applyRoomTableState(data?.data?.table_state, { applyMarked: false })
@@ -1747,6 +1787,31 @@ export function usePlayRoom({
     } catch {
       await loadRoomPresence({ silent: true })
       return null
+    } finally {
+      chairsUpdating.value = false
+    }
+  }
+
+  async function swapRoomSeatPlayersOnServer({ fromSeatId, toSeatId }) {
+    const identifier = roomIdentifier.value
+    if (!identifier || chairsUpdating.value || !isStorytellerUser.value) return false
+
+    chairsUpdating.value = true
+    seatSwapError.value = ''
+    try {
+      const { data } = await apiClient.patch(`/rooms/${encodeURIComponent(identifier)}/chairs/swap`, {
+        from_seat_id: fromSeatId,
+        to_seat_id: toSeatId,
+      })
+      if (identifier !== roomIdentifier.value) return false
+      if (Array.isArray(data?.data?.members)) applyRoomMembers(data.data.members)
+      return true
+    } catch (error) {
+      if (identifier === roomIdentifier.value) {
+        seatSwapError.value = error?.response?.data?.message || 'Не удалось переместить игроков.'
+        await loadRoomPresence({ silent: true })
+      }
+      return false
     } finally {
       chairsUpdating.value = false
     }
@@ -2262,6 +2327,28 @@ export function usePlayRoom({
     }
   }
 
+  async function updateBoomdandyVote({ action, seatId }) {
+    const identifier = roomIdentifier.value
+    if (!identifier || !authStore.isAuthenticated || nominationUpdating.value) return
+
+    nominationUpdating.value = true
+    boomdandyVoteError.value = ''
+    try {
+      const { data } = await apiClient.patch(`/rooms/${encodeURIComponent(identifier)}/boomdandy-vote`, {
+        action,
+        seat_id: seatId,
+        round_id: roomNomination.value?.round_id,
+      })
+      if (identifier === roomIdentifier.value) applyRoomNomination(data?.data?.nomination ?? null)
+    } catch (error) {
+      if (identifier === roomIdentifier.value) {
+        boomdandyVoteError.value = error?.response?.data?.message || 'Не удалось обновить голосование.'
+      }
+    } finally {
+      nominationUpdating.value = false
+    }
+  }
+
   async function updateRoomNominationOnServer({ nominatorSeatId, nomineeSeatId }) {
     if (nominationUpdating.value || !authStore.isAuthenticated || !isStorytellerUser.value) {
       return null
@@ -2645,6 +2732,7 @@ export function usePlayRoom({
     handUpdating,
     nominationUpdating,
     chairsUpdating,
+    seatSwapError,
     scriptsLoading,
     scriptUpdating,
     firstNightUpdating,
@@ -2659,9 +2747,11 @@ export function usePlayRoom({
     roomScriptImageFailed,
     roomTimer,
     roomNomination,
+    boomdandyVoteError,
     roomMarkedSeatIds,
     roomDeadSeatIds,
     roomDeadVoteUsedSeatIds,
+    roomBansheeAbilitySeatIds,
     roomSeatReminderTokens,
     roomGrimoireRevealedSeatIds,
     roomVictoryPresentationDismissed,
@@ -2693,6 +2783,7 @@ export function usePlayRoom({
     updateRoomTimerOnServer,
     clearRoomTimerOnServer,
     updateRoomNominationOnServer,
+    updateBoomdandyVote,
     startRoomNominationProcessOnServer,
     toggleRoomNominationMarkOnServer,
     toggleRoomSeatMarkOnServer,
@@ -2703,6 +2794,7 @@ export function usePlayRoom({
     useDeadVoteOnServer,
     toggleDeadVoteOnServer,
     updateRoomSeatIdsOnServer,
+    swapRoomSeatPlayersOnServer,
     updateRoomSeatTokenRolesOnServer,
     updateRoomSeatReminderTokensOnServer,
     markRoomNightInfoSeatId,

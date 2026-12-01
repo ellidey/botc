@@ -171,7 +171,7 @@ class RoomPresenceBroadcaster
      *
      * @param  array<string, mixed>|null  $nomination
      */
-    public function broadcastNominationUpdated(Room $room, ?array $nomination): void
+    public function broadcastNominationUpdated(Room $room, ?array $nomination, bool $includeTableState = true): void
     {
         $freshRoom = Room::query()
             ->select(['id', 'identifier', 'table_state'])
@@ -187,7 +187,7 @@ class RoomPresenceBroadcaster
             nomination: $nomination,
             markedSeatId: is_numeric($freshRoom->marked_seat_id) ? (int) $freshRoom->marked_seat_id : null,
             markedSeatIds: is_array($freshRoom->marked_seat_ids) ? array_values($freshRoom->marked_seat_ids) : [],
-            tableState: $this->normalizeRoomTableState($freshRoom->table_state),
+            tableState: $includeTableState ? $this->normalizeRoomTableState($freshRoom->table_state) : null,
         ));
     }
 
@@ -477,8 +477,6 @@ class RoomPresenceBroadcaster
             return [];
         }
 
-        ksort($uniqueSeatIds);
-
         return array_values($uniqueSeatIds);
     }
 
@@ -522,6 +520,26 @@ class RoomPresenceBroadcaster
 
         ksort($normalizedMap);
         return $normalizedMap;
+    }
+
+    /**
+     * Expose only the public Banshee vote state, not the table's reminder tokens.
+     *
+     * @param  array<string, mixed>  $seatPayload
+     */
+    private function isBansheeWithAbility(array $seatPayload): bool
+    {
+        if (strtolower(trim((string) ($seatPayload['role_id'] ?? $seatPayload['role'] ?? ''))) !== 'banshee') {
+            return false;
+        }
+
+        foreach (is_array($seatPayload['reminder_tokens'] ?? null) ? $seatPayload['reminder_tokens'] : [] as $token) {
+            if (is_array($token) && mb_strtolower(trim((string) ($token['label'] ?? ''))) === 'есть способность') {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -597,6 +615,7 @@ class RoomPresenceBroadcaster
                 'is_marked' => $isMarked,
                 'is_dead' => $isDead,
                 'is_vote_used' => $isVoteUsed,
+                'has_banshee_ability' => $this->isBansheeWithAbility($seatPayload),
                 'grimoire_revealed' => $grimoireRevealed,
                 'grimoire_role_revealed' => $grimoireRoleRevealed,
                 'victory_presentation_dismissed' => $victoryPresentationDismissed,
@@ -607,7 +626,6 @@ class RoomPresenceBroadcaster
             return [];
         }
 
-        ksort($normalizedBySeatId);
         $normalized = array_values($normalizedBySeatId);
         $markedApplied = false;
 

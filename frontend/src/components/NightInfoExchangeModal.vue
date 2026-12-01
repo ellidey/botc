@@ -1,6 +1,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import Token from '@/components/Token.vue'
+import { getTableSeatNumber } from '@/lib/tableSeatNumber'
 import { useNightStatements, shouldInsertNightBreak } from '@/features/play/useNightStatements'
 import RoleSelectModal from '@/components/RoleSelectModal.vue'
 
@@ -242,12 +243,11 @@ const seatEntries = computed(() =>
   (Array.isArray(props.seatIds) ? props.seatIds : [])
     .map((value) => Number(value))
     .filter((value) => Number.isInteger(value) && value > 0)
-    .sort((left, right) => left - right)
     .map((seatId) => {
       const member = props.members.find((entry) => extractSeatNumber(entry?.table_seat) === seatId) ?? null
       const roleId = normalizeRoleSelectionId(props.seatRoleIds?.[seatId])
       const role = roleId ? seatRoleMap.value.get(roleId) ?? null : null
-      const label = String(member?.name ?? '').trim() || `Место ${seatId}`
+      const label = String(member?.name ?? '').trim() || `Место ${getTableSeatNumber(props.seatIds, seatId)}`
 
       return {
         seatId,
@@ -330,7 +330,7 @@ const incomingSenderLabel = computed(() => {
 
   const seatId = Number(props.incomingNightInfo?.seat_id ?? 0)
   if (Number.isInteger(seatId) && seatId > 0) {
-    return `Место ${seatId}`
+    return `Место ${getTableSeatNumber(props.seatIds, seatId)}`
   }
 
   return 'Ночная информация'
@@ -389,7 +389,7 @@ function appendSeatCard(seatEntry, tone = '') {
 
   appendSequenceCard({
     kind: 'action',
-    label: String(seatEntry.label ?? '').trim() || `Место ${seatEntry.seatId}`,
+    label: String(seatEntry.label ?? '').trim() || `Место ${getTableSeatNumber(props.seatIds, seatEntry.seatId)}`,
     icon: 'ri-user-3-line',
     tone: String(tone ?? '').trim(),
     lineBreak: false,
@@ -736,7 +736,7 @@ defineExpose({
         class="wake-info-modal-backdrop"
         @click.self="closeModal"
       >
-        <section class="wake-info-modal" role="dialog" aria-modal="true" :aria-label="resolvedModalTitle">
+        <section class="wake-info-modal night-info-exchange-modal" role="dialog" aria-modal="true" :aria-label="resolvedModalTitle">
           <header class="wake-info-modal-header">
             <div class="wake-info-modal-title-wrap">
               <div class="wake-info-modal-role">
@@ -843,6 +843,7 @@ defineExpose({
                       :key="card.id"
                       type="button"
                       class="wake-info-text-card"
+                      :class="`is-signal-${card.id}`"
                       @click="pushCard(card)"
                     >
                       <i :class="card.icon" aria-hidden="true"></i>

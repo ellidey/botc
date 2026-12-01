@@ -1,4 +1,5 @@
 import { computed, ref, watch } from 'vue'
+import { getTableSeatNumber } from '@/lib/tableSeatNumber'
 
 const STORAGE_PREFIX = 'botc.play.seat-token-roles'
 const MAX_SEAT_ID = 20
@@ -50,6 +51,7 @@ function normalizeSeatRoleMap(rawValue) {
 }
 
 export function useSeatTokenRoles({
+  tableSeatIds,
   roomIdentifier,
   roles,
   travelers,
@@ -170,7 +172,7 @@ export function useSeatTokenRoles({
       return 'Выбрать роль для места'
     }
 
-    return `Выбрать роль для места ${seatId}`
+    return `Выбрать роль для места ${getTableSeatNumber(tableSeatIds?.value ?? [], seatId)}`
   })
 
   function persistSeatTokenRoles() {

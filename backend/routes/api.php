@@ -59,6 +59,7 @@ Route::middleware(['auth:sanctum', 'sanctum.sliding'])->group(function (): void 
     Route::post('/rooms/{identifier}/night-info', [RoomController::class, 'storeNightInfo']);
     Route::get('/rooms/{identifier}/night-info/{seatId}', [RoomController::class, 'nightInfoHistory']);
     Route::patch('/rooms/{identifier}/chairs', [RoomController::class, 'updateSeatsConfig']);
+    Route::patch('/rooms/{identifier}/chairs/swap', [RoomController::class, 'swapSeatPlayers']);
     Route::patch('/rooms/{identifier}/seat-token-roles', [RoomController::class, 'updateSeatTokenRoles']);
     Route::patch('/rooms/{identifier}/reminder-tokens', [RoomController::class, 'updateSeatReminderTokens']);
     Route::patch('/rooms/{identifier}/script', [RoomController::class, 'updateScript']);
@@ -68,6 +69,7 @@ Route::middleware(['auth:sanctum', 'sanctum.sliding'])->group(function (): void 
     Route::patch('/rooms/{identifier}/timer', [RoomController::class, 'updateTimer']);
     Route::delete('/rooms/{identifier}/timer', [RoomController::class, 'clearTimer']);
     Route::patch('/rooms/{identifier}/nomination', [RoomController::class, 'updateNomination']);
+    Route::patch('/rooms/{identifier}/boomdandy-vote', [RoomController::class, 'updateBoomdandyVote']);
     Route::post('/rooms/{identifier}/nomination/start', [RoomController::class, 'startNominationProcess']);
     Route::post('/rooms/{identifier}/nomination/mark', [RoomController::class, 'toggleNominationMark']);
     Route::patch('/rooms/{identifier}/mark-seat', [RoomController::class, 'toggleMarkedSeat']);

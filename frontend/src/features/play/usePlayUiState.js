@@ -13,7 +13,7 @@ export function usePlayUiState() {
 
   const settingsModalOpen = ref(false)
   const participantsModalOpen = ref(false)
-  const chairsModalOpen = ref(false)
+  const seatSettingsActive = ref(false)
   const scriptSelectModalOpen = ref(false)
   const timerModalOpen = ref(false)
   const scriptRolesModalOpen = ref(false)
@@ -42,9 +42,9 @@ export function usePlayUiState() {
     participantsModalOpen.value = true
   }
 
-  function openChairsModal() {
+  function toggleSeatSettings() {
     playNavOpen.value = false
-    chairsModalOpen.value = true
+    seatSettingsActive.value = !seatSettingsActive.value
   }
 
   function openScriptSelectModal() {
@@ -94,7 +94,7 @@ export function usePlayUiState() {
     cameraEnabled,
     settingsModalOpen,
     participantsModalOpen,
-    chairsModalOpen,
+    seatSettingsActive,
     scriptSelectModalOpen,
     timerModalOpen,
     scriptRolesModalOpen,
@@ -103,7 +103,7 @@ export function usePlayUiState() {
     toggleLeftSpoiler,
     openSettingsModal,
     openParticipantsModal,
-    openChairsModal,
+    toggleSeatSettings,
     openScriptSelectModal,
     openTimerModal,
     openScriptRolesModal,

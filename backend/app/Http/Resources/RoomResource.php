@@ -85,7 +85,6 @@ class RoomResource extends JsonResource
             return [];
         }
 
-        ksort($seatsById);
         $seats = array_values($seatsById);
         $markedApplied = false;
 
@@ -126,8 +125,6 @@ class RoomResource extends JsonResource
         if ($seatIds === []) {
             return [];
         }
-
-        ksort($seatIds);
 
         return array_values($seatIds);
     }

@@ -1,118 +1,250 @@
-.night-info-exchange-history-panel {
+.night-info-exchange-modal {
+  width: min(960px, calc(100vw - 28px));
+  background: var(--color-surface);
+
+  .wake-info-modal-header {
+    min-height: 56px;
+    padding: 8px 16px;
+    background: rgba(var(--color-accent-rgb), 0.06);
+  }
+
+  .wake-info-modal-role h3 {
+    font-size: 19px;
+  }
+
+  .wake-info-section-head h4 {
+    font-size: 15px;
+  }
+
+  .wake-info-modal-close {
+    width: 40px;
+    height: 40px;
+    font-size: 22px;
+  }
+
+  .wake-info-clear-button {
+    min-height: 36px;
+    padding-inline: 12px;
+    font-size: 14px;
+  }
+
+  .wake-info-modal-body {
+    gap: 12px;
+    padding: clamp(10px, 2vw, 18px);
+    scrollbar-color: rgba(var(--color-text-rgb), 0.24) transparent;
+  }
+
+  .wake-info-preview-item {
+    min-height: 36px;
+    padding: 6px 10px;
+    gap: 6px;
+    border-radius: 9px;
+    font-size: 15px;
+    text-align: start;
+
+    span {
+      min-width: 0;
+      white-space: pre-wrap;
+    }
+
+    i {
+      color: inherit;
+    }
+  }
+
+  .wake-info-preview-list {
+    align-items: center;
+    gap: 4px 6px;
+  }
+
+  .wake-info-preview-break {
+    margin-block: -2px;
+  }
+}
+
+.night-info-exchange-history-panel,
+.night-info-exchange-history {
   display: grid;
+  min-width: 0;
   gap: 8px;
 }
 
 .night-info-exchange-section-head {
-  padding: 0 2px;
-}
-
-.night-info-exchange-history {
-  display: grid;
-  gap: 8px;
-  align-items: start;
+  padding-inline: 2px;
 }
 
 .night-info-exchange-history-entry {
+  --message-accent: var(--color-text-rgb);
+  justify-self: start;
   display: grid;
-  gap: 7px;
-  width: min(88%, 720px);
-  padding: 10px 12px;
-  border: 1px solid var(--color-border);
-  border-radius: 14px 14px 14px 5px;
-  background: rgba(var(--color-surface-rgb), 0.48);
-  box-shadow: none;
+  width: fit-content;
+  max-width: min(92%, 68ch);
+  min-width: 0;
+  gap: 5px;
+  padding: 8px 10px;
+  border-radius: 13px 13px 13px 4px;
+  background: rgba(var(--message-accent), 0.08);
 
   &.is-storyteller {
-    justify-self: start;
+    --message-accent: var(--color-accent-rgb);
+    background: rgba(var(--message-accent), 0.15);
   }
 
   &.is-self {
     justify-self: end;
-    border-radius: 14px 14px 5px 14px;
-  }
-
-  &.is-storyteller {
-    border-color: rgba(var(--color-accent-rgb), 0.2);
-    background: rgba(var(--color-accent-rgb), 0.055);
-
-    .night-info-exchange-history-sender {
-      color: var(--color-accent);
-    }
-  }
-
-  &.is-self {
-    border-color: rgba(var(--color-border-rgb), 0.65);
-    background: rgba(var(--color-surface-2-rgb), 0.38);
-
-    .night-info-exchange-history-sender {
-      color: var(--color-text);
-    }
+    border-radius: 13px 13px 4px 13px;
   }
 }
 
 .night-info-exchange-history-sender {
   margin: 0;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.01em;
+  font-size: 14px;
+  font-weight: 650;
   color: var(--color-text-muted);
+  overflow-wrap: anywhere;
 }
 
 .night-info-exchange-message-list {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(0, max-content));
-  justify-content: start;
-  gap: 5px;
-}
-
-.night-info-exchange-message-list .wake-info-preview-break {
-  grid-column: 1 / -1;
-}
-
-.night-info-exchange-message-item {
-  min-height: 32px;
-  padding: 5px 9px;
-  border-radius: 9px;
-  background: rgba(var(--color-surface-2-rgb), 0.48);
-  font-size: 13px;
-}
-
-.night-info-exchange-composer {
-  display: grid;
-  gap: 14px;
-  padding-top: 14px;
-  border-top: 1px solid var(--color-border);
+  min-width: 0;
 }
 
 .night-info-exchange-message-item {
   cursor: default;
   pointer-events: none;
-  min-height: 32px;
-  border-radius: 9px;
-  box-shadow:
-    none,
-    inset 0 1px 0 rgba(255, 255, 255, 0.03);
 
-  &:hover {
-    transform: none;
+  &.is-text:not([class*='is-tone-']) {
+    min-height: 0;
+    padding: 1px 0;
+    border: 0;
+    background: transparent;
+    font-size: 16px;
+  }
+
+  &.is-number {
+    min-width: 30px;
+    font-variant-numeric: tabular-nums;
+    background: rgba(var(--color-accent-rgb), 0.14);
   }
 }
 
 .night-info-exchange-message-item.night-info-exchange-grimoire-button {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  border: 1px solid rgba(var(--color-accent-rgb), 0.28);
-  color: var(--color-accent);
+  min-height: 42px;
+  border-color: rgba(var(--color-accent-rgb), 0.35);
+  background: rgba(var(--color-accent-rgb), 0.12);
+  font-weight: 650;
   cursor: pointer;
   pointer-events: auto;
-  transition: background 160ms ease, transform 160ms ease;
 
   &:hover {
-    background: rgba(var(--color-accent-rgb), 0.12);
-    transform: translateY(-1px);
+    background: rgba(var(--color-accent-rgb), 0.22);
+    transform: none;
   }
+}
+
+.night-info-exchange-composer {
+  display: grid;
+  min-width: 0;
+  gap: 10px;
+
+  .wake-info-controls-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 24px;
+  }
+
+  .wake-info-section {
+    flex: 0 1 auto;
+    min-width: 0;
+    width: auto;
+    padding: 0;
+    gap: 5px;
+    border: 0;
+    background: transparent;
+  }
+
+  .wake-info-preview-card {
+    padding: 8px 10px;
+    gap: 5px;
+    border-color: rgba(var(--color-accent-rgb), 0.18);
+    background: rgba(var(--color-accent-rgb), 0.07);
+  }
+
+  .wake-info-text-grid,
+  .wake-info-number-grid {
+    justify-content: flex-start;
+    gap: 5px;
+  }
+
+  .wake-info-controls-grid--single,
+  .wake-info-section--centered .wake-info-text-grid {
+    justify-content: center;
+  }
+
+  .wake-info-action-grid {
+    gap: 5px;
+  }
+
+  .wake-info-text-card,
+  .wake-info-number-card,
+  .wake-info-action-card {
+    min-height: 42px;
+    padding: 7px 12px;
+    gap: 7px;
+    font-size: 15px;
+  }
+
+  .wake-info-number-card {
+    min-width: 42px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .wake-info-text-card {
+    --signal-color: var(--color-accent-rgb);
+    border-color: rgba(var(--signal-color), 0.22);
+    background: rgba(var(--signal-color), 0.12);
+
+    &.is-signal-good {
+      --signal-color: 77, 144, 255;
+    }
+
+    &.is-signal-yes {
+      --signal-color: 54, 154, 115;
+    }
+
+    &.is-signal-evil,
+    &.is-signal-no {
+      --signal-color: 210, 78, 92;
+    }
+
+    &:hover {
+      background: rgba(var(--signal-color), 0.23);
+    }
+  }
+
+  .wake-info-statement-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(100px, 100%), 1fr));
+    gap: 8px;
+  }
+
+  .wake-info-statement-card {
+    padding-inline: 8px;
+
+    span {
+      font-size: 13px;
+    }
+  }
+}
+
+.night-info-exchange-modal .wake-info-submit-button {
+  min-height: 44px;
+  padding-inline: 16px;
+  font-size: 16px;
+  background: rgba(var(--color-accent-rgb), 0.17);
+}
+
+.night-info-exchange-history-panel + .night-info-exchange-composer {
+  padding-top: 10px;
+  border-top: 1px solid var(--color-border);
 }
 
 .wake-info-modal-close:disabled,

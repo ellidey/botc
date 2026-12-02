@@ -4,12 +4,10 @@ import apiClient from '@/lib/api'
 
 const TOKEN_STORAGE_KEY = 'botc_access_token'
 const USER_STORAGE_KEY = 'botc_user'
-const PERSISTENCE_LOCAL = 'local'
-const PERSISTENCE_SESSION = 'session'
-
-function getStorage(mode) {
-  return mode === PERSISTENCE_SESSION ? sessionStorage : localStorage
-}
+const EXPIRES_AT_STORAGE_KEY = 'botc_auth_expires_at'
+const REMEMBER_STORAGE_KEY = 'botc_auth_remember'
+const SESSION_TTL_MS = 60 * 60 * 1000
+const REMEMBER_TTL_MS = 30 * 24 * 60 * 60 * 1000
 
 function parseStoredUser(rawUser) {
   if (!rawUser) return null
@@ -21,18 +19,11 @@ function parseStoredUser(rawUser) {
   }
 }
 
-function readPersistedSession(mode) {
-  const storage = getStorage(mode)
-
-  return {
-    token: storage.getItem(TOKEN_STORAGE_KEY),
-    user: parseStoredUser(storage.getItem(USER_STORAGE_KEY)),
-  }
-}
-
 function clearPersistedSession() {
   localStorage.removeItem(TOKEN_STORAGE_KEY)
   localStorage.removeItem(USER_STORAGE_KEY)
+  localStorage.removeItem(EXPIRES_AT_STORAGE_KEY)
+  localStorage.removeItem(REMEMBER_STORAGE_KEY)
   sessionStorage.removeItem(TOKEN_STORAGE_KEY)
   sessionStorage.removeItem(USER_STORAGE_KEY)
 }
@@ -40,13 +31,16 @@ function clearPersistedSession() {
 export const useAuthStore = defineStore('auth', () => {
   const token = ref(null)
   const user = ref(null)
-  const persistenceMode = ref(PERSISTENCE_LOCAL)
   const loading = ref(false)
   const loggingOut = ref(false)
   const updatingName = ref(false)
   const updatingEmail = ref(false)
   const updatingPassword = ref(false)
   const updatingAvatar = ref(false)
+  let expirationTimer = null
+  let storageListenerAttached = false
+  let activityListenerAttached = false
+  let lastActivityRefresh = 0
 
   const isAuthenticated = computed(() => Boolean(token.value && user.value?.id))
 
@@ -59,40 +53,89 @@ export const useAuthStore = defineStore('auth', () => {
     delete apiClient.defaults.headers.common.Authorization
   }
 
-  function initialize() {
-    const localSession = readPersistedSession(PERSISTENCE_LOCAL)
-    const sessionSession = readPersistedSession(PERSISTENCE_SESSION)
-    const useLocal = Boolean(localSession.token)
-    const activeSession = useLocal ? localSession : sessionSession
+  function scheduleExpiration(expiresAt) {
+    if (expirationTimer) window.clearTimeout(expirationTimer)
+    const remaining = Number(expiresAt) - Date.now()
+    if (remaining <= 0) {
+      clearSession()
+      return
+    }
+    // Browser timers only accept signed 32-bit delays. Recheck the shared deadline on wake.
+    expirationTimer = window.setTimeout(restoreFromLocalStorage, Math.min(remaining, 2_147_483_647))
+  }
 
-    persistenceMode.value = useLocal ? PERSISTENCE_LOCAL : PERSISTENCE_SESSION
-    token.value = activeSession.token
-    user.value = activeSession.user
-    applyToken(token.value)
+  function refreshExpirationFromActivity() {
+    if (!token.value) return
+    const now = Date.now()
+    if (!isCurrentSession(token.value) || Number(localStorage.getItem(EXPIRES_AT_STORAGE_KEY)) <= now) {
+      restoreFromLocalStorage()
+      return
+    }
+    if (now - lastActivityRefresh < 60_000) return
+    lastActivityRefresh = now
+
+    const remember = localStorage.getItem(REMEMBER_STORAGE_KEY) === 'true'
+    const expiresAt = now + (remember ? REMEMBER_TTL_MS : SESSION_TTL_MS)
+    localStorage.setItem(EXPIRES_AT_STORAGE_KEY, String(expiresAt))
+    scheduleExpiration(expiresAt)
+    // Keep Sanctum active even when the visible page makes no API requests.
+    void syncSession()
+  }
+
+  function isCurrentSession(value) {
+    return value && value === token.value && value === localStorage.getItem(TOKEN_STORAGE_KEY)
+  }
+
+  function restoreFromLocalStorage() {
+    const storedToken = localStorage.getItem(TOKEN_STORAGE_KEY)
+    const expiresAt = Number(localStorage.getItem(EXPIRES_AT_STORAGE_KEY))
+
+    if (!storedToken || !expiresAt || expiresAt <= Date.now()) {
+      if (storedToken && expiresAt && expiresAt <= Date.now()) clearPersistedSession()
+      token.value = null
+      user.value = null
+      applyToken(null)
+      if (expirationTimer) window.clearTimeout(expirationTimer)
+      expirationTimer = null
+      return
+    }
+
+    token.value = storedToken
+    user.value = parseStoredUser(localStorage.getItem(USER_STORAGE_KEY))
+    applyToken(storedToken)
+    scheduleExpiration(expiresAt)
+  }
+
+  function handleStorageChange(event) {
+    if (!event.key || [TOKEN_STORAGE_KEY, USER_STORAGE_KEY, EXPIRES_AT_STORAGE_KEY, REMEMBER_STORAGE_KEY].includes(event.key)) {
+      restoreFromLocalStorage()
+    }
+  }
+
+  function initialize() {
+    restoreFromLocalStorage()
+    sessionStorage.removeItem(TOKEN_STORAGE_KEY)
+    sessionStorage.removeItem(USER_STORAGE_KEY)
+    if (!storageListenerAttached) {
+      window.addEventListener('storage', handleStorageChange)
+      storageListenerAttached = true
+    }
+    if (!activityListenerAttached) {
+      for (const eventName of ['pointerdown', 'keydown', 'touchstart', 'wheel', 'focus']) {
+        window.addEventListener(eventName, refreshExpirationFromActivity, { passive: true })
+      }
+      window.setInterval(() => {
+        if (document.visibilityState === 'visible') refreshExpirationFromActivity()
+      }, 60_000)
+      activityListenerAttached = true
+    }
   }
 
   function setUser(nextUser) {
     user.value = nextUser
 
-    if (!token.value) {
-      localStorage.removeItem(USER_STORAGE_KEY)
-      sessionStorage.removeItem(USER_STORAGE_KEY)
-      return
-    }
-
-    const storage = getStorage(persistenceMode.value)
-    const staleStorage = getStorage(
-      persistenceMode.value === PERSISTENCE_LOCAL ? PERSISTENCE_SESSION : PERSISTENCE_LOCAL,
-    )
-
-    if (nextUser) {
-      storage.setItem(USER_STORAGE_KEY, JSON.stringify(nextUser))
-      staleStorage.removeItem(USER_STORAGE_KEY)
-      return
-    }
-
-    storage.removeItem(USER_STORAGE_KEY)
-    staleStorage.removeItem(USER_STORAGE_KEY)
+    if (nextUser && token.value) localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(nextUser))
+    else localStorage.removeItem(USER_STORAGE_KEY)
   }
 
   function patchUser(partialUser) {
@@ -100,29 +143,28 @@ export const useAuthStore = defineStore('auth', () => {
     setUser({ ...user.value, ...partialUser })
   }
 
-  function setSession(nextToken, nextUser, remember = true) {
+  function setSession(nextToken, nextUser, remember = false) {
+    if (!nextToken || !nextUser?.id) throw new Error('Сервер не вернул данные для входа.')
     token.value = nextToken
-    persistenceMode.value = remember ? PERSISTENCE_LOCAL : PERSISTENCE_SESSION
+    lastActivityRefresh = Date.now()
+    const expiresAt = Date.now() + (remember ? REMEMBER_TTL_MS : SESSION_TTL_MS)
+    localStorage.setItem(EXPIRES_AT_STORAGE_KEY, String(expiresAt))
+    localStorage.setItem(REMEMBER_STORAGE_KEY, String(remember))
 
-    clearPersistedSession()
-    const storage = getStorage(persistenceMode.value)
-    storage.setItem(TOKEN_STORAGE_KEY, nextToken)
-
-    if (nextUser) {
-      storage.setItem(USER_STORAGE_KEY, JSON.stringify(nextUser))
-    }
+    localStorage.setItem(TOKEN_STORAGE_KEY, nextToken)
 
     setUser(nextUser)
     applyToken(nextToken)
+    scheduleExpiration(expiresAt)
   }
 
   function clearSession() {
     token.value = null
-    persistenceMode.value = PERSISTENCE_LOCAL
-
     clearPersistedSession()
     setUser(null)
     applyToken(null)
+    if (expirationTimer) window.clearTimeout(expirationTimer)
+    expirationTimer = null
   }
 
   async function login(payload) {
@@ -153,7 +195,7 @@ export const useAuthStore = defineStore('auth', () => {
       const { data } = await apiClient.post('/auth/register', payload)
       const authPayload = data?.data ?? {}
 
-      setSession(authPayload.access_token, authPayload.user, true)
+      setSession(authPayload.access_token, authPayload.user)
 
       return data?.message || 'Регистрация выполнена успешно.'
     } finally {
@@ -197,12 +239,18 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   async function syncSession() {
+    const tokenBeingChecked = token.value
+    if (!tokenBeingChecked) return null
+
     try {
       const { data } = await apiClient.get('/auth/me', {
         params: { _t: Date.now() },
         headers: { 'Cache-Control': 'no-cache' },
       })
       const nextUser = data?.data ?? null
+
+      // Another tab may have signed in or out while this request was pending.
+      if (!isCurrentSession(tokenBeingChecked)) return user.value
 
       if (!nextUser || !nextUser.id) {
         clearSession()
@@ -211,8 +259,9 @@ export const useAuthStore = defineStore('auth', () => {
 
       setUser(nextUser)
       return nextUser
-    } catch {
-      clearSession()
+    } catch (error) {
+      // A stale 401 must not erase a newer session created in this tab or another one.
+      if (error.response?.status === 401 && isCurrentSession(tokenBeingChecked)) clearSession()
       return null
     }
   }

@@ -54,13 +54,13 @@ return [
     | Sliding Token TTL (minutes)
     |--------------------------------------------------------------------------
     |
-    | Session tokens are issued on regular login and expire after 1 day of
+    | Session tokens are issued on regular login and expire after 1 hour of
     | inactivity. Remember-me tokens expire after 30 days of inactivity.
     | Middleware refreshes expires_at on every authenticated API request.
     |
     */
 
-    'session_ttl_minutes' => env('SANCTUM_SESSION_TTL_MINUTES', 1_440),
+    'session_ttl_minutes' => env('SANCTUM_SESSION_TTL_MINUTES', 60),
     'remember_me_ttl_minutes' => env('SANCTUM_REMEMBER_TTL_MINUTES', 43_200),
 
     /*

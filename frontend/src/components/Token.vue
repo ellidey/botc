@@ -10,6 +10,10 @@ const props = defineProps({
     type: String,
     default: 'townsfolk',
   },
+  alignment: {
+    type: String,
+    default: '',
+  },
   imageSrc: {
     type: String,
     default: '',
@@ -135,7 +139,13 @@ onBeforeUnmount(() => {
     ref="tokenElement"
     v-bind="attrs"
     class="token"
-    :class="{ 'is-selected': selected, [team]: true }"
+    :class="{
+      'is-selected': selected,
+      'is-alignment-neutral': alignment === 'neutral',
+      'is-alignment-good': alignment === 'good',
+      'is-alignment-evil': alignment === 'evil',
+      [team]: true,
+    }"
     type="button"
     :aria-label="ariaLabel"
     :aria-describedby="hasTooltip ? tooltipId : undefined"

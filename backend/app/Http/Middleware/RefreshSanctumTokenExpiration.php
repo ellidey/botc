@@ -11,7 +11,7 @@ class RefreshSanctumTokenExpiration
     /**
      * Refresh the authenticated Sanctum token expiration to implement sliding TTL.
      *
-     * Normal login token: 1 day since last use.
+     * Normal login token: 1 hour since last use.
      * Remember-me token: 30 days since last use.
      *
      * @param  \Closure(\Illuminate\Http\Request): (\Symfony\Component\HttpFoundation\Response)  $next
@@ -26,7 +26,7 @@ class RefreshSanctumTokenExpiration
             $remember = in_array('remember', $abilities, true);
             $ttlMinutes = $remember
                 ? (int) config('sanctum.remember_me_ttl_minutes', 43_200)
-                : (int) config('sanctum.session_ttl_minutes', 1_440);
+                : (int) config('sanctum.session_ttl_minutes', 60);
 
             $token->forceFill([
                 'expires_at' => now()->addMinutes($ttlMinutes),

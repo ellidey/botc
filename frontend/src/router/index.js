@@ -65,7 +65,7 @@ const router = createRouter({
       component: () => import('../views/ScenariosView.vue'),
     },
     {
-      path: '/scenarios/create',
+      path: '/scenarios/create/:mode(advanced)?',
       name: 'scenario-create',
       component: () => import('../views/ScenarioCreateView.vue'),
       beforeEnter: (to) => {
@@ -79,7 +79,7 @@ const router = createRouter({
       },
     },
     {
-      path: '/scenarios/:id(\\d+)/edit',
+      path: '/scenarios/:id(\\d+)/edit/:mode(advanced)?',
       name: 'scenario-edit',
       component: () => import('../views/ScenarioCreateView.vue'),
       beforeEnter: (to) => {

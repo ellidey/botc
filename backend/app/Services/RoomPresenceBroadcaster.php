@@ -637,6 +637,9 @@ class RoomPresenceBroadcaster
             $normalizedBySeatId[$seatId] = [
                 'id' => $seatId,
                 'role_id' => $roleId !== '' ? $roleId : null,
+                    'role_alignment' => in_array(strtolower(trim((string) ($seatPayload['role_alignment'] ?? ''))), ['neutral', 'good', 'evil'], true)
+                        ? strtolower(trim((string) $seatPayload['role_alignment']))
+                        : null,
                 'is_role_revealed' => $isRoleRevealed,
                 'is_marked' => $isMarked,
                 'is_dead' => $isDead,

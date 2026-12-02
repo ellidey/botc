@@ -23,6 +23,8 @@ function mapRoomScript(script) {
       image: typeof script.image === 'string' && script.image.trim().length > 0 ? script.image.trim() : DEFAULT_SCRIPT_ICON,
       description: typeof script.description === 'string' ? script.description.trim() : '',
       color: typeof script.color === 'string' && script.color.trim().length > 0 ? script.color.trim() : null,
+      versionId: Number(script.version_id) || null,
+      version: Number(script.version) || null,
     }
   }
 
@@ -61,6 +63,7 @@ function mapAvailableScript(script) {
     image: typeof script.image === 'string' && script.image.trim().length > 0 ? script.image.trim() : DEFAULT_SCRIPT_ICON,
     description: typeof script.description === 'string' ? script.description.trim() : '',
     color: typeof script.color === 'string' && script.color.trim().length > 0 ? script.color.trim() : null,
+    versions: Array.isArray(script.versions) ? script.versions : [],
   }
 }
 
@@ -357,6 +360,7 @@ export function usePlayRoom({
   const roomBansheeAbilitySeatIds = ref([])
   const roomSeatReminderTokens = ref({})
   const roomSeatRoleRevealMap = ref({})
+  const roomSeatRoleAlignments = ref({})
   const roomGrimoireRolesRevealed = ref(false)
   const roomSetupOutsiderCount = ref(null)
   const roomGrimoireRevealedSeatIds = ref([])
@@ -684,6 +688,9 @@ export function usePlayRoom({
         stateBySeatId.set(seatId, {
           id: seatId,
           role_id: roleId || null,
+          role_alignment: ['neutral', 'good', 'evil'].includes(String(item.role_alignment ?? '').trim().toLowerCase())
+            ? String(item.role_alignment).trim().toLowerCase()
+            : null,
           is_role_revealed: Boolean(item.is_role_revealed ?? item.role_revealed ?? item.isRoleRevealed ?? roleId),
           is_marked: Boolean(item.is_marked ?? item.marked ?? false),
           is_dead: Boolean(item.is_dead ?? item.dead ?? false),
@@ -707,6 +714,7 @@ export function usePlayRoom({
       stateBySeatId.set(seatId, {
         id: seatId,
         role_id: null,
+        role_alignment: null,
         is_role_revealed: false,
         is_marked: false,
         is_dead: false,
@@ -767,6 +775,7 @@ export function usePlayRoom({
     const seatIds = normalizedState.map((seat) => seat.id)
     const seatRoleIds = {}
     const roleRevealMap = {}
+    const roleAlignmentMap = {}
     const markedSeatIds = []
     const deadSeatIds = []
     const deadVoteUsedSeatIds = []
@@ -783,6 +792,10 @@ export function usePlayRoom({
       roleRevealMap[seatId] = Boolean(seat.is_role_revealed ?? roleId)
       if (roleId) {
         seatRoleIds[seatId] = roleId
+      }
+      const roleAlignment = String(seat.role_alignment ?? '').trim().toLowerCase()
+      if (['neutral', 'good', 'evil'].includes(roleAlignment)) {
+        roleAlignmentMap[seatId] = roleAlignment
       }
 
       if (seat.is_marked) {
@@ -808,6 +821,7 @@ export function usePlayRoom({
 
     applyRoomSeatIds(seatIds)
     roomSeatRoleRevealMap.value = roleRevealMap
+    roomSeatRoleAlignments.value = roleAlignmentMap
     applyRoomSeatTokenRoleIds(seatRoleIds)
     roomDeadSeatIds.value = deadSeatIds
     if (!options.keepPrivateDeadVotes) {
@@ -1374,6 +1388,7 @@ export function usePlayRoom({
     applyRoomNightInfoSeatIds([])
     applyRoomFabled([])
     roomSeatRoleRevealMap.value = {}
+    roomSeatRoleAlignments.value = {}
     roomGrimoireRolesRevealed.value = false
     roomGrimoireRevealedSeatIds.value = []
     roomVictoryPresentationDismissed.value = false
@@ -1990,6 +2005,9 @@ export function usePlayRoom({
       if (options?.victoryPresentationDismissed !== undefined) {
         payload.victory_presentation_dismissed = Boolean(options.victoryPresentationDismissed)
       }
+      if (options?.roleAlignments && typeof options.roleAlignments === 'object') {
+        payload.role_alignments = options.roleAlignments
+      }
       const { data } = await apiClient.patch(`/rooms/${encodeURIComponent(identifier)}/seat-token-roles`, payload)
 
       applyRoomStatus(data?.data?.status)
@@ -2157,7 +2175,7 @@ export function usePlayRoom({
     }
   }
 
-  async function updateRoomScriptOnServer(scriptId) {
+  async function updateRoomScriptOnServer(scriptId, scriptVersionId = null) {
     if (scriptUpdating.value || !authStore.isAuthenticated || !isStorytellerUser.value) {
       return null
     }
@@ -2177,6 +2195,7 @@ export function usePlayRoom({
     try {
       const { data } = await apiClient.patch(`/rooms/${encodeURIComponent(identifier)}/script`, {
         script_id: normalizedScriptId,
+        script_version_id: scriptVersionId === null ? null : Number(scriptVersionId),
       })
 
       const nextScript = data?.data?.script ?? null
@@ -2859,6 +2878,7 @@ export function usePlayRoom({
     refreshRoomModeration,
     roomSeatIds,
     roomSeatTokenRoleIds,
+    roomSeatRoleAlignments,
     seatUpdating,
     seatStateUpdating,
     handUpdating,

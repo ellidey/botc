@@ -61,8 +61,11 @@
   line-height: 1.65;
 }
 
+.publish-menu :deep(.choice-trigger),
 .scenarios-hero-action,
 .scenario-empty-action {
+  width: fit-content;
+  box-shadow: none;
   min-height: 46px;
   display: inline-flex;
   align-items: center;
@@ -81,6 +84,7 @@
   transition: transform .2s ease, box-shadow .2s ease;
 }
 
+.publish-menu :deep(.choice-trigger:hover),
 .scenarios-hero-action:hover,
 .scenario-empty-action:hover {
   transform: translateY(-2px);
@@ -460,6 +464,9 @@
 .scenario-role-count { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 5px; color: var(--color-text-muted); font-size: 12px; }
 .scenario-role-count i { color: var(--color-accent); font-size: 15px; }
 .scenario-description { min-height: 58px; display: -webkit-box; overflow: hidden; margin: 8px 0 12px; color: var(--color-text-muted); font-size: 13px; line-height: 1.5; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+.scenario-version-note { min-height: 34px; display: flex; align-items: flex-start; gap: 7px; margin: -4px 0 12px; color: var(--color-text-muted); font-size: 11px; line-height: 1.45; }
+.scenario-version-note i { flex: 0 0 auto; margin-top: 1px; color: var(--color-accent); font-size: 14px; }
+.scenario-version-note span { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .scenario-team-counts { display: flex; flex-wrap: wrap; gap: 7px; min-height: 24px; }
 .scenario-team-counts span { display: inline-flex; align-items: center; gap: 4px; padding: 3px 7px; border-radius: 7px; background: rgba(var(--color-surface-rgb), .62); color: var(--color-text-muted); font-size: 11px; }
 .scenario-team-counts i { color: var(--color-accent); font-size: 12px; }

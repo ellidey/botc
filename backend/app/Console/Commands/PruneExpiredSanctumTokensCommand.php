@@ -27,7 +27,7 @@ class PruneExpiredSanctumTokensCommand extends Command
     public function handle(): int
     {
         $now = now();
-        $sessionTtlMinutes = (int) config('sanctum.session_ttl_minutes', 1_440);
+        $sessionTtlMinutes = (int) config('sanctum.session_ttl_minutes', 60);
         $rememberTtlMinutes = (int) config('sanctum.remember_me_ttl_minutes', 43_200);
         $sessionDeadline = now()->subMinutes($sessionTtlMinutes);
         $rememberDeadline = now()->subMinutes($rememberTtlMinutes);

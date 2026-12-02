@@ -126,6 +126,11 @@ const rolesOnTable = computed(() => {
   return props.roles.filter((role) => ids.has(normalizeRoleId(role?.id)))
 })
 
+const rolesForNightOrder = computed(() => {
+  if (!props.canWakePlayers || rolesOnTable.value.length === 0) return props.roles
+  return rolesOnTable.value
+})
+
 const djinnRuleGroups = computed(() => {
   const djinn = props.specialRoles.find((role) => role.id === 'djinn')
   if (!djinn) return []
@@ -141,7 +146,7 @@ const djinnRuleGroups = computed(() => {
 })
 
 const firstNightRoles = computed(() =>
-  rolesOnTable.value
+  rolesForNightOrder.value
     .map((role) => ({
       ...role,
       order: getNightWakeOrder(role, true),
@@ -159,7 +164,7 @@ const firstNightRoles = computed(() =>
 )
 
 const otherNightRoles = computed(() =>
-  rolesOnTable.value
+  rolesForNightOrder.value
     .map((role) => ({
       ...role,
       order: getNightWakeOrder(role, false),

@@ -29,7 +29,8 @@ const scriptRoleNames = {
 }
 
 export function resolveRoleImage(role) {
-  const originalImage = typeof role.image === 'string' ? role.image.trim() : ''
+  const source = Array.isArray(role.image) ? role.image[0] : role.image
+  const originalImage = typeof source === 'string' ? source.trim() : ''
   if (originalImage && !originalImage.startsWith('https://www.bloodstar.xyz/p/ZeroOne/')) {
     return originalImage
   }

@@ -75,6 +75,9 @@ class RoomResource extends JsonResource
             $seatsById[$seatId] = [
                 'id' => $seatId,
                 'role_id' => $roleId !== '' ? $roleId : null,
+                'role_alignment' => in_array(strtolower(trim((string) ($seatPayload['role_alignment'] ?? ''))), ['neutral', 'good', 'evil'], true)
+                    ? strtolower(trim((string) $seatPayload['role_alignment']))
+                    : null,
                 'is_role_revealed' => $isRoleRevealed,
                 'is_marked' => $isMarked,
                 'is_dead' => $isDead,
@@ -236,18 +239,24 @@ class RoomResource extends JsonResource
         $markedSeatIds = $this->markedSeatIdsFromState($tableState);
 
         $script = $this->script;
+        $scriptVersion = $this->scriptVersion;
+        $scriptSource = $scriptVersion ?? $script;
         $scriptPayload = null;
 
         if ($script !== null) {
             $scriptPayload = [
-                'id' => $script->id,
-                'name' => $script->name,
-                'image' => $script->image,
-                'description' => $script->description,
-                'color' => $script->color,
+                'id' => (int) $script->id,
+                'name' => $scriptSource->name,
+                'image' => $scriptSource->image,
+                'description' => $scriptSource->description,
+                'color' => $scriptSource->color,
+                'version_id' => $scriptVersion?->id,
+                'version' => $scriptVersion?->version,
             ];
 
-            if (array_key_exists('json', $script->getAttributes())) {
+            if ($scriptVersion !== null) {
+                $scriptPayload['json'] = $scriptVersion->expandedJson();
+            } elseif (array_key_exists('json', $script->getAttributes())) {
                 $scriptPayload['json'] = $script->expandedJson();
             }
         }
@@ -264,6 +273,7 @@ class RoomResource extends JsonResource
             'marked_seat_id' => $markedSeatIds[0] ?? null,
             'marked_seat_ids' => $markedSeatIds,
             'script_id' => $this->script_id,
+            'script_version_id' => $this->script_version_id,
             'script' => $scriptPayload,
             'fabled' => $this->serializeFabledPayload(),
             'timer' => $this->serializeTimerPayload(),

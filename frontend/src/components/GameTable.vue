@@ -1520,7 +1520,7 @@ function isSeatClickable(seatId) {
 
 function canOpenEmptySeatContextMenu(seatId) {
   return (
-    props.canManageSeats &&
+    (props.canManageSeats || Boolean(seatTokenRole(seatId))) &&
     !props.managingSeats &&
     configuredSeatIdSet.value.has(seatId) &&
     !isSeatOccupied(seatId)
@@ -1535,12 +1535,17 @@ function occupiedSeatContextMenuItems(seatId) {
 
   const targetUserId = Number(member.id)
   const ownUserId = normalizedCurrentUserId.value
-  if (!Number.isInteger(targetUserId) || targetUserId < 1 || (ownUserId !== null && targetUserId === ownUserId)) {
+  if (props.managingSeats) {
     return []
   }
 
-  if (props.managingSeats) {
-    return []
+  const hasRoleToken = Boolean(seatTokenRole(seatId))
+  const isOwnSeat = Number.isInteger(targetUserId) && targetUserId > 0 && ownUserId === targetUserId
+  if (!Number.isInteger(targetUserId) || targetUserId < 1) return []
+  if (isOwnSeat) {
+    return hasRoleToken
+      ? [{ key: 'toggle-local-alignment', label: 'Сменить сторону', icon: 'ri-loop-left-line' }]
+      : []
   }
 
   if (props.canManageSeats) {
@@ -1548,12 +1553,15 @@ function occupiedSeatContextMenuItems(seatId) {
     const toggleDeadLabel = seatDeathActionLabel(seatId)
     const toggleDeadVoteLabel = isSeatDeadVoteUsed(seatId) ? 'Вернуть голос' : 'Забрать голос'
     const actions = [
-      { key: 'set-seat-role', label: 'Установить роль', icon: 'ri-shield-user-line' },
       { key: 'toggle-mark', label: toggleMarkLabel, icon: 'ri-skull-line' },
       { key: 'toggle-dead', label: toggleDeadLabel, icon: 'ri-ghost-2-line' },
       { key: 'call', label: 'Позвонить', shortcutLabel: 'Позвонить', icon: 'ri-phone-line' },
       { key: 'message', label: 'Написать сообщение', shortcutLabel: 'Сообщение', icon: 'ri-chat-1-line' },
     ]
+    if (hasRoleToken) {
+      actions.unshift({ key: 'toggle-local-alignment', label: 'Сменить сторону', icon: 'ri-loop-left-line' })
+      actions.unshift({ key: 'update-seat-role', label: 'Обновить роль', icon: 'ri-shield-user-line' })
+    }
 
     if (props.isNightPhase) {
       actions.unshift({ key: 'wake-seat', label: 'Разбудить', icon: 'ri-moon-clear-line' })
@@ -1572,7 +1580,9 @@ function occupiedSeatContextMenuItems(seatId) {
 
   const ownSeatId = currentUserSeatNumber.value
   if (!Number.isInteger(ownSeatId) || ownSeatId < 1) {
-    return []
+    return hasRoleToken
+      ? [{ key: 'toggle-local-alignment', label: 'Сменить сторону', icon: 'ri-loop-left-line' }]
+      : []
   }
 
   const canMessage = neighborSeatIdSet.value.has(seatId)
@@ -1584,6 +1594,9 @@ function occupiedSeatContextMenuItems(seatId) {
   }]
   if (canMessage) {
     actions.push({ key: 'message', label: 'Написать сообщение', shortcutLabel: 'Сообщение', icon: 'ri-chat-1-line' })
+  }
+  if (hasRoleToken) {
+    actions.push({ key: 'toggle-local-alignment', label: 'Сменить сторону', icon: 'ri-loop-left-line' })
   }
 
   return actions
@@ -1598,14 +1611,20 @@ function seatActions(seatId) {
     return []
   }
 
+  if (!props.canManageSeats) {
+    return [{ key: 'toggle-local-alignment', label: 'Сменить сторону', icon: 'ri-loop-left-line' }]
+  }
+
   const toggleMarkLabel = isNominationMarkedSeat(seatId) ? 'Снять метку' : 'Поставить метку'
   const toggleDeadLabel = seatDeathActionLabel(seatId)
   const toggleDeadVoteLabel = isSeatDeadVoteUsed(seatId) ? 'Вернуть голос' : 'Забрать голос'
   const actions = [
-    { key: 'set-seat-role', label: 'Установить роль', icon: 'ri-shield-user-line' },
     { key: 'toggle-mark', label: toggleMarkLabel, icon: 'ri-skull-line' },
     { key: 'toggle-dead', label: toggleDeadLabel, icon: 'ri-ghost-2-line' },
   ]
+  if (seatTokenRole(seatId)) {
+    actions.unshift({ key: 'toggle-local-alignment', label: 'Сменить сторону', icon: 'ri-loop-left-line' })
+  }
 
   if (props.isNightPhase) {
     actions.unshift({ key: 'wake-seat', label: 'Разбудить', icon: 'ri-moon-clear-line' })
@@ -2551,6 +2570,13 @@ function handleSeatContextAction(actionKey) {
   const member = seatMember(seatId)
   closeSeatContextMenu()
 
+  if (action === 'toggle-local-alignment' || action === 'update-seat-role') {
+    if (seatTokenRole(seatId)) {
+      emit('occupied-seat-action', { action, seatId, member })
+    }
+    return
+  }
+
   if (action === 'nominate-self' && canStartNominationFromSeat(seatId)) {
     emit('nomination-begin', { nominatorSeatId: seatId, nomineeSeatId: seatId })
     return
@@ -2901,6 +2927,7 @@ const seatDragPreviewStyle = computed(() => {
           :aria-disabled="props.fiddlerPicking ? props.nominationSyncing
             : tableVoteRound && (!canVoteForSeat(seat.id) || props.nominationSyncing) ? true : undefined"
           :team="seatTokenRole(seat.id)?.team ?? 'townsfolk'"
+          :alignment="seatTokenRole(seat.id)?.alignment ?? ''"
           :image-src="isNominationTokenMasked(seat.id) ? '' : (seatTokenRole(seat.id)?.image ?? '')"
           :arc-label="isNominationTokenMasked(seat.id) ? '' : (seatTokenRole(seat.id)?.name ?? '')"
           :tooltip="props.fiddlerPicking || tableVoteRound || isNominationTokenMasked(seat.id) || isGrimoireSeatMasked(seat.id) ? '' : (seatTokenRole(seat.id)?.ability ?? '')"

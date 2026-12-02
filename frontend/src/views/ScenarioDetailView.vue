@@ -10,6 +10,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useThemeStore } from '@/stores/theme'
 import defaultAvatarImage from '@/assets/image/avatar.png'
 import lightDefaultAvatarImage from '@/assets/image/avatar-white.png'
+import ScriptVersionSelect from '@/components/ScriptVersionSelect.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -17,6 +18,8 @@ const authStore = useAuthStore()
 const themeStore = useThemeStore()
 const script = ref(null)
 const loading = ref(true)
+const versionUpdating = ref(false)
+const versionError = ref('')
 const errorMessage = ref('')
 const deleteDialogOpen = ref(false)
 const deleting = ref(false)
@@ -194,6 +197,7 @@ async function loadScript() {
       coverImage: String(result.cover_image || result.image || defaultHeader),
       json: Array.isArray(result.json) ? result.json : [],
       rolesCount: Number(result.roles_count || 0),
+      versions: Array.isArray(result.versions) ? result.versions : [],
       likes_count: Number(result.likes_count || 0),
       comments_count: Number(result.comments_count || 0),
     }
@@ -232,6 +236,31 @@ async function loadScript() {
     errorMessage.value = extractError(error)
   } finally {
     loading.value = false
+  }
+}
+
+async function selectScriptVersion(version) {
+  if (!script.value || versionUpdating.value || Number(version.id) === Number(script.value.version_id)) return
+
+  versionUpdating.value = true
+  versionError.value = ''
+  try {
+    const { data } = await apiClient.get(`/scripts/${script.value.id}`, { params: { version_id: version.id } })
+    const result = data?.data
+    if (!result) throw new Error('Не удалось загрузить эту версию сценария.')
+    script.value = {
+      ...script.value,
+      ...result,
+      image: String(result.image || result.cover_image || defaultHeader),
+      coverImage: String(result.cover_image || result.image || defaultHeader),
+      json: Array.isArray(result.json) ? result.json : [],
+      rolesCount: Number(result.roles_count || 0),
+      versions: Array.isArray(result.versions) ? result.versions : script.value.versions,
+    }
+  } catch (error) {
+    versionError.value = extractError(error)
+  } finally {
+    versionUpdating.value = false
   }
 }
 
@@ -399,6 +428,13 @@ watch(() => route.params.id, loadScript)
               Войти, чтобы добавить
             </RouterLink>
             <p v-if="favoriteError" class="scenario-favorite-error" role="alert">{{ favoriteError }}</p>
+            <ScriptVersionSelect
+              v-if="script.versions?.length > 1"
+              :versions="script.versions"
+              :model-value="script.version_id"
+              :disabled="versionUpdating"
+              @select="selectScriptVersion"
+            />
           </div>
           <div class="scenario-detail-hero-content">
             <span class="scenario-detail-kicker">{{ script.is_community ? 'Сценарий сообщества' : 'Базовый набор' }}</span>
@@ -439,7 +475,7 @@ watch(() => route.params.id, loadScript)
             </div>
             <p v-if="script.is_community && likeError" class="scenario-social-error" role="alert">{{ likeError }}</p>
             <div v-if="isOwner" class="scenario-owner-actions">
-              <RouterLink class="scenario-owner-edit" :to="{ name: 'scenario-edit', params: { id: script.id } }">
+              <RouterLink class="scenario-owner-edit" :to="{ name: 'scenario-edit', params: { id: script.id, mode: script.editor_mode === 'advanced' ? 'advanced' : '' } }">
                 <i class="ri-edit-line" aria-hidden="true"></i> Редактировать
               </RouterLink>
               <button class="scenario-owner-delete" type="button" @click="deleteDialogOpen = true">
@@ -448,6 +484,16 @@ watch(() => route.params.id, loadScript)
             </div>
           </div>
         </header>
+
+        <section v-if="script.is_community && script.versions?.length > 1" class="scenario-version-changelog" aria-label="Изменения версии сценария">
+          <div class="scenario-version-changelog-icon"><i class="ri-history-line" aria-hidden="true"></i></div>
+          <div>
+            <span>Изменения · версия {{ script.version }}</span>
+            <p>{{ script.change_note || 'Изменения не описаны' }}</p>
+            <small v-if="versionUpdating" role="status">Загружаем выбранную версию…</small>
+            <small v-if="versionError" class="has-error" role="alert">{{ versionError }}</small>
+          </div>
+        </section>
 
         <div v-if="detailGroups.length" class="scenario-detail-groups">
           <section v-for="group in detailGroups" :key="group.team" class="scenario-role-group" :class="{ 'is-fabled': group.team === 'fabled' }">

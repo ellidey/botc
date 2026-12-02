@@ -44,6 +44,7 @@ class Room extends Model
         'marked_seat_id',
         'marked_seat_ids',
         'script_id',
+        'script_version_id',
         'creator_id',
         'closed_at',
     ];
@@ -345,6 +346,9 @@ class Room extends Model
                 $normalizedSeatsById[$seatId] = [
                     'id' => $seatId,
                     'role_id' => $normalizedRoleId,
+                    'role_alignment' => in_array(strtolower(trim((string) ($payload['role_alignment'] ?? ''))), ['neutral', 'good', 'evil'], true)
+                        ? strtolower(trim((string) $payload['role_alignment']))
+                        : null,
                     'is_role_revealed' => (bool) ($payload['is_role_revealed'] ?? $payload['role_revealed'] ?? $payload['isRoleRevealed'] ?? ($normalizedRoleId !== null)),
                     'is_marked' => (bool) ($payload['is_marked'] ?? $payload['marked'] ?? $payload['isMarked'] ?? false),
                     'is_dead' => (bool) ($payload['is_dead'] ?? $payload['dead'] ?? $payload['isDead'] ?? false),
@@ -589,6 +593,11 @@ class Room extends Model
     public function script(): BelongsTo
     {
         return $this->belongsTo(Script::class, 'script_id');
+    }
+
+    public function scriptVersion(): BelongsTo
+    {
+        return $this->belongsTo(ScriptVersion::class, 'script_version_id');
     }
 
     /**

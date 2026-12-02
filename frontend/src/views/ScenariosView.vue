@@ -1,4 +1,9 @@
 <script setup>
+import ChoiceMenu from '@/components/ChoiceMenu.vue'
+const createOptions = [
+  { value: 'standard', label: 'Стандартный сценарий' },
+  { value: 'advanced', label: 'Авторский сценарий' },
+]
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import apiClient from '@/lib/api'
@@ -47,8 +52,8 @@ const filteredScripts = computed(() => {
     if (category.value === 'favorites' && !favoriteScriptIds.value.has(script.id)) return false
     if (category.value === 'mine' && Number(script.creator?.id) !== Number(authStore.user?.id)) return false
     if (category.value === 'official' && script.isCommunity) return false
-    if (category.value === 'custom' && (!script.isCommunity || script.customRolesCount === 0)) return false
-    if (category.value === 'builds' && (!script.isCommunity || script.customRolesCount > 0)) return false
+    if (category.value === 'custom' && (!script.isCommunity || !script.isAdvanced)) return false
+    if (category.value === 'builds' && (!script.isCommunity || script.isAdvanced)) return false
 
     const text = [script.name, script.description, script.creator?.name]
       .filter(Boolean)
@@ -78,8 +83,8 @@ const currentSortLabel = computed(() => sortOptions.find((option) => option.id =
 const filterCounts = computed(() => ({
   all: scripts.value.length,
   official: scripts.value.filter((script) => !script.isCommunity).length,
-  custom: scripts.value.filter((script) => script.isCommunity && script.customRolesCount > 0).length,
-  builds: scripts.value.filter((script) => script.isCommunity && script.customRolesCount === 0).length,
+  custom: scripts.value.filter((script) => script.isCommunity && script.isAdvanced).length,
+  builds: scripts.value.filter((script) => script.isCommunity && !script.isAdvanced).length,
   favorites: favoriteScriptIds.value.size,
   mine: scripts.value.filter((script) => Number(script.creator?.id) === Number(authStore.user?.id)).length,
 }))
@@ -104,9 +109,11 @@ function normalizeScript(script) {
     likesCount: Number(script?.likes_count || 0),
     commentsCount: Number(script?.comments_count || 0),
     favoritesCount: Number(script?.favorites_count || 0),
-    customRolesCount: Number(script?.custom_roles_count || 0),
+    isAdvanced: script.editor_mode === 'advanced',
     teamCounts: teams,
     createdAt: String(script?.created_at || ''),
+    versions: Array.isArray(script?.versions) ? script.versions : [],
+    latestVersion: Array.isArray(script?.versions) ? script.versions[0] || null : null,
     json: Array.isArray(script?.json) ? script.json : [],
   }
 }
@@ -147,13 +154,8 @@ async function fetchScripts() {
   }
 }
 
-function requestUpload() {
-  if (!isAuthenticated.value) {
-    router.push({ name: 'login', query: { redirect: '/scenarios/create' } })
-    return
-  }
-
-  router.push({ name: 'scenario-create' })
+function requestUpload(mode) {
+  router.push({ name: 'scenario-create', params: { mode: mode === 'advanced' ? mode : '' } })
 }
 
 function toggleSortMenu() {
@@ -197,10 +199,7 @@ onBeforeUnmount(() => {
           <span class="scenarios-eyebrow"><i class="ri-book-open-line" aria-hidden="true"></i> Библиотека историй</span>
           <h1>Сценарии,<br><span>которые создаёт сообщество.</span></h1>
           <p>Знакомые миры и необычные сочетания ролей. Найди историю по душе или поделись своей.</p>
-          <button class="scenarios-hero-action" type="button" @click="requestUpload">
-            <i class="ri-upload-2-line" aria-hidden="true"></i>
-            {{ isAuthenticated ? 'Опубликовать сценарий' : 'Войти, чтобы опубликовать' }}
-          </button>
+          <ChoiceMenu class="publish-menu" icon="ri-upload-2-line" label="Опубликовать сценарий" :options="createOptions" @choose="requestUpload" />
         </div>
         <div class="scenarios-hero-art" aria-hidden="true">
           <img :src="heroImage" alt="" class="scenario-hero-image">
@@ -304,6 +303,10 @@ onBeforeUnmount(() => {
                 <span class="scenario-role-count"><i class="ri-shapes-line" aria-hidden="true"></i>{{ script.rolesCount }}</span>
               </div>
               <p class="scenario-description">{{ script.description || 'У этого сценария пока нет описания.' }}</p>
+              <p v-if="script.isCommunity && script.versions.length > 1 && script.latestVersion" class="scenario-version-note">
+                <i class="ri-history-line" aria-hidden="true"></i>
+                <span>{{ script.latestVersion.change_note || (Number(script.latestVersion.version) === 1 ? 'Первая версия сценария' : 'Изменения не описаны') }}</span>
+              </p>
 
               <div class="scenario-team-counts" aria-label="Роли по командам">
                 <span v-if="script.teamCounts.townsfolk"><i class="ri-sun-line"></i>{{ script.teamCounts.townsfolk }}</span>
@@ -331,7 +334,7 @@ onBeforeUnmount(() => {
           <span>{{ search ? 'Попробуй изменить запрос или выбрать другой раздел.' : category === 'favorites' ? 'Добавляй понравившиеся сценарии в избранное, чтобы быстро находить их здесь.' : 'Поделись первым сценарием, который создало сообщество.' }}</span>
           <button v-if="search" type="button" @click="search = ''; category = 'all'">Сбросить фильтры</button>
           <button v-else-if="category === 'favorites'" type="button" class="scenario-empty-action" @click="category = 'all'">Все сценарии</button>
-          <button v-else type="button" class="scenario-empty-action" @click="requestUpload">Опубликовать сценарий</button>
+          <ChoiceMenu v-else class="publish-menu" icon="ri-upload-2-line" label="Опубликовать сценарий" :options="createOptions" @choose="requestUpload" />
         </div>
 
         <nav v-if="!loading && !errorMessage && pageCount > 1" class="scenario-pagination" aria-label="Страницы сценариев">

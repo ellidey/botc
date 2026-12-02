@@ -59,6 +59,11 @@ class Script extends Model
         return $this->hasMany(ScriptComment::class);
     }
 
+    public function versions(): HasMany
+    {
+        return $this->hasMany(ScriptVersion::class)->orderByDesc('version');
+    }
+
     /**
      * Return the stored compact script with role codes expanded for clients.
      *

@@ -25,6 +25,7 @@ use App\Models\NightInfo;
 use App\Models\Role;
 use App\Models\Room;
 use App\Models\Script;
+use App\Models\ScriptVersion;
 use App\Models\Traveler;
 use App\Models\User;
 use App\Services\RoomEventMessageService;
@@ -60,7 +61,7 @@ class RoomController extends Controller
     public function index(): AnonymousResourceCollection
     {
         $rooms = Room::query()
-            ->with(['creator:id,name,avatar', 'script:id,name,image,description,color', 'fabled:id,name,image,description,type'])
+            ->with(['creator:id,name,avatar', 'script:id,name,image,description,color', 'scriptVersion:id,script_id,version,name,image,description,color', 'fabled:id,name,image,description,type'])
             ->withCount([
                 'users as players_count' => static fn ($query) => $query
                     ->whereNotNull('table_seat')
@@ -89,7 +90,7 @@ class RoomController extends Controller
         }
 
         $room = Room::query()
-            ->with(['creator:id,name,avatar', 'script:id,name,image,description,color', 'fabled:id,name,image,description,type'])
+            ->with(['creator:id,name,avatar', 'script:id,name,image,description,color', 'scriptVersion:id,script_id,version,name,image,description,color', 'fabled:id,name,image,description,type'])
             ->find($user->room_id);
 
         if ($room === null) {
@@ -113,7 +114,7 @@ class RoomController extends Controller
     public function show(string $identifier): RoomResource
     {
         $room = Room::query()
-            ->with(['creator:id,name,avatar', 'script:id,name,image,description,color,json', 'fabled:id,name,image,description,type'])
+            ->with(['creator:id,name,avatar', 'script:id,name,image,description,color,json', 'scriptVersion:id,script_id,version,name,image,description,color,json', 'fabled:id,name,image,description,type'])
             ->where('identifier', $identifier)
             ->firstOrFail();
 
@@ -126,7 +127,8 @@ class RoomController extends Controller
     public function scripts(): JsonResponse
     {
         $scripts = Script::query()
-            ->select(['id', 'name', 'image', 'description', 'color'])
+            ->select(['id', 'creator_id', 'name', 'image', 'description', 'color'])
+            ->with('versions:id,script_id,version,created_at')
             ->orderBy('id')
             ->get()
             ->map(fn (Script $script) => $this->serializeScriptPayload($script))
@@ -314,7 +316,7 @@ class RoomController extends Controller
             $this->roomPresenceBroadcaster->broadcastTableMessage($room, $seatJoinMessage);
         }
 
-        return (new RoomResource($room->load(['creator:id,name,avatar', 'script:id,name,image,description,color'])))
+        return (new RoomResource($room->load(['creator:id,name,avatar', 'script:id,name,image,description,color', 'scriptVersion:id,script_id,version,name,image,description,color,json'])))
             ->additional(['message' => 'Комната создана.'])
             ->response()
             ->setStatusCode(Response::HTTP_CREATED);
@@ -326,7 +328,7 @@ class RoomController extends Controller
     public function updateCloseAt(UpdateRoomCloseRequest $request, string $identifier): JsonResponse
     {
         $room = Room::query()
-            ->with(['creator:id,name,avatar', 'script:id,name,image,description,color'])
+            ->with(['creator:id,name,avatar', 'script:id,name,image,description,color', 'scriptVersion:id,script_id,version,name,image,description,color,json'])
             ->where('identifier', $identifier)
             ->firstOrFail();
 
@@ -336,7 +338,7 @@ class RoomController extends Controller
             : now()->addMinutes((int) $closeInMinutes);
         $room->save();
 
-        return (new RoomResource($room->fresh(['creator:id,name,avatar', 'script:id,name,image,description,color'])))
+        return (new RoomResource($room->fresh(['creator:id,name,avatar', 'script:id,name,image,description,color', 'scriptVersion:id,script_id,version,name,image,description,color,json'])))
             ->additional(['message' => 'Время закрытия комнаты обновлено.'])
             ->response();
     }
@@ -347,7 +349,7 @@ class RoomController extends Controller
     public function updateScript(UpdateRoomScriptRequest $request, string $identifier): JsonResponse
     {
         $room = Room::query()
-            ->select(['id', 'identifier', 'script_id', 'table_state'])
+            ->select(['id', 'identifier', 'script_id', 'script_version_id', 'table_state'])
             ->where('identifier', $identifier)
             ->firstOrFail();
 
@@ -367,11 +369,19 @@ class RoomController extends Controller
 
         $scriptId = (int) $request->validated('script_id');
         $script = Script::query()
-            ->select(['id', 'name', 'image', 'description', 'color', 'json'])
+            ->select(['id', 'creator_id', 'name', 'image', 'description', 'color', 'json'])
             ->findOrFail($scriptId);
 
-        if ((int) $room->script_id !== (int) $script->id) {
-            DB::transaction(function () use ($room, $script): void {
+        $versionId = $request->validated('script_version_id');
+        $version = $versionId
+            ? ScriptVersion::query()->where('script_id', $script->id)->findOrFail($versionId)
+            : $script->versions()->first();
+        if ($script->creator_id === null) {
+            $version = null;
+        }
+
+        if ((int) $room->script_id !== (int) $script->id || (int) ($room->script_version_id ?? 0) !== (int) ($version?->id ?? 0)) {
+            DB::transaction(function () use ($room, $script, $version): void {
                 $tableState = is_array($room->table_state) ? $room->table_state : [];
                 foreach ($tableState as &$seatPayload) {
                     if (is_array($seatPayload)) {
@@ -382,10 +392,12 @@ class RoomController extends Controller
 
                 $room->forceFill([
                     'script_id' => $script->id,
+                    'script_version_id' => $version?->id,
                     'table_state' => $tableState,
                 ])->save();
 
-                $scriptFabledIds = collect($script->expandedJson())
+                $selectedJson = $version?->expandedJson() ?? $script->expandedJson();
+                $scriptFabledIds = collect($selectedJson)
                     ->filter(static fn (mixed $entry): bool => is_array($entry)
                         && strtolower(trim((string) ($entry['team'] ?? ''))) === 'fabled')
                     ->map(static fn (array $entry): string => strtolower(trim((string) ($entry['id'] ?? ''))))
@@ -414,10 +426,14 @@ class RoomController extends Controller
             });
         }
 
-        $scriptPayload = $this->serializeScriptPayload($script, true);
-        $socketScriptPayload = $this->serializeScriptPayload($script, false);
+        $scriptPayload = $this->serializeScriptPayload($script, true, $version);
+        $socketScriptPayload = $this->serializeScriptPayload($script, false, $version);
         $this->roomPresenceBroadcaster->broadcastScriptUpdated($room, $socketScriptPayload);
-        $freshRoom = $room->fresh(['fabled:id,name,image,description,type']) ?? $room;
+        $freshRoom = $room->fresh([
+            'fabled:id,name,image,description,type',
+            'script:id,name,image,description,color,json',
+            'scriptVersion:id,script_id,version,name,image,description,color,json',
+        ]) ?? $room;
         $this->roomPresenceBroadcaster->broadcastSync($freshRoom, $user->fresh() ?? $user);
 
         return response()->json([
@@ -2618,6 +2634,8 @@ class RoomController extends Controller
             'grimoire_revealed_seat_ids' => ['sometimes', 'array'],
             'grimoire_reveal_seat_id' => ['sometimes', 'integer', 'between:1,20'],
             'victory_presentation_dismissed' => ['sometimes', 'boolean'],
+            'role_alignments' => ['sometimes', 'array'],
+            'role_alignments.*' => ['nullable', 'in:neutral,good,evil'],
         ]);
 
         return DB::transaction(fn () => $this->persistSeatTokenRoles($request, $identifier, $validated));
@@ -2715,6 +2733,13 @@ class RoomController extends Controller
         }
 
         $tableState = is_array($room->table_state) ? $room->table_state : [];
+        $roleAlignments = [];
+        foreach (($validated['role_alignments'] ?? []) as $seatKey => $alignment) {
+            $seatId = $this->extractSeatNumber($seatKey);
+            if ($seatId !== null && ($alignment === null || in_array($alignment, ['neutral', 'good', 'evil'], true))) {
+                $roleAlignments[$seatId] = $alignment;
+            }
+        }
         $revealedSeatLookup = array_flip($revealedSeatIds);
         $hiddenSeatLookup = array_flip($hiddenSeatIds);
         foreach ($tableState as &$seatPayload) {
@@ -2727,14 +2752,27 @@ class RoomController extends Controller
                 continue;
             }
 
+            $previousRoleId = trim((string) ($seatPayload['role_id'] ?? ''));
             if (array_key_exists($seatId, $seatTokenRoles)) {
                 $seatPayload['role_id'] = $seatTokenRoles[$seatId];
             } elseif ($onlyUnassigned) {
                 continue;
             } else {
                 $seatPayload['role_id'] = null;
+                unset($seatPayload['role_alignment']);
                 $seatPayload['is_role_revealed'] = false;
                 continue;
+            }
+
+            if ($previousRoleId !== trim((string) $seatPayload['role_id'])) {
+                unset($seatPayload['role_alignment']);
+            }
+            if (array_key_exists($seatId, $roleAlignments)) {
+                if ($roleAlignments[$seatId] === null) {
+                    unset($seatPayload['role_alignment']);
+                } else {
+                    $seatPayload['role_alignment'] = $roleAlignments[$seatId];
+                }
             }
 
             if (isset($revealedSeatLookup[$seatId])) {
@@ -3236,6 +3274,7 @@ class RoomController extends Controller
             $seat['has_banshee_ability'] = $this->isBansheeWithAbility($seat);
             if (($revealEveryRole || (bool) ($seat['grimoire_role_revealed'] ?? false)) && $hasDrunkReminder($seat)) {
                 $seat['role_id'] = 'drunk';
+                $seat['role_alignment'] = 'good';
                 $seat['is_role_revealed'] = true;
             }
 
@@ -3267,6 +3306,7 @@ class RoomController extends Controller
                     unset($nextSeat['reminder_tokens']);
                     unset($nextSeat['grimoire_revealed']);
                     unset($nextSeat['victory_presentation_dismissed']);
+                    unset($nextSeat['role_alignment']);
                     if (! $isGrimoireRoleRevealed && ! $isTravelerRoleId($nextSeat['role_id'] ?? null)) {
                         $nextSeat['role_id'] = null;
                     }
@@ -3288,6 +3328,9 @@ class RoomController extends Controller
                 $seatId = is_numeric($nextSeat['id'] ?? null) ? (int) $nextSeat['id'] : 0;
                 $isTraveler = $isTravelerRoleId($nextSeat['role_id'] ?? null);
                 $isRoleRevealed = (bool) ($nextSeat['is_role_revealed'] ?? $nextSeat['role_revealed'] ?? false);
+                if ($seatId !== $viewerSeatId || (! $isRoleRevealed && ! $isTraveler && ! $isGrimoireRoleRevealed)) {
+                    unset($nextSeat['role_alignment']);
+                }
                 if (($seatId !== $viewerSeatId || ! $isRoleRevealed) && ! $isTraveler && ! $isGrimoireRoleRevealed) {
                     $nextSeat['role_id'] = null;
                 }
@@ -3783,22 +3826,34 @@ class RoomController extends Controller
     /**
      * @return array<string, mixed>|null
      */
-    private function serializeScriptPayload(?Script $script, bool $includeJson = false): ?array
+    private function serializeScriptPayload(?Script $script, bool $includeJson = false, ?ScriptVersion $version = null): ?array
     {
         if (! $script instanceof Script) {
             return null;
         }
 
+        $source = $version ?? $script;
         $payload = [
             'id' => $script->id,
-            'name' => $script->name,
-            'image' => $script->image,
-            'description' => $script->description,
-            'color' => $script->color,
+            'name' => $source->name,
+            'image' => $source->image,
+            'description' => $source->description,
+            'color' => $source->color,
+            'version_id' => $version?->id,
+            'version' => $version?->version,
         ];
 
         if ($includeJson) {
-            $payload['json'] = $script->expandedJson();
+            $payload['json'] = $version?->expandedJson() ?? $script->expandedJson();
+        }
+
+        if ($script->creator_id !== null && $script->relationLoaded('versions')) {
+            $payload['versions'] = $script->versions->map(static fn (ScriptVersion $item): array => [
+                'id' => (int) $item->id,
+                'version' => (int) $item->version,
+                'change_note' => $item->change_note,
+                'created_at' => $item->created_at?->toIso8601String(),
+            ])->values()->all();
         }
 
         return $payload;

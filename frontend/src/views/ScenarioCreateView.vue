@@ -1,6 +1,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import AdvancedScriptEditor from '@/components/AdvancedScriptEditor.vue'
 import apiClient from '@/lib/api'
 import { useAuthStore } from '@/stores/auth'
 import officialDjinnJinxes from '@/features/scripts/djinn-jinxes.json'
@@ -10,6 +11,7 @@ const router = useRouter()
 const route = useRoute()
 const authStore = useAuthStore()
 
+const advanced = computed(() => route.params.mode === 'advanced')
 const roles = ref([])
 const selectedCodes = ref(new Set())
 const loading = ref(true)
@@ -20,6 +22,7 @@ const roleLibrary = ref(null)
 const roleCatalog = ref(null)
 const name = ref('')
 const description = ref('')
+const changeNote = ref('')
 const coverFile = ref(null)
 const coverPreview = ref('')
 const removeExistingCover = ref(false)
@@ -56,6 +59,7 @@ const editionNames = {
   bmr: 'Восход кровавой луны',
   snv: 'Секты и Фиалки',
   experimental: 'Экспериментальные',
+  custom: 'Авторские',
 }
 const editionOrder = { tb: 0, bmr: 1, snv: 2, experimental: 3, fabled: 4 }
 const teamOrder = { townsfolk: 0, outsider: 1, minion: 2, demon: 3, traveller: 4, fabled: 5 }
@@ -273,6 +277,7 @@ async function loadRoles() {
       apiClient.get('/fabled'),
     ])
     const baseRoles = (Array.isArray(rolesData?.data) ? rolesData.data : []).map((role) => ({
+      definition: role.definition,
       id: Number(role.id),
       code: String(role.code || ''),
       name: String(role.name || ''),
@@ -373,6 +378,54 @@ async function loadRoles() {
   }
 }
 
+function roleFromEntry(entry) {
+  const id = typeof entry === 'string' ? entry : entry?.id || entry?.code
+  const known = roles.value.find(role => role.code === id || role.code === `npc:${id}`)
+  if (!entry?.team) {
+    if (!known) throw new Error(`Неизвестный код роли: ${id || 'без кода'}`)
+    return known
+  }
+  const team = entry.team === 'traveler' ? 'traveller' : entry.team
+  if (!id || id === '_meta' || !entry.name?.trim() || !(Object.hasOwn(teamInfo, team) || team === 'fabled')) {
+    throw new Error('Для каждой роли нужны код, название и команда.')
+  }
+  if (known?.definition && !entry.homebrew &&
+      Object.keys(entry).every(key => JSON.stringify(entry[key]) === JSON.stringify(known.definition[key]))) {
+    return { ...known, scriptEntry: undefined }
+  }
+  const npcType = team === 'fabled' ? known?.npcType || 'storyteller' : undefined
+  return {
+    ...known,
+    code: known?.code || `custom:${id}`,
+    name: entry.name, description: entry.ability || '', team, npcType,
+    filterTeam: npcType || team, edition: known?.edition || 'custom',
+    image: Array.isArray(entry.image) ? entry.image[0] : entry.image,
+    scriptEntry: { ...entry, team },
+  }
+}
+
+function addDefinition(entry) {
+  const role = roleFromEntry(entry)
+  roles.value = [...roles.value.filter(item => item.code !== role.code), role]
+  selectedCodes.value = new Set([...selectedCodes.value, role.code])
+}
+
+function replaceEntries(entries) {
+  const next = entries.map(roleFromEntry)
+  const codes = new Set(next.map(role => role.code))
+  if (codes.size !== next.length) throw new Error('Коды персонажей должны быть уникальными.')
+  roles.value = [...roles.value.filter(role => !codes.has(role.code)), ...next]
+  selectedCodes.value = codes
+}
+
+function importScript(json) {
+  const meta = json.find(entry => entry?.id === '_meta') || {}
+  replaceEntries(json.filter(entry => entry?.id !== '_meta'))
+  scriptMetadata.value = { ...meta, id: '_meta' }
+  name.value = meta.name || name.value
+  bootleggerRules.value = Array.isArray(meta.bootlegger) ? [...meta.bootlegger] : []
+}
+
 async function loadScenarioForEdit() {
   try {
     const { data } = await apiClient.get(`/scripts/${editScriptId.value}`)
@@ -384,99 +437,93 @@ async function loadScenarioForEdit() {
 
     name.value = String(script.name || '')
     description.value = String(script.description || '')
+    changeNote.value = ''
     coverPreview.value = String(script.cover_image || script.image || '')
     scriptMetadata.value = (Array.isArray(script.json) ? script.json : [])
       .find((entry) => entry && typeof entry === 'object' && entry.id === '_meta') || { id: '_meta' }
 
-    const nextSelectedCodes = new Set()
-    const additionalRoles = []
-    const entries = Array.isArray(script.json) ? script.json.slice(1) : []
-
-    for (const entry of entries) {
-      if (!entry || typeof entry !== 'object' || !entry.team || !entry.id) continue
-
-      const candidateCode = entry.team === 'fabled' ? `npc:${entry.id}` : String(entry.id)
-      const availableRole = roles.value.find((role) => role.code === candidateCode)
-      if (availableRole) {
-        nextSelectedCodes.add(availableRole.code)
-        continue
-      }
-
-      const code = `custom:${entry.id}`
-      nextSelectedCodes.add(code)
-      additionalRoles.push({
-        id: `custom-${entry.id}`,
-        code,
-        name: String(entry.name || entry.id),
-        team: String(entry.team),
-        edition: String(entry.edition || 'custom'),
-        alignment: String(entry.alignment || ''),
-        description: String(entry.ability || ''),
-        image: String(entry.image || ''),
-        scriptEntry: entry,
-      })
+    replaceEntries(script.json.slice(1))
+    if (!advanced.value && script.editor_mode === 'advanced') {
+      await router.replace({ name: 'scenario-edit', params: { id: editScriptId.value, mode: 'advanced' } })
     }
-
-    if (additionalRoles.length) roles.value = [...roles.value, ...additionalRoles]
-    selectedCodes.value = nextSelectedCodes
     const savedBootleggerRules = scriptMetadata.value.bootlegger
     autoAddedDjinn.value = Boolean(scriptMetadata.value.djinn_auto_added)
     bootleggerRules.value = Array.isArray(savedBootleggerRules)
       ? savedBootleggerRules.map((rule) => String(rule || ''))
-      : nextSelectedCodes.has('npc:bootlegger') ? [''] : []
+      : selectedCodes.value.has('npc:bootlegger') ? [''] : []
   } catch (error) {
     loadError.value = errorFrom(error, 'Не удалось загрузить сценарий для редактирования.')
   }
 }
 
+function buildPayload() {
+  const nextMetadata = { ...scriptMetadata.value, editor_mode: advanced.value ? 'advanced' : 'standard' }
+  delete nextMetadata.almanac
+  if (autoAddedDjinn.value) nextMetadata.djinn_auto_added = true
+  else delete nextMetadata.djinn_auto_added
+
+  const payload = {
+    name: name.value.trim(),
+    description: description.value.trim() || null,
+    json: [
+      {
+        ...nextMetadata,
+        id: '_meta',
+        name: name.value.trim(),
+        author: storytellerName.value,
+        ...(selectedCodes.value.has('npc:bootlegger')
+          ? { bootlegger: bootleggerRules.value.map((rule) => rule.trim()).filter(Boolean) }
+          : {}),
+      },
+      ...selectedRoles.value.map((role) => {
+        if (role.code === DJINN_CODE) {
+          return {
+            ...role.scriptEntry,
+            ...(selectedDjinnRules.value.length
+              ? {
+                  djinn_rules: selectedDjinnRules.value.map((rule) => ({
+                    first_id: rule.firstId,
+                    second_id: rule.secondId,
+                    reason: rule.reason,
+                  })),
+                }
+              : {}),
+          }
+        }
+
+        if (!role.scriptEntry) return role.code
+        const entry = { ...role.scriptEntry }
+        delete entry.almanac
+        return entry
+      }),
+    ],
+  }
+  if (!selectedCodes.value.has('npc:bootlegger')) delete payload.json[0].bootlegger
+  return payload
+}
+
+function exportDraft() {
+  const blob = new Blob([JSON.stringify(buildPayload().json, null, 2)], { type: 'application/json' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = (name.value.trim() || 'scenario') + '.json'
+  link.click()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
 async function publishScenario() {
-  if (submitting.value || !name.value.trim() || selectedRoles.value.length === 0) return
+  if (submitting.value || !name.value.trim() || selectedRoles.value.length === 0 || (isEditing.value && !changeNote.value.trim())) return
 
   submitting.value = true
   submitError.value = ''
 
   try {
-    const nextMetadata = { ...scriptMetadata.value }
-    if (autoAddedDjinn.value) nextMetadata.djinn_auto_added = true
-    else delete nextMetadata.djinn_auto_added
-
-    const payload = {
-      name: name.value.trim(),
-      description: description.value.trim() || null,
-      json: [
-        {
-          ...nextMetadata,
-          id: '_meta',
-          name: name.value.trim(),
-          author: storytellerName.value,
-          ...(selectedCodes.value.has('npc:bootlegger')
-            ? { bootlegger: bootleggerRules.value.map((rule) => rule.trim()).filter(Boolean) }
-            : {}),
-        },
-        ...selectedRoles.value.map((role) => {
-          if (role.code === DJINN_CODE) {
-            return {
-              ...role.scriptEntry,
-              ...(selectedDjinnRules.value.length
-                ? {
-                    djinn_rules: selectedDjinnRules.value.map((rule) => ({
-                      first_id: rule.firstId,
-                      second_id: rule.secondId,
-                      reason: rule.reason,
-                    })),
-                  }
-                : {}),
-            }
-          }
-
-          return role.scriptEntry || role.code
-        }),
-      ],
-    }
-    if (!selectedCodes.value.has('npc:bootlegger')) delete payload.json[0].bootlegger
+    const payload = buildPayload()
     const formData = new FormData()
     formData.append('name', payload.name)
     if (payload.description) formData.append('description', payload.description)
+    if (isEditing.value) formData.append('change_note', changeNote.value.trim())
     if (coverFile.value) formData.append('cover_image', coverFile.value)
     if (removeExistingCover.value) formData.append('remove_cover', '1')
     if (isEditing.value) formData.append('_method', 'PUT')
@@ -510,7 +557,7 @@ onBeforeUnmount(clearCover)
           <i class="ri-arrow-left-line" aria-hidden="true"></i>
           Все сценарии
         </RouterLink>
-        <div class="scenario-builder-title-row">
+        <div v-if="!advanced" class="scenario-builder-title-row">
           <div>
             <span class="scenario-builder-eyebrow"><i class="ri-magic-line" aria-hidden="true"></i> Конструктор</span>
             <h1>{{ isEditing ? 'Редактировать сценарий' : 'Собери сценарий' }}</h1>
@@ -519,7 +566,31 @@ onBeforeUnmount(clearCover)
         </div>
       </header>
 
-      <div class="scenario-builder-layout">
+      <p v-if="advanced && loading" role="status">Загружаем мастерскую…</p>
+      <p v-else-if="advanced && loadError" role="alert">{{ loadError }} <button @click="loadRoles">Повторить</button></p>
+      <AdvancedScriptEditor
+        v-if="advanced && !loading && !loadError"
+        v-model:name="name"
+        v-model:description="description"
+        v-model:metadata="scriptMetadata"
+        v-model:rules="bootleggerRules"
+        :roles="selectedRoles"
+        :catalog="roles"
+        :author="storytellerName"
+        :cover="coverPreview"
+        :cover-error="submitError"
+        :can-save="canSaveScenario"
+        @cover="selectCover"
+        @clear-cover="clearCover"
+        @save="openSaveDialog"
+        @include="toggleRole"
+        @remove="removeRole"
+        :teams="{ ...teamInfo, fabled: { label: 'Легенды' } }"
+        :import-script="importScript"
+        @export="exportDraft"
+        @update-role="addDefinition"
+      />
+      <div v-if="!advanced" class="scenario-builder-layout">
         <aside ref="roleLibrary" class="scenario-builder-library" aria-labelledby="role-library-title">
           <div class="scenario-builder-section-heading">
             <div>
@@ -719,6 +790,11 @@ onBeforeUnmount(clearCover)
             <textarea v-model="description" rows="3" maxlength="3000" placeholder="Расскажи, чем эта история отличается"></textarea>
           </label>
 
+          <label v-if="isEditing" class="scenario-builder-field scenario-builder-change-note-field">
+            <span>Что изменилось в этой версии</span>
+            <textarea v-model="changeNote" rows="3" maxlength="1000" placeholder="Кратко опиши изменения — они будут видны в истории версий" required></textarea>
+          </label>
+
           <div class="scenario-builder-field scenario-builder-cover-field">
             <span>Обложка <small>необязательно, до 5 МБ</small></span>
             <label class="scenario-builder-cover-picker" :class="{ 'has-preview': coverPreview }">
@@ -739,7 +815,7 @@ onBeforeUnmount(clearCover)
 
           <footer class="scenario-builder-actions">
             <button class="scenario-builder-cancel" type="button" :disabled="submitting" @click="closeSaveDialog">Назад</button>
-            <button class="scenario-builder-publish" type="submit" :disabled="submitting || !name.trim()">
+            <button class="scenario-builder-publish" type="submit" :disabled="submitting || !name.trim() || (isEditing && !changeNote.trim())">
               <i v-if="submitting" class="ri-loader-4-line is-spinning" aria-hidden="true"></i>
               <i v-else class="ri-upload-2-line" aria-hidden="true"></i>
               {{ submitting ? 'Сохраняем…' : isEditing ? 'Сохранить изменения' : 'Опубликовать сценарий' }}

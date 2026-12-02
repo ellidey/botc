@@ -35,7 +35,7 @@ export const DEFAULT_HOTKEYS = Object.freeze({
   [HOTKEY_ACTION_IDS.raiseHand]: 'Space',
   [HOTKEY_ACTION_IDS.chairs]: 'Digit1',
   [HOTKEY_ACTION_IDS.timer]: 'KeyZ',
-  [HOTKEY_ACTION_IDS.script]: 'Digit0',
+  [HOTKEY_ACTION_IDS.script]: 'Digit2',
   [HOTKEY_ACTION_IDS.legends]: 'Digit4',
   [HOTKEY_ACTION_IDS.dealRoles]: 'Digit3',
   [HOTKEY_ACTION_IDS.timeOfDay]: 'KeyN',

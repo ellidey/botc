@@ -1007,3 +1007,8 @@
   .scenario-save-overlay { align-items: end; padding: 12px; }
   .scenario-save-dialog { max-height: calc(100vh - 24px); border-radius: 20px; }
 }
+
+.workshop-switch {
+  margin-bottom: 18px;
+  color: var(--color-accent);
+}

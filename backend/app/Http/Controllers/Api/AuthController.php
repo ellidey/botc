@@ -241,7 +241,7 @@ class AuthController extends Controller
     {
         $ttlMinutes = $remember
             ? (int) config('sanctum.remember_me_ttl_minutes', 43_200)
-            : (int) config('sanctum.session_ttl_minutes', 1_440);
+            : (int) config('sanctum.session_ttl_minutes', 60);
 
         $abilities = $remember ? ['api', 'remember'] : ['api'];
         $expiresAt = now()->addMinutes($ttlMinutes);

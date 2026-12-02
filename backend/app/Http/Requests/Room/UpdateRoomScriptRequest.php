@@ -23,6 +23,7 @@ class UpdateRoomScriptRequest extends FormRequest
     {
         return [
             'script_id' => ['required', 'integer', 'exists:scripts,id'],
+            'script_version_id' => ['nullable', 'integer', 'exists:script_versions,id'],
         ];
     }
 

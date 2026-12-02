@@ -74,8 +74,28 @@
 
 /* Seat token nomination flip (classes come from GameTable via forwarded attrs) */
 .token.table-seat-token {
+  &.is-alignment-good {
+    --token-color: 77, 144, 255;
+  }
+
+  &.is-alignment-evil {
+    --token-color: 255, 87, 87;
+  }
+
+  &.is-alignment-neutral {
+    --token-color: 190, 196, 206;
+  }
+
   background-image: none;
   transition: none;
+
+  &:hover {
+    border-color: rgba(var(--token-color), 0.95);
+    box-shadow:
+      inset 0 0 0 1px rgba(var(--token-color), 0.28),
+      0 0 16px rgba(var(--token-color), 0.48),
+      0 5px 14px rgba(0, 0, 0, 0.28);
+  }
 
   .token-face {
     position: absolute;

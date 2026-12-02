@@ -78,6 +78,13 @@ const localReminderStorageKey = computed(() => {
     ? `botc:local-reminders:${roomIdentifier.value}:${userId}`
     : ''
 })
+const localRoleAlignmentStorageKey = computed(() => {
+  const userId = Number(authStore.user?.id ?? 0)
+  return roomIdentifier.value && userId > 0
+    ? `botc:role-alignments:${roomIdentifier.value}:${userId}`
+    : ''
+})
+const localRoleAlignmentOverrides = ref({})
 const roleDealError = ref('')
 const roleDealSubmitting = ref(false)
 const grimoireError = ref('')
@@ -86,6 +93,9 @@ const leaveConfirmOpen = ref(false)
 const leaveConfirmSubmitting = ref(false)
 const clearGrimoireConfirmOpen = ref(false)
 const clearGrimoireConfirmSubmitting = ref(false)
+const pendingScriptSelection = ref(null)
+const scriptChangeConfirmOpen = ref(false)
+const scriptChangeConfirmSubmitting = ref(false)
 const timeOfDayStatusMessage = ref('')
 const wakeInfoModalOpen = ref(false)
 const wakeInfoModalRef = ref(null)
@@ -164,6 +174,41 @@ watch([localReminderStorageKey, localSeatReminderTokens], ([storageKey, tokens])
   }
 }, { deep: true })
 
+function normalizeRoleAlignmentOverrides(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
+
+  return Object.fromEntries(Object.entries(value).flatMap(([seatKey, entry]) => {
+    const seatId = Number(seatKey)
+    const roleId = String(entry?.roleId ?? '').trim().toLowerCase()
+    const alignment = String(entry?.alignment ?? '').trim().toLowerCase()
+    if (!Number.isInteger(seatId) || seatId < 1 || !roleId || !['neutral', 'good', 'evil'].includes(alignment)) return []
+    return [[String(seatId), { roleId, alignment }]]
+  }))
+}
+
+watch(localRoleAlignmentStorageKey, (storageKey) => {
+  localRoleAlignmentOverrides.value = {}
+  if (!storageKey || typeof window === 'undefined') return
+
+  try {
+    const savedOverrides = window.localStorage.getItem(storageKey)
+    localRoleAlignmentOverrides.value = savedOverrides
+      ? normalizeRoleAlignmentOverrides(JSON.parse(savedOverrides))
+      : {}
+  } catch {
+    localRoleAlignmentOverrides.value = {}
+  }
+}, { immediate: true })
+
+watch([localRoleAlignmentStorageKey, localRoleAlignmentOverrides], ([storageKey, overrides]) => {
+  if (!storageKey || typeof window === 'undefined') return
+  try {
+    window.localStorage.setItem(storageKey, JSON.stringify(overrides))
+  } catch {
+    // Local role alignment overrides are optional when browser storage is unavailable.
+  }
+}, { deep: true })
+
 const {
   voiceOpen,
   chatOpen,
@@ -206,6 +251,7 @@ const {
   refreshRoomModeration,
   roomSeatIds,
   roomSeatTokenRoleIds,
+  roomSeatRoleAlignments,
   seatUpdating,
   seatStateUpdating,
   handUpdating,
@@ -1084,32 +1130,153 @@ const isNightInfoSeatPickerActive = computed(() =>
   wakeInfoSeatPickerActive.value || incomingNightInfoSeatPickerActive.value || storytellerNightReplySeatPickerActive.value,
 )
 const tableReminderRoles = computed(() => Object.values(seatTokenRolesBySeatId.value ?? {}))
-const displayedGrimoireSeatTokenRoles = computed(() => {
-  if (hasGrimoireAccess.value) return sharedGrimoireRoles.value
-  const rolesBySeatId = {
-    ...(isStorytellerUser.value ? {} : localGrimoireRoles.value),
-    ...seatTokenRolesBySeatId.value,
-  }
-  const drunkRole = roomScriptRoles.value.find((role) => String(role?.id ?? '').trim().toLowerCase() === 'drunk')
-  if (!drunkRole) return rolesBySeatId
+const currentViewerSeatId = computed(() => {
+  const userId = currentUserNumericId.value
+  const currentMember = userId > 0
+    ? roomMembers.value.find((member) => Number(member?.id ?? 0) === userId)
+    : null
+  const memberSeat = Number(String(currentMember?.table_seat ?? '').match(/\d+/)?.[0] ?? 0)
+  if (Number.isInteger(memberSeat) && memberSeat > 0) return memberSeat
 
-  const shouldRevealAll = roomGrimoireRolesRevealed.value
-  const individuallyRevealed = new Set(roomGrimoireRevealedSeatIds.value.map(Number))
-  Object.entries(roomSeatReminderTokens.value ?? {}).forEach(([seatKey, tokens]) => {
-    if (!Array.isArray(tokens)) return
-    const isMarkedAsDrunk = tokens.some((token) => {
-      const label = String(typeof token === 'string' ? token : token?.label ?? '').trim().toLocaleLowerCase('ru')
-      const roleId = typeof token === 'string' ? '' : String(token?.role_id ?? '').trim().toLowerCase()
-      return roleId === 'drunk' || label === 'пьяница'
+  const storedSeat = Number(String(authStore.user?.table_seat ?? '').match(/\d+/)?.[0] ?? 0)
+  return Number.isInteger(storedSeat) && storedSeat > 0 ? storedSeat : 0
+})
+const displayedGrimoireSeatTokenRoles = computed(() => {
+  const rolesBySeatId = hasGrimoireAccess.value
+    ? { ...sharedGrimoireRoles.value }
+    : {
+        ...(isStorytellerUser.value ? {} : localGrimoireRoles.value),
+        ...seatTokenRolesBySeatId.value,
+      }
+  const drunkRole = roomScriptRoles.value.find((role) => String(role?.id ?? '').trim().toLowerCase() === 'drunk')
+  if (drunkRole && !hasGrimoireAccess.value) {
+    const shouldRevealAll = roomGrimoireRolesRevealed.value
+    const individuallyRevealed = new Set(roomGrimoireRevealedSeatIds.value.map(Number))
+    Object.entries(roomSeatReminderTokens.value ?? {}).forEach(([seatKey, tokens]) => {
+      if (!Array.isArray(tokens)) return
+      const isMarkedAsDrunk = tokens.some((token) => {
+        const label = String(typeof token === 'string' ? token : token?.label ?? '').trim().toLocaleLowerCase('ru')
+        const roleId = typeof token === 'string' ? '' : String(token?.role_id ?? '').trim().toLowerCase()
+        return roleId === 'drunk' || label === 'пьяница'
+      })
+      const seatId = Number(seatKey)
+      if (isMarkedAsDrunk && (shouldRevealAll || individuallyRevealed.has(seatId))) {
+        rolesBySeatId[seatId] = drunkRole
+      }
     })
+  }
+
+  Object.entries(rolesBySeatId).forEach(([seatKey, role]) => {
     const seatId = Number(seatKey)
-    if (isMarkedAsDrunk && (shouldRevealAll || individuallyRevealed.has(seatId))) {
-      rolesBySeatId[seatId] = drunkRole
+    const override = localRoleAlignmentOverrides.value?.[seatId]
+    const roleId = String(role?.id ?? role?.code ?? '').trim().toLowerCase()
+    // The member snapshot is updated with live room events; authStore can retain
+    // the seat value from before a player changed seats or was moved by a host.
+    const ownSeatId = currentViewerSeatId.value
+    const canSeeStoredAlignment = isStorytellerUser.value || hasGrimoireAccess.value
+      || roomGrimoireRolesRevealed.value || seatId === ownSeatId
+    const storedAlignment = canSeeStoredAlignment ? roomSeatRoleAlignments.value?.[seatId] : null
+    const localAlignment = override?.roleId === roleId ? override.alignment : null
+    const hasStoredAlignment = ['neutral', 'good', 'evil'].includes(storedAlignment)
+    const alignment = localAlignment
+      ?? (hasStoredAlignment ? storedAlignment : null)
+    if (['neutral', 'good', 'evil'].includes(alignment)) {
+      rolesBySeatId[seatId] = {
+        ...role,
+        alignment,
+      }
     }
   })
 
   return rolesBySeatId
 })
+
+watch([roomSeatTokenRoleIds, roomSeatRoleAlignments], ([nextRoleIds, nextAlignments], [previousRoleIds = {}, previousAlignments = {}] = []) => {
+  const overrides = { ...localRoleAlignmentOverrides.value }
+  let changed = false
+
+  Object.entries(overrides).forEach(([seatKey, override]) => {
+    const seatId = Number(seatKey)
+    const previousRoleId = String(previousRoleIds?.[seatId] ?? '').trim().toLowerCase()
+    const nextRoleId = String(nextRoleIds?.[seatId] ?? '').trim().toLowerCase()
+    const previousAlignment = String(previousAlignments?.[seatId] ?? '').trim().toLowerCase()
+    const nextAlignment = String(nextAlignments?.[seatId] ?? '').trim().toLowerCase()
+    const hasRoleAssignment = Boolean(previousRoleId || nextRoleId)
+    const roleChanged = previousRoleId !== nextRoleId && Boolean(nextRoleId)
+    const alignmentChanged = previousAlignment !== nextAlignment && Boolean(nextAlignment)
+
+    if ((hasRoleAssignment && override?.roleId !== nextRoleId) || roleChanged || alignmentChanged) {
+      delete overrides[seatId]
+      changed = true
+    }
+  })
+
+  if (changed) localRoleAlignmentOverrides.value = overrides
+}, { deep: true })
+
+function roleDefaultAlignment(role) {
+  const team = String(role?.team ?? '').trim().toLowerCase()
+  const roleId = String(role?.id ?? role?.code ?? '').trim().toLowerCase()
+  if (team === 'traveler' || team === 'travellers' || roleId.startsWith('traveler:')) return 'neutral'
+
+  const alignment = String(role?.alignment ?? '').trim().toLowerCase()
+  if (alignment === 'evil' || alignment === 'good') return alignment
+  return ['minion', 'demon'].includes(team) ? 'evil' : 'good'
+}
+
+function toggleLocalRoleAlignment(seatId) {
+  const normalizedSeatId = Number(seatId)
+  const role = displayedGrimoireSeatTokenRoles.value?.[normalizedSeatId]
+  const roleId = String(role?.id ?? role?.code ?? '').trim().toLowerCase()
+  if (!Number.isInteger(normalizedSeatId) || normalizedSeatId < 1 || !roleId) return
+
+  const currentOverride = localRoleAlignmentOverrides.value?.[normalizedSeatId]
+  const currentAlignment = currentOverride?.roleId === roleId
+    ? currentOverride.alignment
+    : roleDefaultAlignment(role)
+  const isTraveler = ['traveler', 'travellers'].includes(String(role?.team ?? '').trim().toLowerCase())
+    || roleId.startsWith('traveler:')
+  localRoleAlignmentOverrides.value = {
+    ...localRoleAlignmentOverrides.value,
+    [normalizedSeatId]: {
+      roleId,
+      alignment: isTraveler
+        ? ({ neutral: 'good', good: 'evil', evil: 'neutral' }[currentAlignment] ?? 'neutral')
+        : (currentAlignment === 'evil' ? 'good' : 'evil'),
+    },
+  }
+}
+
+async function updateSeatRoleFromStorytellerToken(seatId) {
+  if (!isStorytellerUser.value || seatTokenRolesUpdating.value) return
+
+  const normalizedSeatId = Number(seatId)
+  const role = displayedGrimoireSeatTokenRoles.value?.[normalizedSeatId]
+  const roleId = String(role?.id ?? role?.code ?? '').trim()
+  if (!Number.isInteger(normalizedSeatId) || normalizedSeatId < 1 || !roleId) return
+
+  const roleAlignment = String(role?.alignment ?? roleDefaultAlignment(role)).trim().toLowerCase()
+  const nextSeatRoleMap = {
+    ...(roomSeatTokenRoleIds.value ?? {}),
+    [normalizedSeatId]: roleId,
+  }
+  grimoireError.value = ''
+  const updated = await updateRoomSeatTokenRolesOnServer(nextSeatRoleMap, {
+    changedSeatIds: [normalizedSeatId],
+    revealSeatIds: [normalizedSeatId],
+    hiddenSeatIds: [],
+    roleAlignments: { [normalizedSeatId]: roleAlignment },
+  })
+
+  if (!updated) {
+    grimoireError.value = 'Не удалось обновить роль игрока.'
+    return
+  }
+
+  const nextOverrides = { ...localRoleAlignmentOverrides.value }
+  delete nextOverrides[normalizedSeatId]
+  localRoleAlignmentOverrides.value = nextOverrides
+}
 const roomScriptSpecialRoles = computed(() => (Array.isArray(roomScriptReminderRoles.value) ? roomScriptReminderRoles.value : [])
   .filter((role) => role.team === 'fabled' && role.id === 'djinn' && Array.isArray(role.djinnRules) && role.djinnRules.length > 0))
 const roomBootleggerRules = computed(() => (Array.isArray(roomScriptReminderRoles.value) ? roomScriptReminderRoles.value : [])
@@ -1148,7 +1315,7 @@ const wakeInfoTargetRole = computed(() => {
     return null
   }
 
-  const role = seatTokenRolesBySeatId.value?.[seatId]
+  const role = displayedGrimoireSeatTokenRoles.value?.[seatId]
   return role && typeof role === 'object' ? role : null
 })
 const storytellerNightReplyCanSendGrimoire = computed(() => {
@@ -1748,13 +1915,26 @@ function closeRoleDealModal() {
   roleDealModalOpen.value = false
 }
 
+function hasOpenModal() {
+  return typeof document !== 'undefined'
+    && Boolean(document.querySelector('[role="dialog"][aria-modal="true"]'))
+}
+
 function handleOpenRoleDealModal() {
-  if (!isStorytellerUser.value) {
+  if (!isStorytellerUser.value || hasOpenModal()) {
     return
   }
 
   roleDealError.value = ''
   openRoleDealModal()
+}
+
+function handleOpenLegendsModal() {
+  if (!isStorytellerUser.value || hasOpenModal()) {
+    return
+  }
+
+  openLegendsModal()
 }
 
 function handleBluffSlotSelect(slotIndex) {
@@ -2504,8 +2684,12 @@ async function handleClearRoomTimer() {
 }
 
 async function handleOpenScriptSelectModal() {
+  if (!isStorytellerUser.value || hasOpenModal()) {
+    return
+  }
+
   openScriptSelectModal()
-  await loadAvailableScripts()
+  await loadAvailableScripts({ force: true })
 }
 
 async function handleSelectRoomScript(scriptId) {
@@ -2513,19 +2697,62 @@ async function handleSelectRoomScript(scriptId) {
     return
   }
 
-  const normalizedScriptId = Number(scriptId)
+  const selection = scriptId && typeof scriptId === 'object' ? scriptId : { scriptId }
+  const normalizedScriptId = Number(selection.scriptId)
   if (!Number.isInteger(normalizedScriptId) || normalizedScriptId < 1) {
     return
   }
 
-  if (Number(roomScript.value?.id ?? 0) === normalizedScriptId) {
+  const normalizedVersionId = selection.versionId === null || selection.versionId === undefined
+    ? null
+    : Number(selection.versionId)
+  if (
+    Number(roomScript.value?.id ?? 0) === normalizedScriptId
+    && Number(roomScript.value?.versionId ?? 0) === Number(normalizedVersionId ?? 0)
+  ) {
     scriptSelectModalOpen.value = false
     return
   }
 
-  const nextScript = await updateRoomScriptOnServer(normalizedScriptId)
+  pendingScriptSelection.value = {
+    scriptId: normalizedScriptId,
+    versionId: normalizedVersionId,
+  }
+  if (!isWaitStartStatus.value) {
+    scriptChangeConfirmOpen.value = true
+    return
+  }
+
+  const nextScript = await updateRoomScriptOnServer(normalizedScriptId, normalizedVersionId)
   if (nextScript) {
     scriptSelectModalOpen.value = false
+    pendingScriptSelection.value = null
+  }
+}
+
+function closeScriptChangeConfirm() {
+  if (scriptChangeConfirmSubmitting.value) return
+  scriptChangeConfirmOpen.value = false
+  pendingScriptSelection.value = null
+}
+
+async function confirmRoomScriptChange() {
+  const selection = pendingScriptSelection.value
+  if (!selection || scriptChangeConfirmSubmitting.value) return
+
+  scriptChangeConfirmSubmitting.value = true
+  try {
+    const cleared = await clearRoomGrimoireOnServer()
+    if (!cleared) return
+
+    const nextScript = await updateRoomScriptOnServer(selection.scriptId, selection.versionId)
+    if (!nextScript) return
+
+    scriptChangeConfirmOpen.value = false
+    pendingScriptSelection.value = null
+    scriptSelectModalOpen.value = false
+  } finally {
+    scriptChangeConfirmSubmitting.value = false
   }
 }
 
@@ -2824,6 +3051,16 @@ async function handleOccupiedSeatAction(payload) {
     return
   }
 
+  if (action === 'toggle-local-alignment') {
+    toggleLocalRoleAlignment(seatId)
+    return
+  }
+
+  if (action === 'update-seat-role') {
+    if (memberId > 0) await updateSeatRoleFromStorytellerToken(seatId)
+    return
+  }
+
   if (action === 'toggle-mark') {
     await toggleRoomSeatMarkOnServer(seatId)
     return
@@ -2848,11 +3085,6 @@ async function handleOccupiedSeatAction(payload) {
 
   if (action === 'toggle-dead-vote') {
     await toggleDeadVoteOnServer(seatId)
-    return
-  }
-
-  if (action === 'set-seat-role') {
-    openStorytellerSeatRoleModal(seatId)
     return
   }
 
@@ -3087,7 +3319,7 @@ function handlePlayHotkeys(event) {
   }
 
   if (actionId === HOTKEY_ACTION_IDS.legends) {
-    openLegendsModal()
+    handleOpenLegendsModal()
     return
   }
 
@@ -3240,7 +3472,7 @@ function dismissStorytellerMenu() {
         :vote-legend-id="fiddlerLegendId"
         :can-start-vote="canPickFiddlerCandidates"
         @toggle="toggleLeftSpoiler('legends')"
-        @open-picker="openLegendsModal"
+        @open-picker="handleOpenLegendsModal"
         @remove-legend="removeLegendSelection"
         @deal-roles="handleLegendDealRoles"
         @start-vote="startFiddlerPicking"
@@ -3627,6 +3859,7 @@ function dismissStorytellerMenu() {
         :scripts="availableScripts"
         :favorite-scripts="favoriteScripts"
         :current-script-id="roomScript.id"
+        :current-script-version-id="roomScript.versionId"
         :loading="scriptsLoading"
         :submitting="scriptUpdating"
         @close="closeScriptSelectModal"
@@ -3693,6 +3926,7 @@ function dismissStorytellerMenu() {
         :bluff-characters="roomScriptRoles"
         :bluff-selectable-characters="bluffSelectableRoles"
         :seat-role-ids="roomSeatTokenRoleIds"
+        :seat-token-roles="displayedGrimoireSeatTokenRoles"
         :target-role="wakeInfoTargetRole"
         :storyteller-hints="wakeInfoStorytellerHints"
         @pick-player="handleWakeInfoPickPlayer"
@@ -3716,6 +3950,7 @@ function dismissStorytellerMenu() {
         :seat-ids="tableSeatIds"
         :members="roomMembers"
         :seat-role-ids="roomSeatTokenRoleIds"
+        :seat-token-roles="displayedGrimoireSeatTokenRoles"
         :bluff-role-ids="bluffRoleIds"
         :bluff-characters="roomScriptRoles"
         :bluff-selectable-characters="bluffSelectableRoles"
@@ -3745,6 +3980,7 @@ function dismissStorytellerMenu() {
         :seat-ids="tableSeatIds"
         :members="roomMembers"
         :seat-role-ids="roomSeatTokenRoleIds"
+        :seat-token-roles="displayedGrimoireSeatTokenRoles"
         :bluff-role-ids="bluffRoleIds"
         :bluff-characters="roomScriptRoles"
         :bluff-selectable-characters="bluffSelectableRoles"
@@ -3794,6 +4030,18 @@ function dismissStorytellerMenu() {
         :submitting-label="leaveConfirmSubmittingLabel"
         @close="closeLeaveConfirmModal"
         @confirm="confirmLeaveGame"
+      />
+    </Transition>
+    <Transition name="modal" :duration="180" appear>
+      <LeaveGameConfirmModal
+        v-if="scriptChangeConfirmOpen || scriptChangeConfirmSubmitting"
+        :submitting="scriptChangeConfirmSubmitting"
+        title="Сменить сценарий?"
+        description="Текущая партия завершится. Гримуар, роли, метки и голоса будут очищены, а комната вернётся к подготовке новой игры. Продолжить?"
+        confirm-label="Сменить сценарий"
+        submitting-label="Очищаем гримуар…"
+        @close="closeScriptChangeConfirm"
+        @confirm="confirmRoomScriptChange"
       />
     </Transition>
     <Transition name="modal" :duration="180" appear>

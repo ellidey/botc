@@ -1,5 +1,6 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import ScriptVersionSelect from '@/components/ScriptVersionSelect.vue'
 
 const props = defineProps({
   scripts: {
@@ -11,6 +12,10 @@ const props = defineProps({
     default: () => [],
   },
   currentScriptId: {
+    type: Number,
+    default: null,
+  },
+  currentScriptVersionId: {
     type: Number,
     default: null,
   },
@@ -28,6 +33,7 @@ const emit = defineEmits(['close', 'select-script'])
 const activeTab = ref('standard')
 const searchTerm = ref('')
 const currentPage = ref(1)
+const versionSelections = ref({})
 const pageSize = 8
 const modalBody = ref(null)
 const scriptList = computed(() => Array.isArray(props.scripts) ? props.scripts : [])
@@ -68,12 +74,32 @@ function handleEscape(event) {
   }
 }
 
-function selectScript(scriptId) {
+function selectedVersionId(script) {
+  if (versionSelections.value[script.id]) return Number(versionSelections.value[script.id])
+  const versions = Array.isArray(script?.versions) ? script.versions : []
+  if (!versions.length) return null
+  if (Number(props.currentScriptId) === Number(script.id)) {
+    const current = versions.find((version) => Number(version.id) === Number(props.currentScriptVersionId))
+    if (current) return Number(current.id)
+  }
+  return Number(versions[0].id)
+}
+
+function isCurrentSelection(script) {
+  return Number(props.currentScriptId) === Number(script.id)
+    && Number(selectedVersionId(script) ?? 0) === Number(props.currentScriptVersionId ?? 0)
+}
+
+function updateVersionSelection(script, versionId) {
+  versionSelections.value = { ...versionSelections.value, [script.id]: Number(versionId) }
+}
+
+function selectScript(script) {
   if (props.submitting) {
     return
   }
 
-  emit('select-script', scriptId)
+  emit('select-script', { scriptId: Number(script.id), versionId: selectedVersionId(script) })
 }
 
 function handleImageError(event) {
@@ -148,6 +174,15 @@ onBeforeUnmount(() => {
         <label v-if="activeTab === 'favorites'" class="script-select-search">
           <i class="ri-search-line" aria-hidden="true"></i>
           <input v-model="searchTerm" type="search" placeholder="Поиск наборов" aria-label="Поиск наборов">
+          <button
+            v-if="searchTerm"
+            type="button"
+            class="script-select-search-clear"
+            aria-label="Очистить поиск"
+            @click="searchTerm = ''"
+          >
+            <i class="ri-close-line" aria-hidden="true"></i>
+          </button>
         </label>
       </div>
 
@@ -165,35 +200,50 @@ onBeforeUnmount(() => {
                 <span>{{ searchTerm ? 'По этому запросу наборы не найдены.' : activeTab === 'favorites' ? 'В избранном пока нет наборов.' : 'Сценарии не найдены.' }}</span>
               </div>
 
-              <ul v-else class="script-select-list">
+              <ul v-else class="script-select-list" :class="{ 'is-favorites': activeTab === 'favorites' }">
                 <li v-for="script in pagedScripts" :key="script.id" class="script-select-item">
-                  <button
-                    type="button"
-                    class="script-select-button"
-                    :class="{ 'is-active': Number(currentScriptId) === Number(script.id) }"
-                    :disabled="submitting"
-                    @click="selectScript(script.id)"
-                  >
-                    <span class="script-select-icon" aria-hidden="true">
-                      <img
-                        v-if="script.image"
-                        :src="script.image"
-                        :alt="script.name"
-                        @error="handleImageError"
+                  <div class="script-select-card" :class="{ 'is-active': isCurrentSelection(script), 'has-versions': script.versions?.length > 1 }">
+                    <button
+                      type="button"
+                      class="script-select-button"
+                      :class="{ 'is-active': isCurrentSelection(script) }"
+                      :disabled="submitting"
+                      @click="selectScript(script)"
+                    >
+                      <span class="script-select-icon" aria-hidden="true">
+                        <img v-if="script.image" :src="script.image" :alt="script.name" @error="handleImageError" />
+                        <i v-else class="ri-ghost-2-line"></i>
+                      </span>
+                      <span class="script-select-meta">
+                        <strong :style="scriptTitleStyle(script)">{{ script.name }}</strong>
+                        <p v-if="script.description" class="script-select-description">{{ script.description }}</p>
+                        <small v-if="isCurrentSelection(script)">Текущий сценарий<span v-if="script.versions?.length > 1"> · версия {{ script.versions?.find((item) => Number(item.id) === Number(currentScriptVersionId))?.version ?? '—' }}</span></small>
+                        <small v-else>Выбрать сценарий</small>
+                      </span>
+                      <span class="script-select-tail" aria-hidden="true">
+                        <i v-if="isCurrentSelection(script)" class="ri-check-line"></i>
+                        <i v-else class="ri-arrow-right-s-line"></i>
+                      </span>
+                    </button>
+                    <div v-if="script.versions?.length > 1" class="script-select-card-version">
+                      <a
+                        class="script-select-open-detail"
+                        :href="`/scenarios/${script.id}`"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        @click.stop
+                      >
+                        Просмотр сценария <i class="ri-arrow-up-right-line" aria-hidden="true"></i>
+                      </a>
+                      <ScriptVersionSelect
+                        compact
+                        :versions="script.versions"
+                        :model-value="selectedVersionId(script)"
+                        :disabled="submitting"
+                        @update:model-value="updateVersionSelection(script, $event)"
                       />
-                      <i v-else class="ri-ghost-2-line"></i>
-                    </span>
-                    <span class="script-select-meta">
-                      <strong :style="scriptTitleStyle(script)">{{ script.name }}</strong>
-                      <p v-if="script.description" class="script-select-description">{{ script.description }}</p>
-                      <small v-if="Number(currentScriptId) === Number(script.id)">Текущий сценарий</small>
-                      <small v-else>Выбрать</small>
-                    </span>
-                    <span class="script-select-tail" aria-hidden="true">
-                      <i v-if="Number(currentScriptId) === Number(script.id)" class="ri-check-line"></i>
-                      <i v-else class="ri-arrow-right-s-line"></i>
-                    </span>
-                  </button>
+                    </div>
+                  </div>
                 </li>
               </ul>
 

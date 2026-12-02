@@ -51,6 +51,10 @@ const props = defineProps({
     type: Object,
     default: () => ({}),
   },
+  seatTokenRoles: {
+    type: Object,
+    default: () => ({}),
+  },
   targetRole: {
     type: Object,
     default: null,
@@ -220,7 +224,10 @@ const wakeSeatEntries = computed(() =>
     .map((seatId) => {
       const member = props.members.find((entry) => extractSeatNumber(entry?.table_seat) === seatId) ?? null
       const roleId = normalizeRoleSelectionId(props.seatRoleIds?.[seatId])
-      const role = roleId ? wakeRoleMap.value.get(roleId) ?? null : null
+      const boardRole = props.seatTokenRoles?.[seatId]
+      const role = boardRole && typeof boardRole === 'object'
+        ? boardRole
+        : (roleId ? wakeRoleMap.value.get(roleId) ?? null : null)
       const label = String(member?.name ?? '').trim() || `Место ${getTableSeatNumber(props.seatIds, seatId)}`
 
       return {

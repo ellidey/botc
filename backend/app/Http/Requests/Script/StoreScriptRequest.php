@@ -28,6 +28,10 @@ class StoreScriptRequest extends FormRequest
                 'name' => trim((string) $this->input('name')),
             ]);
         }
+
+        if ($this->has('change_note')) {
+            $this->merge(['change_note' => trim((string) $this->input('change_note'))]);
+        }
     }
 
     public function rules(): array
@@ -35,10 +39,19 @@ class StoreScriptRequest extends FormRequest
         return [
             'name' => ['required', 'string', 'min:2', 'max:100'],
             'description' => ['nullable', 'string', 'max:3000'],
+            'change_note' => [$this->isMethod('put') ? 'required' : 'nullable', 'string', 'max:1000'],
             'cover_image' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
             'remove_cover' => ['sometimes', 'boolean'],
             'json' => ['required', 'array', 'min:2', 'max:250'],
             'json.*' => ['required'],
+        ];
+    }
+
+    public function messages(): array
+    {
+        return [
+            'change_note.required' => 'Опиши изменения в новой версии сценария.',
+            'change_note.max' => 'Описание изменений не должно превышать 1000 символов.',
         ];
     }
 

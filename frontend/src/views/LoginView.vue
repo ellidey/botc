@@ -87,7 +87,7 @@ async function handleSubmit() {
 
         <label class="remember-field">
           <input v-model="form.remember" type="checkbox" />
-          <span>Запомнить меня</span>
+          <span>Запомнить меня на месяц</span>
         </label>
 
         <button type="submit" class="auth-submit" :disabled="!canSubmit || authStore.loading">

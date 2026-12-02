@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Message;
+use App\Models\SpectatorMessage;
 use App\Models\Room;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
@@ -85,6 +86,27 @@ class RoomEventMessageService
         return $this->mapCommonMessage($message, $sender);
     }
 
+    public function createSpectatorMessage(Room $room, User $sender, string $text): array
+    {
+        $message = SpectatorMessage::query()->create([
+            'room_id' => $room->id,
+            'game_uuid' => $room->game_uuid,
+            'sender_id' => $sender->id,
+            'text' => $text,
+        ]);
+
+        return [...$this->mapCommonMessage($message, $sender), 'channel' => 'spectators'];
+    }
+
+    public function spectatorMessages(Room $room): array
+    {
+        return SpectatorMessage::query()->with('sender:id,name')
+            ->where('room_id', $room->id)->where('game_uuid', $room->game_uuid)
+            ->latest('id')->limit(400)->get()->reverse()->values()
+            ->map(fn ($message) => [...$this->mapCommonMessage($message, $message->sender), 'channel' => 'spectators'])
+            ->all();
+    }
+
     /**
      * Persist a direct room chat message between users.
      *
@@ -113,6 +135,17 @@ class RoomEventMessageService
      *
      * @return array<string, mixed>|null
      */
+    public function createGrimoireAccessEvent(Room $room, User $user, string $action): ?array
+    {
+        $verb = match ($action) {
+            'request' => 'запросил доступ к гримуару.',
+            'accept' => 'получил доступ к гримуару.',
+            'decline' => 'получил отказ в доступе к гримуару.',
+            default => 'потерял доступ к гримуару.',
+        };
+        return $this->createSystemMessage($room, $this->displayName($user).' '.$verb);
+    }
+
     public function createSystemMessage(Room $room, string $text): ?array
     {
         $messageText = trim($text);
@@ -204,6 +237,12 @@ class RoomEventMessageService
                     ->whereNotIn('recipient_id', $storytellerIds));
             }
         });
+
+        if ($viewer->table_seat === null) {
+            $messagesQuery->where(fn ($query) => $query
+                ->whereIn('sender_id', $storytellerIds)
+                ->orWhereIn('recipient_id', $storytellerIds));
+        }
 
         return $messagesQuery
             ->orderBy('created_at')

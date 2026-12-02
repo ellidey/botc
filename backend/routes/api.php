@@ -54,12 +54,16 @@ Route::middleware(['auth:sanctum', 'sanctum.sliding'])->group(function (): void 
     Route::get('/rooms/{identifier}', [RoomController::class, 'show']);
     Route::get('/rooms/{identifier}/presence', [RoomController::class, 'presence']);
     Route::post('/rooms/{identifier}/join', [RoomController::class, 'join']);
+    Route::get('/rooms/{identifier}/grimoire-access', [\App\Http\Controllers\Api\GrimoireAccessController::class, 'show']);
+    Route::post('/rooms/{identifier}/grimoire-access', [\App\Http\Controllers\Api\GrimoireAccessController::class, 'update']);
     Route::get('/rooms/{identifier}/moderation', [RoomModerationController::class, 'show']);
     Route::post('/rooms/{identifier}/members/{userId}/moderation', [RoomModerationController::class, 'act'])->whereNumber('userId');
     Route::patch('/rooms/{identifier}/storyteller-invitations/{invitationId}', [RoomModerationController::class, 'answer'])->whereNumber('invitationId');
     Route::patch('/rooms/{identifier}/storyteller-state', [RoomModerationController::class, 'updateState']);
     Route::get('/me/table-bans', [RoomModerationController::class, 'bans']);
     Route::delete('/me/table-bans/{userId}', [RoomModerationController::class, 'unban'])->whereNumber('userId');
+    Route::get('/rooms/{identifier}/messages/spectators', [RoomController::class, 'spectatorMessages']);
+    Route::post('/rooms/{identifier}/messages/spectators', [RoomController::class, 'sendSpectatorMessage']);
     Route::post('/rooms/{identifier}/messages/common', [RoomController::class, 'sendCommonMessage']);
     Route::post('/rooms/{identifier}/messages/storyteller', [RoomController::class, 'sendStorytellerMessage']);
     Route::post('/rooms/{identifier}/messages/private', [RoomController::class, 'sendPrivateMessage']);

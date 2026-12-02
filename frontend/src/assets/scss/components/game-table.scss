@@ -467,6 +467,61 @@
   }
 }
 
+.table-order-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 186;
+  pointer-events: none;
+}
+
+.table-order-anchor {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: var(--token-size);
+  height: var(--token-size);
+  transform: translate(calc(var(--seat-x) * var(--table-token-orbit) - 50%), calc(var(--seat-y) * var(--table-token-orbit) - 50%));
+}
+
+.token-order-badge {
+  --token-color: 184, 184, 184;
+  &.townsfolk {
+    --token-color: 77, 144, 255;
+  }
+  &.outsider {
+    --token-color: 74, 220, 255;
+  }
+  &.minion {
+    --token-color: 255, 163, 71;
+  }
+  &.demon {
+    --token-color: 255, 87, 87;
+  }
+
+
+  position: absolute;
+  right: var(--token-order-right);
+  top: calc(50% - 20px);
+  z-index: 3;
+  min-width: 32%;
+  height: 32%;
+  padding: 0 4px;
+  border: 1px solid rgba(var(--token-color), 0.7);
+  border-radius: 999px;
+  background: rgba(var(--color-surface-rgb), 0.94);
+  box-shadow:
+    0 2px 6px rgba(0, 0, 0, 0.24),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.04);
+  color: var(--color-text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: clamp(12px, 1rem, 16px);
+  font-weight: 800;
+  line-height: 1;
+  pointer-events: none;
+}
+
 .table-reminder-layer {
   position: absolute;
   z-index: 183;
@@ -621,6 +676,8 @@
   top: 50%;
   width: var(--reminder-size, 34px);
   height: var(--reminder-size, 34px);
+  padding: 0;
+  box-sizing: border-box;
   display: grid;
   place-items: center;
   transform: translate(-50%, -50%) rotate(var(--reminder-counter-angle, 0rad));
@@ -662,8 +719,8 @@
 }
 
 .table-seat-token-mark {
-  width: calc(var(--seat-token-size) * 1.5);
-  height: calc(var(--seat-token-size) * 1.5);
+  width: calc(var(--seat-token-size) * 0.67);
+  height: calc(var(--seat-token-size) * 0.67);
   position: absolute;
   left: 50%;
   top: 50%;

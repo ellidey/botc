@@ -3,6 +3,7 @@ import { getNightWakeOrder, isLilMonstaDemonReminder } from '@/features/play/con
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { storeToRefs } from 'pinia'
+import { showRoomAccessNotice } from '@/stores/roomAccessNotice'
 import apiClient from '@/lib/api'
 import { getTableSeatNumber } from '@/lib/tableSeatNumber'
 import {
@@ -27,6 +28,8 @@ import LegendsSpoiler from '@/components/LegendsSpoiler.vue'
 import GameTable from '@/components/GameTable.vue'
 import TableContextMenu from '@/components/TableContextMenu.vue'
 import HandRaiseIcon from '@/components/HandRaiseIcon.vue'
+import AppNotification from '@/components/AppNotification.vue'
+import GrimoireAccess from '@/components/GrimoireAccess.vue'
 import ParticipantsModal from '@/components/ParticipantsModal.vue'
 import ScriptSelectModal from '@/components/ScriptSelectModal.vue'
 import ScriptRolesModal from '@/components/ScriptRolesModal.vue'
@@ -76,6 +79,7 @@ const localReminderStorageKey = computed(() => {
     : ''
 })
 const roleDealError = ref('')
+const roleDealSubmitting = ref(false)
 const grimoireError = ref('')
 const playMenuTab = ref('game')
 const leaveConfirmOpen = ref(false)
@@ -294,7 +298,10 @@ const {
   onCommonMessage: (message, meta) => appendRoomCommonMessage(message, meta),
   onPrivateMessage: (message, meta) => appendRoomPrivateMessage(message, meta),
   onNightInfo: handleIncomingNightInfo,
-  onRoomRemoved: (reason) => router.replace({ name: 'games-search', query: { tableAccess: reason } }),
+  onRoomRemoved: (reason) => {
+    showRoomAccessNotice(reason)
+    return router.replace({ name: 'games-search' })
+  },
   onGrimoireCleared: () => {
     clearAllSeatTokenRolesHandler()
     clearAllBluffsHandler()
@@ -344,13 +351,48 @@ const storytellerContactActions = [
 const removeStorytellerAction = { key: 'remove-storyteller', label: 'Убрать рассказчика', icon: 'ri-user-unfollow-line', danger: true }
 const invitationBusy = ref(false)
 const invitationError = ref('')
+const grimoireAccess = ref(null)
+const spectatorGrimoire = ref({})
+const hasGrimoireAccess = computed(() => isSpectatorUser.value && spectatorGrimoire.value.granted === true)
+const seatNotice = ref('')
+const seatNoticeKey = ref(0)
+
+async function handleTakeSeat(seatId) {
+  seatNotice.value = ''
+  const message = hasGrimoireAccess.value
+    ? 'До очистки гримуара нельзя занимать место.'
+    : await takeSeat(seatId)
+  if (message) {
+    seatNotice.value = message
+    seatNoticeKey.value++
+  }
+}
+
+const sharedGrimoireRoles = computed(() => Object.fromEntries(
+  Object.entries(spectatorGrimoire.value.roles ?? {}).map(([id, code]) => [
+    id, roomScriptRoles.value.find(role => role.id === code),
+  ]).filter(([, role]) => role),
+))
+const sharedGrimoireReminders = computed(() => Object.fromEntries(
+  (spectatorGrimoire.value.seats ?? []).map(seat => [
+    Number(String(seat.id).replace('seat-', '')), seat.reminder_tokens ?? [],
+  ]),
+))
+
 
 async function handleRoomModeration(userId, action) {
   if (moderationBusy.value) return
   moderationBusy.value = true
   moderationError.value = ''
   try {
-    await moderateRoomMember(userId, action)
+    if (action.startsWith('grimoire-')) {
+      const { data } = await apiClient.post('/rooms/' + encodeURIComponent(roomIdentifier.value) + '/grimoire-access', {
+        action: action.slice(9), user_id: userId,
+      })
+      spectatorGrimoire.value = data.data
+    } else {
+      await moderateRoomMember(userId, action)
+    }
   } catch (error) {
     moderationError.value = error.response?.data?.message || 'Не удалось выполнить действие.'
   } finally {
@@ -394,18 +436,19 @@ const {
   isStorytellerUser,
   isSpectatorUser,
   storytellerName,
+  spectatorGrimoire,
   storytellerIds: computed(() => storytellers.value.map(member => member.id)),
   storytellerUserId,
   currentUserId: computed(() => Number(authStore.user?.id ?? 0) || 0),
   roomMembers,
   allowedPeerPrivateUserIds: allowedPeerPrivateUserIdsRef,
-  sendCommonMessageRequest: async ({ text }) => {
+  sendCommonMessageRequest: async ({ text, channel }) => {
     const identifier = roomIdentifier.value
     if (!identifier) {
       return null
     }
 
-    const { data } = await apiClient.post(`/rooms/${encodeURIComponent(identifier)}/messages/common`, { text })
+    const { data } = await apiClient.post(`/rooms/${encodeURIComponent(identifier)}/messages/${channel}`, { text })
     return data?.data ?? null
   },
   sendStorytellerMessageRequest: async ({ text }) => {
@@ -430,6 +473,20 @@ const {
     return data?.data ?? null
   },
 })
+watch(
+  [roomIdentifier, roomGameUuid, isSpectatorUser, isStorytellerUser, activeChatTab],
+  async ([identifier, , spectator, storyteller, tab], previous, onCleanup) => {
+    if (!identifier || (!spectator && !storyteller) || tab !== 'spectators') return
+    let current = true
+    onCleanup(() => { current = false })
+    try {
+      const { data } = await apiClient.get(`/rooms/${encodeURIComponent(identifier)}/messages/spectators`)
+      if (current) data.data.forEach(message => pushExternalCommonMessage(message, { source: 'sync' }))
+    } catch {
+      // Opening the tab again retries the history request.
+    }
+  },
+)
 appendRoomEventMessage = pushExternalEventMessage
 appendRoomCommonMessage = pushExternalCommonMessage
 appendRoomPrivateMessage = pushExternalPrivateMessage
@@ -576,7 +633,9 @@ const {
   clearAllSeatTokenRoles,
 } = useSeatTokenRoles({
   tableSeatIds,
-  roomIdentifier,
+  roomIdentifier: computed(() => isSpectatorUser.value
+    ? `${roomIdentifier.value}:spectator:${authStore.user?.id}`
+    : roomIdentifier.value),
   roles: roomScriptRoles,
   travelers: availableTravelers,
   fallbackSeatRoleIds: roomSeatTokenRoleIds,
@@ -1026,6 +1085,7 @@ const isNightInfoSeatPickerActive = computed(() =>
 )
 const tableReminderRoles = computed(() => Object.values(seatTokenRolesBySeatId.value ?? {}))
 const displayedGrimoireSeatTokenRoles = computed(() => {
+  if (hasGrimoireAccess.value) return sharedGrimoireRoles.value
   const rolesBySeatId = {
     ...(isStorytellerUser.value ? {} : localGrimoireRoles.value),
     ...seatTokenRolesBySeatId.value,
@@ -1063,10 +1123,12 @@ const legendsWithScenarioRules = computed(() => legendDisplaySlots.value.map((le
   const rules = `Правила этого сценария:\n${roomBootleggerRules.value.map((rule) => `• ${rule}`).join('\n')}`
   return { ...legend, tooltip: [legend.tooltip, rules].filter(Boolean).join('\n\n') }
 }))
-const displayedReminderTokensBySeat = computed(() => isStorytellerUser.value
+const displayedReminderTokensBySeat = computed(() => hasGrimoireAccess.value
+  ? sharedGrimoireReminders.value
+  : isStorytellerUser.value
   ? (roomSeatReminderTokens.value ?? {})
   : (localSeatReminderTokens.value ?? {}))
-const localReminderTokenIds = computed(() => isStorytellerUser.value
+const localReminderTokenIds = computed(() => (isStorytellerUser.value || hasGrimoireAccess.value)
   ? []
   : Object.values(localSeatReminderTokens.value ?? {}).flat()
     .map((token) => String(token?.id ?? '').trim())
@@ -1587,7 +1649,6 @@ const isNominationActive = computed(() => {
     && Number.isInteger(nomineeSeatId)
     && nominatorSeatId > 0
     && nomineeSeatId > 0
-    && nominatorSeatId !== nomineeSeatId
 })
 
 function leaveGame() {
@@ -2469,7 +2530,7 @@ async function handleSelectRoomScript(scriptId) {
 }
 
 async function handleDistributeRoles(payload) {
-  if (seatTokenRolesUpdating.value || !canDealRolesNow.value) return
+  if (roleDealSubmitting.value || seatTokenRolesUpdating.value || !canDealRolesNow.value) return
   roleDealError.value = ''
   if (!isStorytellerUser.value) {
     return
@@ -2505,17 +2566,22 @@ async function handleDistributeRoles(payload) {
     }
   })
 
-  const updatedSeatRoleMap = await updateRoomSeatTokenRolesOnServer(nextSeatRoleMap, {
-    onlyUnassigned: true,
-    setStatusFirstNight: isWaitStartStatus.value && !isGardenerLegendActive.value,
-    revealSeatIds: isGardenerLegendActive.value || isTorLegendActive.value ? [] : seatIds,
-    hiddenSeatIds: isGardenerLegendActive.value || isTorLegendActive.value ? seatIds : [],
-  })
-  if (updatedSeatRoleMap && typeof updatedSeatRoleMap === 'object') {
-    if (Array.isArray(payload?.bluffRoleIds)) await saveBluffRoles(payload.bluffRoleIds)
-    roleDealModalOpen.value = false
-  } else {
-    roleDealError.value = 'Не удалось раздать роли. Попробуйте ещё раз.'
+  roleDealSubmitting.value = true
+  try {
+    const updatedSeatRoleMap = await updateRoomSeatTokenRolesOnServer(nextSeatRoleMap, {
+      onlyUnassigned: true,
+      setStatusFirstNight: isWaitStartStatus.value && !isGardenerLegendActive.value,
+      revealSeatIds: isGardenerLegendActive.value || isTorLegendActive.value ? [] : seatIds,
+      hiddenSeatIds: isGardenerLegendActive.value || isTorLegendActive.value ? seatIds : [],
+    })
+    if (updatedSeatRoleMap && typeof updatedSeatRoleMap === 'object') {
+      roleDealModalOpen.value = false
+      if (Array.isArray(payload?.bluffRoleIds)) await saveBluffRoles(payload.bluffRoleIds)
+    } else {
+      roleDealError.value = 'Не удалось раздать роли. Попробуйте ещё раз.'
+    }
+  } finally {
+    roleDealSubmitting.value = false
   }
 }
 
@@ -2715,7 +2781,8 @@ watch(isStorytellerUser, (isStoryteller, wasStoryteller) => {
 })
 
 function handleSeatTokenClick(seatId) {
-  if (!hasUserTableSeat.value) {
+  if (hasGrimoireAccess.value) return
+  if (!authStore.isAuthenticated) {
     return
   }
 
@@ -2733,6 +2800,20 @@ function handleSeatTokenClick(seatId) {
   openSeatTokenRoleModal(normalizedSeatId)
 }
 
+const deathPreview = ref(null)
+
+function previewDeathSeats(seats, field) {
+  const preview = deathPreview.value
+  if (!preview) return seats
+  const otherSeats = seats.filter(id => id !== preview.seatId)
+  return preview[field] ? [...otherSeats, preview.seatId] : otherSeats
+}
+
+const displayedDeadSeats = computed(() => previewDeathSeats(roomDeadSeatIds.value, 'dead'))
+const displayedPendingDeaths = computed(() => isStorytellerUser.value
+  ? previewDeathSeats(roomModeration.value?.pending_death_seats ?? [], 'pending')
+  : [])
+
 async function handleOccupiedSeatAction(payload) {
   const action = String(payload?.action ?? '').trim()
   const seatId = Number(payload?.seatId ?? 0)
@@ -2749,7 +2830,19 @@ async function handleOccupiedSeatAction(payload) {
   }
 
   if (action === 'toggle-dead') {
-    await toggleRoomSeatDeadOnServer(seatId)
+    if (deathPreview.value || seatStateUpdating.value) return
+    const dead = roomDeadSeatIds.value.includes(seatId)
+    const hidden = isNightPhase.value && !dead
+    deathPreview.value = {
+      seatId,
+      dead: !hidden && !dead,
+      pending: hidden && !displayedPendingDeaths.value.includes(seatId),
+    }
+    try {
+      await toggleRoomSeatDeadOnServer(seatId)
+    } finally {
+      deathPreview.value = null
+    }
     return
   }
 
@@ -3019,6 +3112,7 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  seatNotice.value = ''
   window.removeEventListener('keydown', handlePlayHotkeys)
   window.removeEventListener('pointerdown', handleStorytellerMenuPointerdown)
   window.removeEventListener('resize', dismissStorytellerMenu)
@@ -3049,6 +3143,14 @@ function dismissStorytellerMenu() {
       'grimoire-winner-evil': isGameFinished && roomStatusMeta.alignment === 'evil',
     }"
   >
+    <AppNotification
+      v-if="seatNotice"
+      :key="seatNoticeKey"
+      :message="seatNotice"
+      :duration="6000"
+      error
+      @close="seatNotice = ''"
+    />
     <Transition name="grimoire-dim">
       <div v-if="isGrimoirePresentationActive" class="grimoire-screen-dim" aria-hidden="true"></div>
     </Transition>
@@ -3261,6 +3363,13 @@ function dismissStorytellerMenu() {
             </button>
             <button v-if="playNavOpen" class="play-nav-backdrop" type="button" @click="playNavOpen = false" aria-label="Закрыть меню"></button>
 
+            <GrimoireAccess
+              ref="grimoireAccess"
+              :key="roomIdentifier"
+              :identifier="roomIdentifier"
+              :storyteller="isStorytellerUser"
+              @update="spectatorGrimoire = $event"
+            />
             <nav class="play-nav-links" :inert="!playNavOpen" aria-label="Меню игры">
               <div class="play-menu-tabs ui-tabs" role="tablist" aria-label="Разделы меню">
                 <button v-for="tab in playMenuTabs" :key="tab.id" type="button" class="ui-tab" role="tab" :aria-selected="playMenuTab === tab.id" :class="{ 'is-active': playMenuTab === tab.id }" @click="playMenuTab = tab.id">{{ tab.label }}</button>
@@ -3271,8 +3380,14 @@ function dismissStorytellerMenu() {
                   <button class="play-nav-link play-nav-action" type="button" @click="handleOpenRoleDealModal"><i class="ri-shuffle-line" aria-hidden="true"></i><span>Раздать роли</span></button>
                   <button class="play-nav-link play-nav-action" type="button" @click="openTimerSetupModal"><i class="ri-timer-line" aria-hidden="true"></i><span>Таймер</span></button>
                   <button class="play-nav-link play-nav-action" type="button" @click="openTimeOfDaySetupModal"><i class="ri-moon-clear-line" aria-hidden="true"></i><span>Время суток</span></button>
+
+                </div>
+                <div v-else-if="playMenuTab === 'room'" class="play-menu-pane" role="tabpanel" aria-label="Комната">
+                  <button class="play-nav-link play-nav-action" type="button" @click="openParticipantsModal"><i class="ri-team-line" aria-hidden="true"></i><span>Участники</span></button>
+                  <button v-if="isStorytellerUser" class="play-nav-link play-nav-action" type="button" :aria-pressed="seatSettingsActive" @click="toggleSeatSettings"><i class="ri-layout-grid-line" aria-hidden="true"></i><span>Стулья</span></button>
+                  <button v-if="isStorytellerUser" class="play-nav-link play-nav-action is-danger" type="button" :disabled="nominationUpdating" @click="handleClearGrimoire"><i class="ri-eraser-line" aria-hidden="true"></i><span>Очистить гримуар</span></button>
                   <button
-                    v-if="canRevealGrimoire"
+                    v-if="isStorytellerUser && canRevealGrimoire"
                     class="play-nav-link play-nav-action"
                     type="button"
                     :disabled="Boolean(roomNomination) || nominationUpdating"
@@ -3281,11 +3396,17 @@ function dismissStorytellerMenu() {
                   >
                     <i class="ri-book-3-line" aria-hidden="true"></i><span>Раскрыть гримуар</span>
                   </button>
-                </div>
-                <div v-else-if="playMenuTab === 'room'" class="play-menu-pane" role="tabpanel" aria-label="Комната">
-                  <button class="play-nav-link play-nav-action" type="button" @click="openParticipantsModal"><i class="ri-team-line" aria-hidden="true"></i><span>Участники</span></button>
-                  <button v-if="isStorytellerUser" class="play-nav-link play-nav-action" type="button" :aria-pressed="seatSettingsActive" @click="toggleSeatSettings"><i class="ri-layout-grid-line" aria-hidden="true"></i><span>Стулья</span></button>
-                  <button v-if="isStorytellerUser" class="play-nav-link play-nav-action is-danger" type="button" :disabled="nominationUpdating" @click="handleClearGrimoire"><i class="ri-eraser-line" aria-hidden="true"></i><span>Очистить гримуар</span></button>
+                  <button
+                    v-if="isSpectatorUser"
+                    class="play-nav-link play-nav-action"
+                    type="button"
+                    :disabled="grimoireAccess?.busy || spectatorGrimoire.status === 'pending' || hasGrimoireAccess"
+                    @click="grimoireAccess?.request()"
+                  >
+                    <i class="ri-book-open-line" aria-hidden="true"></i>
+                    <span>{{ hasGrimoireAccess ? 'Доступ к гримуару предоставлен' : spectatorGrimoire.status === 'pending' ? 'Запрос отправлен' : 'Запросить доступ к гримуару' }}</span>
+                  </button>
+                  <p v-if="isSpectatorUser && grimoireAccess?.error" role="alert">{{ grimoireAccess.error }}</p>
                 </div>
                 <div v-else class="play-menu-pane" role="tabpanel" aria-label="Личное">
                   <button v-if="hasUserTableSeat" class="play-nav-link play-nav-action" type="button" :disabled="handUpdating" @click="toggleRaisedHand"><HandRaiseIcon class="play-nav-hand-icon" aria-hidden="true" /><span>{{ handActionLabel }}</span></button>
@@ -3308,7 +3429,8 @@ function dismissStorytellerMenu() {
         :removable-reminder-token-ids="localReminderTokenIds"
         :seat-token-orders="tableSeatTokenOrders"
         :night-info-seat-states="visibleNightInfoSeatStates"
-        :dead-seat-ids="roomDeadSeatIds"
+        :dead-seat-ids="displayedDeadSeats"
+        :pending-death-seats="displayedPendingDeaths"
         :dead-vote-used-seat-ids="roomDeadVoteUsedSeatIds"
         :banshee-ability-seat-ids="roomBansheeAbilitySeatIds"
         :is-night-phase="isNightPhase"
@@ -3317,7 +3439,7 @@ function dismissStorytellerMenu() {
         :can-take-seat="isSpectatorUser"
         :taking-seat="seatUpdating"
         :can-manage-seats="isStorytellerUser"
-        :can-manage-reminder-tokens="authStore.isAuthenticated"
+        :can-manage-reminder-tokens="authStore.isAuthenticated && !hasGrimoireAccess"
         :managing-seats="tableSeatMenuBusy"
         :seat-settings-active="seatSettingsActive && isStorytellerUser"
         :seat-swap-error="seatSwapError"
@@ -3335,7 +3457,7 @@ function dismissStorytellerMenu() {
         :hand-updating="handUpdating"
         :role-deal="roomRoleDeal"
         :wake-seat-pick-active="isNightInfoSeatPickerActive"
-        @take-seat="takeSeat"
+        @take-seat="handleTakeSeat"
         @remove-seat="handleRemoveSeatFromTable"
         @swap-seat-players="swapRoomSeatPlayersOnServer"
         @occupied-seat-action="handleOccupiedSeatAction"
@@ -3477,6 +3599,7 @@ function dismissStorytellerMenu() {
         :seat-ids="tableSeatIds"
         :can-moderate="isStorytellerUser"
         :pending-user-ids="roomModeration?.pending_user_ids"
+        :grimoire-requests="spectatorGrimoire.requests"
         :moderation-busy="moderationBusy"
         :moderation-error="moderationError"
         @moderate="handleRoomModeration"
@@ -3516,7 +3639,7 @@ function dismissStorytellerMenu() {
         :roles="roomScriptRoles"
         :initial-bluff-role-ids="bluffRoleIds"
         :assigned-role-ids="assignedRoleDealIds"
-        :submitting="seatTokenRolesUpdating"
+        :submitting="roleDealSubmitting || seatTokenRolesUpdating"
         :error-message="roleDealError"
         :is-available="canDealRolesNow"
         :gardener-active="isGardenerLegendActive"

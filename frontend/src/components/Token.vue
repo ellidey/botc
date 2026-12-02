@@ -26,10 +26,6 @@ const props = defineProps({
     type: Boolean,
     default: false,
   },
-  orderLabel: {
-    type: [String, Number],
-    default: '',
-  },
 })
 
 const emit = defineEmits(['click'])
@@ -47,8 +43,6 @@ const tooltipPosition = ref({
   arrowLeft: 0,
 })
 const hasTooltip = computed(() => Boolean(props.tooltip && props.tooltip.trim().length))
-const normalizedOrderLabel = computed(() => String(props.orderLabel ?? '').trim())
-const hasOrderLabel = computed(() => normalizedOrderLabel.value.length > 0)
 
 function updateTooltipPosition() {
   const element = tokenElement.value
@@ -152,7 +146,6 @@ onBeforeUnmount(() => {
     @click="handleClick"
   >
     <span class="token-face">
-      <span v-if="hasOrderLabel" class="token-order-badge" aria-hidden="true">{{ normalizedOrderLabel }}</span>
       <span v-if="imageSrc" class="token-role-icon" :style="{ backgroundImage: `url(${imageSrc})` }" aria-hidden="true"></span>
 
       <svg v-if="arcLabel" class="token-role-arc" viewBox="0 0 100 116" aria-hidden="true">

@@ -54,6 +54,7 @@ class RoomModerationService
 
         if ($viewer->table_seat === 'storyteller') {
             return [
+                'pending_death_seats' => DB::table('pending_seat_deaths')->where('room_id', $room->id)->pluck('seat_id'),
                 'invitation' => null,
                 'pending_user_ids' => $pending->pluck('invitee_id')->map(fn ($id) => (int) $id)->all(),
                 'storyteller_state' => $this->storytellerState($room),

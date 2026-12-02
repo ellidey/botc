@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Events\RoomPresence\RoomModerationUpdated;
 use App\Events\RoomPresence\RoomNightInfoSent;
+use App\Events\RoomPresence\RoomPrivateMessageSent;
 use App\Http\Middleware\RefreshSanctumTokenExpiration;
 use App\Models\Room;
 use App\Models\User;
@@ -202,6 +203,97 @@ class RoomModerationTest extends TestCase
         $invitationId = $this->getJson($url.'/moderation')->assertOk()->json('data.invitation.id');
         $this->patchJson($url.'/storyteller-invitations/'.$invitationId, ['accepted' => true])
             ->assertOk()->assertJsonPath('data.user.table_seat', 'storyteller');
+    }
+
+    public function test_spectator_chat_has_a_separate_audience_and_history(): void
+    {
+        [$room, $host] = $this->makeTable('spectator-chat');
+        $spectator = User::factory()->create(['room_id' => $room->id]);
+        $player = User::factory()->create(['room_id' => $room->id, 'table_seat' => 'seat-1']);
+        $cohost = User::factory()->create(['room_id' => $room->id, 'table_seat' => 'storyteller']);
+        $otherSpectator = User::factory()->create(['room_id' => $room->id]);
+        $url = '/api/rooms/'.$room->identifier.'/messages';
+        Event::fake([RoomPrivateMessageSent::class]);
+
+        Sanctum::actingAs($spectator);
+        $this->postJson($url.'/spectators', ['text' => 'Здравствуйте'])->assertCreated();
+        Event::assertDispatched(RoomPrivateMessageSent::class, fn ($event) =>
+            in_array($spectator->id, $event->userIds) && in_array($host->id, $event->userIds)
+            && ! in_array($player->id, $event->userIds));
+        $this->postJson($url.'/storyteller', ['text' => 'Основному ведущему'])->assertCreated();
+        $this->postJson($url.'/private', ['recipient_id' => $cohost->id, 'text' => 'Второму ведущему'])->assertCreated();
+        Event::assertDispatched(RoomPrivateMessageSent::class, fn ($event) =>
+            $event->userIds === [$spectator->id, $cohost->id]);
+        foreach ([$player, $otherSpectator] as $recipient) {
+            $this->postJson($url.'/private', ['recipient_id' => $recipient->id, 'text' => 'Личное'])->assertForbidden();
+        }
+
+        Sanctum::actingAs($host);
+        $this->getJson($url.'/spectators')->assertOk()->assertJsonPath('data.0.text', 'Здравствуйте');
+        $this->postJson($url.'/private', ['recipient_id' => $spectator->id, 'text' => 'Ответ'])->assertCreated();
+        $this->postJson($url.'/private', ['recipient_id' => $otherSpectator->id, 'text' => 'Другому зрителю'])->assertCreated();
+
+        $history = app(\App\Services\RoomEventMessageService::class)->storytellerDirectMessagesForUser($room, $spectator);
+        $this->assertEqualsCanonicalizing(['Основному ведущему', 'Второму ведущему', 'Ответ'], array_column($history, 'text'));
+
+        Sanctum::actingAs($player);
+        $this->postJson($url.'/private', ['recipient_id' => $spectator->id, 'text' => 'Личное'])->assertForbidden();
+        $this->getJson($url.'/spectators')->assertForbidden();
+        $this->postJson($url.'/spectators', ['text' => 'Тест'])->assertForbidden();
+        $this->assertDatabaseMissing('messages', ['text' => 'Здравствуйте']);
+    }
+
+    public function test_grimoire_requests_can_be_resolved_once_and_access_revoked(): void
+    {
+        [$room, $host] = $this->makeTable('grimoire-access');
+        $viewer = User::factory()->create(['room_id' => $room->id]);
+        $cohost = User::factory()->create(['room_id' => $room->id, 'table_seat' => 'storyteller']);
+        $url = '/api/rooms/'.$room->identifier.'/grimoire-access';
+
+        Sanctum::actingAs($viewer);
+        $this->postJson($url, ['action' => 'request'])->assertOk()->assertJsonPath('data.granted', false);
+        $this->postJson($url, ['action' => 'accept', 'user_id' => $viewer->id])->assertForbidden();
+
+        Sanctum::actingAs($host);
+        $id = $this->getJson($url)->assertOk()->json('data.requests.0.id');
+        $this->postJson($url, ['action' => 'decline', 'user_id' => $viewer->id, 'request_id' => $id])->assertOk();
+        Sanctum::actingAs($cohost);
+        $this->postJson($url, ['action' => 'accept', 'user_id' => $viewer->id, 'request_id' => $id])->assertConflict();
+
+        Sanctum::actingAs($viewer);
+        $this->postJson($url, ['action' => 'request'])->assertOk()->assertJsonPath('data.status', 'pending');
+        Sanctum::actingAs($host);
+        $this->postJson($url, ['action' => 'accept', 'user_id' => $viewer->id])->assertOk();
+        Sanctum::actingAs($viewer);
+        $this->getJson($url)->assertOk()->assertJsonPath('data.granted', true);
+        Sanctum::actingAs($cohost);
+        $this->postJson($url, ['action' => 'revoke', 'user_id' => $viewer->id])->assertOk();
+        Sanctum::actingAs($viewer);
+        $this->getJson($url)->assertOk()->assertJsonPath('data.granted', false)->assertJsonPath('data.messages', []);
+    }
+
+    public function test_night_death_stays_private_until_announced_and_nomination_resumes_by_day(): void
+    {
+        [$room, $host] = $this->makeTable('night-death');
+        $room->update(['status' => 'night:1']);
+        $player = User::factory()->create(['room_id' => $room->id, 'table_seat' => 'seat-1']);
+        $url = '/api/rooms/'.$room->identifier;
+        $nomination = ['nominator_seat_id' => 1, 'nominee_seat_id' => 1];
+
+        Sanctum::actingAs($host);
+        $this->patchJson($url.'/nomination', $nomination)->assertUnprocessable();
+        $this->patchJson($url.'/dead-seat', ['seat_id' => 1])->assertOk();
+        $this->getJson($url.'/moderation')->assertJsonPath('data.pending_death_seats.0', 1);
+        Sanctum::actingAs($player);
+        $this->getJson($url.'/moderation')->assertJsonMissingPath('data.pending_death_seats');
+        $this->assertFalse($room->fresh()->table_state[0]['is_dead']);
+
+        $room->update(['status' => 'day:1']);
+        Sanctum::actingAs($host);
+        $this->assertFalse($room->fresh()->table_state[0]['is_dead']);
+        $this->patchJson($url.'/dead-seat', ['seat_id' => 1])->assertOk()->assertJsonPath('data.is_dead', true);
+        $this->getJson($url.'/moderation')->assertJsonPath('data.pending_death_seats', []);
+        $this->patchJson($url.'/nomination', $nomination)->assertOk();
     }
 
     private function makeTable(string $identifier): array

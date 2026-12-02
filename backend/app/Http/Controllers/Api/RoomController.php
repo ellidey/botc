@@ -887,6 +887,7 @@ class RoomController extends Controller
                 'id',
                 'identifier',
                 'creator_id',
+                'status',
                 'table_state',
                 'nomination_state',
                 'timer_duration_seconds',
@@ -907,14 +908,12 @@ class RoomController extends Controller
         if (trim((string) $user->table_seat) !== 'storyteller') {
             return response()->json(['message' => 'Только ведущий может управлять номинацией.'], Response::HTTP_FORBIDDEN);
         }
+        abort_if(str_starts_with((string) $room->status, 'night:'), 422, 'Ночью номинации недоступны.');
+
 
         $nominatorSeatId = (int) $validated['nominator_seat_id'];
         abort_if(in_array($room->nomination_state['type'] ?? null, self::TABLE_VOTE_TYPES, true), 409, 'Сначала закройте текущее голосование.');
         $nomineeSeatId = (int) $validated['nominee_seat_id'];
-        if ($nominatorSeatId === $nomineeSeatId) {
-            return response()->json(['message' => 'Номинирующий и номинируемый должны отличаться.'], Response::HTTP_UNPROCESSABLE_ENTITY);
-        }
-
         $visibleSeatIds = $this->visibleRoomSeatIds($room);
         if (! in_array($nominatorSeatId, $visibleSeatIds, true) || ! in_array($nomineeSeatId, $visibleSeatIds, true)) {
             return response()->json(['message' => 'Одно из мест отсутствует на столе.'], Response::HTTP_UNPROCESSABLE_ENTITY);
@@ -971,6 +970,7 @@ class RoomController extends Controller
                 'id',
                 'identifier',
                 'creator_id',
+                'status',
                 'table_state',
                 'nomination_state',
                 'timer_duration_seconds',
@@ -991,6 +991,8 @@ class RoomController extends Controller
         if (trim((string) $user->table_seat) !== 'storyteller') {
             return response()->json(['message' => 'Только ведущий может управлять номинацией.'], Response::HTTP_FORBIDDEN);
         }
+        abort_if(str_starts_with((string) $room->status, 'night:'), 422, 'Ночью номинации недоступны.');
+
 
         $nominationState = $this->normalizeStoredNominationState($room->nomination_state);
         if ($nominationState === null) {
@@ -1176,10 +1178,15 @@ class RoomController extends Controller
      */
     public function toggleDeadSeat(Request $request, string $identifier): JsonResponse
     {
+        return DB::transaction(fn () => $this->changeSeatDeath($request, $identifier));
+    }
+
+    private function changeSeatDeath(Request $request, string $identifier): JsonResponse
+    {
         $room = Room::query()
-            ->select(['id', 'identifier', 'creator_id', 'table_state'])
+            ->select(['id', 'identifier', 'creator_id', 'table_state', 'status', 'nomination_state'])
             ->where('identifier', $identifier)
-            ->firstOrFail();
+            ->lockForUpdate()->firstOrFail();
 
         $user = $request->user();
         if ((int) $user->room_id !== (int) $room->id) {
@@ -1202,6 +1209,25 @@ class RoomController extends Controller
         }
 
         $tableState = is_array($room->table_state) ? $room->table_state : [];
+        abort_unless(in_array($seatId, array_column($tableState, 'id'), true), 422, 'Место отсутствует на столе.');
+        $key = ['room_id' => $room->id, 'seat_id' => $seatId];
+        $pending = DB::table('pending_seat_deaths')->where($key);
+        $wasPending = $pending->exists();
+        $isNight = str_starts_with((string) $room->status, 'night:');
+        $publiclyDead = (bool) collect($tableState)->firstWhere('id', $seatId)['is_dead'];
+        if ($wasPending) {
+            $pending->delete();
+        }
+        if ($isNight && ! $publiclyDead) {
+            if (! $wasPending) {
+                DB::table('pending_seat_deaths')->insert($key);
+            }
+            DB::afterCommit(fn () => $this->moderation->notifyStorytellers($room));
+            return response()->json(['data' => ['table_state' => $tableState]]);
+        }
+        if ($wasPending) {
+            DB::afterCommit(fn () => $this->moderation->notifyStorytellers($room));
+        }
         $seatFound = false;
         $seatDead = true;
 
@@ -1219,6 +1245,9 @@ class RoomController extends Controller
             $currentIsVoteUsed = (bool) ($seatPayload['is_vote_used'] ?? $seatPayload['vote_used'] ?? false);
             $seatDead = ! $currentIsDead;
             $seatPayload['is_dead'] = $seatDead;
+            if ($seatDead) {
+                $seatPayload['is_marked'] = false;
+            }
             $seatPayload['is_vote_used'] = $seatDead && $currentIsVoteUsed;
             $seatFound = true;
             break;
@@ -1236,12 +1265,24 @@ class RoomController extends Controller
             $seatDead = true;
         }
 
+        $nomination = $room->nomination_state;
+        $clearedNominationMark = $seatDead && in_array($seatId, $nomination['marked_seat_ids'] ?? []);
+        if ($clearedNominationMark) {
+            $nomination['marked_seat_ids'] = array_values(array_diff($nomination['marked_seat_ids'], [$seatId]));
+            $room->nomination_state = $nomination;
+        }
+
         $room->forceFill([
             'table_state' => $tableState,
         ])->save();
 
         $freshRoom = $room->fresh() ?? $room;
-        $this->roomPresenceBroadcaster->broadcastSync($freshRoom, $user->fresh() ?? $user);
+        DB::afterCommit(function () use ($freshRoom, $user, $clearedNominationMark): void {
+            $this->roomPresenceBroadcaster->broadcastSync($freshRoom, $user);
+            if ($clearedNominationMark) {
+                $this->roomPresenceBroadcaster->broadcastNominationUpdated($freshRoom, $this->serializeRoomNominationPayload($freshRoom));
+            }
+        });
 
         return response()->json([
             'data' => [
@@ -1536,6 +1577,9 @@ class RoomController extends Controller
             $this->resetRaisedHandsForRoom($room, broadcastChanges: false);
         }
 
+        DB::table('pending_seat_deaths')->where('room_id', $room->id)->delete();
+        DB::table('room_grimoire_access')->where('room_id', $room->id)->delete();
+
         $nextTableState = array_map(
             static function (array $seatPayload): array {
                 return [
@@ -1683,6 +1727,10 @@ class RoomController extends Controller
             $user = User::query()->lockForUpdate()->findOrFail($request->user()->id);
             $previousRoomId = $user->room_id;
             $previousSeat = $user->table_seat;
+            if ((int) $user->room_id !== (int) $room->id) {
+                DB::table('room_grimoire_access')->where('room_id', $room->id)->where('user_id', $user->id)->delete();
+            }
+
             abort_unless($this->moderation->canJoin($room, $user), 403, 'Один из рассказчиков добавил вас в банлист.');
             $joinedSameRoom = (int) $previousRoomId === (int) $room->id;
             $isStoryteller = $this->moderation->isStorytellerOnJoin($room, (int) $user->id);
@@ -1793,6 +1841,33 @@ class RoomController extends Controller
             'data' => $message,
             'message' => 'Сообщение отправлено.',
         ], Response::HTTP_CREATED);
+    }
+
+    private function spectatorChatRoom(Request $request, string $identifier): Room
+    {
+        $room = Room::query()->where('identifier', $identifier)->firstOrFail();
+        $user = $request->user();
+        abort_unless((int) $room->id === (int) $user->room_id && in_array($user->table_seat, [null, 'storyteller'], true),
+            403, 'Чат доступен зрителям и рассказчикам.');
+
+        return $room;
+    }
+
+    public function spectatorMessages(Request $request, string $identifier): JsonResponse
+    {
+        $room = $this->spectatorChatRoom($request, $identifier);
+        return response()->json(['data' => $this->roomEventMessageService->spectatorMessages($room)]);
+    }
+
+    public function sendSpectatorMessage(StoreRoomCommonMessageRequest $request, string $identifier): JsonResponse
+    {
+        $room = $this->spectatorChatRoom($request, $identifier);
+        $message = $this->roomEventMessageService->createSpectatorMessage($room, $request->user(), $request->validated('text'));
+        $recipients = $room->users()->where(fn ($query) => $query
+            ->whereNull('table_seat')->orWhere('table_seat', 'storyteller'))->pluck('id')->all();
+        $this->roomPresenceBroadcaster->broadcastPrivateMessage($room, $message, $recipients);
+
+        return response()->json(['data' => $message], 201);
     }
 
     /**
@@ -1911,7 +1986,7 @@ class RoomController extends Controller
             if ($recipientSeatId === null) {
                 return response()->json([
                     'message' => 'Получатель не занимает место за столом.',
-                ], Response::HTTP_UNPROCESSABLE_ENTITY);
+                ], Response::HTTP_FORBIDDEN);
             }
 
             if (! $this->areNeighborSeats($room, $senderSeatId, $recipientSeatId)) {
@@ -2259,6 +2334,7 @@ class RoomController extends Controller
             }
 
             $nextSeatIds = $this->mergeSeatIds($requestedSeatIds, $this->occupiedRoomSeatIds($room));
+            DB::table('pending_seat_deaths')->where('room_id', $room->id)->whereNotIn('seat_id', $nextSeatIds)->delete();
             $room->forceFill(['table_seat_ids' => $nextSeatIds])->save();
 
             return [$room, $releasedUsers];
@@ -2311,6 +2387,15 @@ class RoomController extends Controller
                 }
             }
 
+            $pendingDeaths = DB::table('pending_seat_deaths')->where('room_id', $room->id);
+            $pendingSeats = (clone $pendingDeaths)->whereIn('seat_id', [$fromSeatId, $toSeatId])->pluck('seat_id');
+            if ($pendingSeats->count() === 1) {
+                $source = (int) $pendingSeats->first();
+                $pendingDeaths->where('seat_id', $source)->update([
+                    'seat_id' => $source === $fromSeatId ? $toSeatId : $fromSeatId,
+                ]);
+                DB::afterCommit(fn () => $this->moderation->notifyStorytellers($room));
+            }
             $fromIndex = $seatIndexes[$fromSeatId];
             $toIndex = $seatIndexes[$toSeatId];
             foreach (['role_id', 'is_role_revealed', 'grimoire_role_revealed'] as $field) {
@@ -2775,6 +2860,17 @@ class RoomController extends Controller
                 'message' => 'Рассказчик не может занимать место игрока.',
             ], Response::HTTP_UNPROCESSABLE_ENTITY);
         }
+
+        $hasEverReceivedGrimoire = DB::table('room_grimoire_access')
+            ->where('room_id', $room->id)
+            ->where('user_id', $user->id)
+            ->where('was_granted', true)
+            ->exists();
+        abort_unless(
+            ! $hasEverReceivedGrimoire,
+            Response::HTTP_FORBIDDEN,
+            'До очистки гримуара нельзя занимать место.',
+        );
 
         $nextSeat = (string) $request->validated('table_seat');
         abort_unless(
@@ -3467,7 +3563,7 @@ class RoomController extends Controller
 
         $nominatorSeatId = $this->extractSeatNumber($value['nominator_seat_id'] ?? null);
         $nomineeSeatId = $this->extractSeatNumber($value['nominee_seat_id'] ?? null);
-        if ($nominatorSeatId === null || $nomineeSeatId === null || $nominatorSeatId === $nomineeSeatId) {
+        if ($nominatorSeatId === null || $nomineeSeatId === null) {
             return null;
         }
 

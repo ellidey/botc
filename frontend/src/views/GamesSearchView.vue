@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import CreateGameModal from '@/components/CreateGameModal.vue'
 import JoinSessionModal from '@/components/JoinSessionModal.vue'
+import { roomAccessNotice } from '@/stores/roomAccessNotice'
 import apiClient from '@/lib/api'
 import { useAuthStore } from '@/stores/auth'
 import gameSearchArt from '@/assets/image/landing/blood-moon.png'
@@ -29,13 +30,6 @@ const createModalOpen = ref(false)
 const creatingRoom = ref(false)
 const createError = ref('')
 const joiningRoomId = ref('')
-const tableAccessMessage = computed(() => {
-  if (route.query.tableAccess === 'banned') return 'Один из рассказчиков добавил вас в банлист.'
-  if (route.query.tableAccess === 'kicked') return 'Рассказчик удалил вас из комнаты.'
-  if (route.query.tableAccess === 'removed') return 'Вы больше не состоите в этой комнате.'
-  return ''
-})
-
 const filters = [
   { id: 'all', label: 'Все комнаты' },
   { id: 'waiting', label: 'Собирают игроков' },
@@ -239,7 +233,10 @@ onMounted(() => {
   refreshTimer = window.setInterval(() => fetchRooms({ silent: true }), 8000)
 })
 
-onBeforeUnmount(() => window.clearInterval(refreshTimer))
+onBeforeUnmount(() => {
+  window.clearInterval(refreshTimer)
+  roomAccessNotice.value = ''
+})
 </script>
 
 <template>
@@ -267,7 +264,12 @@ onBeforeUnmount(() => window.clearInterval(refreshTimer))
         </div>
       </section>
 
-      <p v-if="tableAccessMessage" class="room-access-message" role="status">{{ tableAccessMessage }}</p>
+      <div v-if="roomAccessNotice" class="room-access-message" role="status">
+        <span>{{ roomAccessNotice }}</span>
+        <button type="button" aria-label="Закрыть сообщение" @click="roomAccessNotice = ''">
+          <i class="ri-close-line" aria-hidden="true"></i>
+        </button>
+      </div>
 
       <section v-if="isAuthenticated && (activeRoomLoading || activeRoom || activeRoomError)" class="current-game-panel">
         <span class="current-game-icon"><i class="ri-door-open-line" aria-hidden="true"></i></span>

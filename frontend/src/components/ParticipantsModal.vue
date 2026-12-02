@@ -8,6 +8,7 @@ import { useThemeStore } from '@/stores/theme'
 const props = defineProps({
   seatIds: { type: Array, default: () => [] },
   canModerate: Boolean,
+  grimoireRequests: { type: Array, default: () => [] },
   pendingUserIds: { type: Array, default: () => [] },
   moderationBusy: Boolean,
   moderationError: { type: String, default: '' },
@@ -108,7 +109,7 @@ async function chooseAction(action) {
   const member = menuMember.value
   if (!member || props.moderationBusy) return
 
-  if (action === 'invite') {
+  if (action === 'invite' || action.startsWith('grimoire-')) {
     closeActions(true)
     emit('moderate', member.id, action)
     return
@@ -269,6 +270,16 @@ function handleResize() {
           :aria-label="`Действия для ${menuMember.name}`"
           @focusout="handleMenuFocusout"
         >
+          <template v-if="!menuMember.table_seat">
+            <button v-if="grimoireRequests.some(item => item.user_id === menuMember.id && ['pending', 'declined'].includes(item.status))" type="button" :disabled="moderationBusy" @click="chooseAction('grimoire-accept')">
+              <i class="ri-book-open-line" aria-hidden="true"></i>
+              Дать доступ к гримуару
+            </button>
+            <button v-if="grimoireRequests.some(item => item.user_id === menuMember.id && item.status === 'accepted')" type="button" :disabled="moderationBusy" @click="chooseAction('grimoire-revoke')">
+              <i class="ri-lock-line" aria-hidden="true"></i>
+              Отозвать доступ к гримуару
+            </button>
+          </template>
           <button type="button" :disabled="moderationBusy || pendingUserIds.includes(menuMember.id)" @click="chooseAction('invite')">
             <i :class="pendingUserIds.includes(menuMember.id) ? 'ri-check-line' : 'ri-user-star-line'" aria-hidden="true"></i>
             {{ pendingUserIds.includes(menuMember.id) ? 'Приглашение отправлено' : 'Предложить стать рассказчиком' }}

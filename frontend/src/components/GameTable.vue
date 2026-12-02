@@ -38,6 +38,7 @@ const props = defineProps({
     type: Array,
     default: () => Array.from({ length: 12 }, (_, index) => index + 1),
   },
+  pendingDeathSeats: { type: Array, default: () => [] },
   canTakeSeat: {
     type: Boolean,
     default: false,
@@ -428,8 +429,7 @@ const nominationActive = computed(() => {
     Number.isInteger(nominatorSeatId) &&
     nominatorSeatId > 0 &&
     Number.isInteger(nomineeSeatId) &&
-    nomineeSeatId > 0 &&
-    nominatorSeatId !== nomineeSeatId
+    nomineeSeatId > 0
   )
 })
 
@@ -1195,6 +1195,13 @@ function isSeatDead(seatId) {
   return deadSeatIdSet.value.has(Number(seatId))
 }
 
+function seatDeathActionLabel(seatId) {
+  if (props.pendingDeathSeats.includes(seatId)) {
+    return props.isNightPhase ? 'Отменить ночную смерть' : 'Объявить смерть'
+  }
+  return isSeatDead(seatId) ? 'Воскресить' : 'Убить'
+}
+
 function toggleSeatDeath(seatId) {
   if (props.managingSeats) return
 
@@ -1215,6 +1222,7 @@ function isSeatDeadVoteUsedForCurrentNomination(seatId) {
 }
 
 function canStartNominationFromSeat(seatId) {
+  if (props.isNightPhase) return false
   const normalizedSeatId = normalizeSeatId(seatId)
   return (
     props.canManageSeats &&
@@ -1258,6 +1266,8 @@ function isNominationMarkedSeat(seatId) {
   if (!Number.isInteger(normalizedSeatId) || normalizedSeatId < 1) {
     return false
   }
+
+  if (props.pendingDeathSeats.includes(normalizedSeatId)) return false
 
   if (nominationMarkedSeatIds.value.includes(normalizedSeatId)) {
     return true
@@ -1471,6 +1481,7 @@ const nominationSweepClockwiseRotations = computed(() => {
 })
 
 function showNominationTargetButton(seatId) {
+  if (props.isNightPhase) return false
   if (props.wakeSeatPickActive) {
     return false
   }
@@ -1534,7 +1545,7 @@ function occupiedSeatContextMenuItems(seatId) {
 
   if (props.canManageSeats) {
     const toggleMarkLabel = isNominationMarkedSeat(seatId) ? 'Снять метку' : 'Поставить метку'
-    const toggleDeadLabel = isSeatDead(seatId) ? 'Воскресить' : 'Убить'
+    const toggleDeadLabel = seatDeathActionLabel(seatId)
     const toggleDeadVoteLabel = isSeatDeadVoteUsed(seatId) ? 'Вернуть голос' : 'Забрать голос'
     const actions = [
       { key: 'set-seat-role', label: 'Установить роль', icon: 'ri-shield-user-line' },
@@ -1578,7 +1589,7 @@ function occupiedSeatContextMenuItems(seatId) {
   return actions
 }
 
-function seatContextMenuItems(seatId) {
+function seatActions(seatId) {
   if (isSeatOccupied(seatId)) {
     return occupiedSeatContextMenuItems(seatId)
   }
@@ -1588,7 +1599,7 @@ function seatContextMenuItems(seatId) {
   }
 
   const toggleMarkLabel = isNominationMarkedSeat(seatId) ? 'Снять метку' : 'Поставить метку'
-  const toggleDeadLabel = isSeatDead(seatId) ? 'Воскресить' : 'Убить'
+  const toggleDeadLabel = seatDeathActionLabel(seatId)
   const toggleDeadVoteLabel = isSeatDeadVoteUsed(seatId) ? 'Вернуть голос' : 'Забрать голос'
   const actions = [
     { key: 'set-seat-role', label: 'Установить роль', icon: 'ri-shield-user-line' },
@@ -1608,6 +1619,14 @@ function seatContextMenuItems(seatId) {
     })
   }
 
+  return actions
+}
+
+function seatContextMenuItems(seatId) {
+  const actions = seatActions(seatId)
+  if (actions.length && canStartNominationFromSeat(seatId)) {
+    actions.unshift({ key: 'nominate-self', label: 'Номинировать', icon: 'ri-auction-line' })
+  }
   return actions
 }
 
@@ -1814,7 +1833,7 @@ function applyNominationRuntimeFromSyncedState(options = {}) {
 
   const nominatorSeatId = normalizeSeatId(syncedNomination.nominator_seat_id)
   const nomineeSeatId = normalizeSeatId(syncedNomination.nominee_seat_id)
-  if (nominatorSeatId === null || nomineeSeatId === null || nominatorSeatId === nomineeSeatId) {
+  if (nominatorSeatId === null || nomineeSeatId === null) {
     nominationSelectionSourceSeatId.value = null
     activeNomination.value = null
     nominationMarkedSeatIds.value = []
@@ -2309,6 +2328,10 @@ function resetNominationState() {
   resetNominationSweepSeatVoteMarkers()
 }
 
+watch(() => props.isNightPhase, (night) => {
+  if (night) nominationSelectionSourceSeatId.value = null
+})
+
 function beginNominationSelection(seatId) {
   const normalizedSeatId = normalizeSeatId(seatId)
   if (normalizedSeatId === null || !canStartNominationFromSeat(normalizedSeatId)) {
@@ -2527,6 +2550,11 @@ function handleSeatContextAction(actionKey) {
 
   const member = seatMember(seatId)
   closeSeatContextMenu()
+
+  if (action === 'nominate-self' && canStartNominationFromSeat(seatId)) {
+    emit('nomination-begin', { nominatorSeatId: seatId, nomineeSeatId: seatId })
+    return
+  }
 
   if (action === 'table-vote') {
     if (canOpenBoomdandyVote(seatId)) emit('table-vote', { action: 'open', type: 'boomdandy', seatId })
@@ -2792,6 +2820,7 @@ function tableSeatStyle(seat) {
 
 
   return {
+    '--token-order-right': seat.x > 0 ? '-20%' : '87%',
     '--seat-x': seat.x.toFixed(6),
     '--seat-y': seat.y.toFixed(6),
     '--seat-background': background,
@@ -2860,7 +2889,6 @@ const seatDragPreviewStyle = computed(() => {
           }"
           :style="{
             '--nomination-token-flip-delay': seatTokenFlipDelayMs(seat.id),
-            '--token-order-right': seat.x > 0 ? '-20%' : '87%',
             '--role-deal-delay': seatRoleDealDelayMs(seat.id),
             '--grimoire-token-delay': grimoireTokenDelayMs(seat.id),
             '--grimoire-reveal-delay': `${grimoireRevealDelays[seat.id] ?? 0}ms`,
@@ -2875,7 +2903,6 @@ const seatDragPreviewStyle = computed(() => {
           :team="seatTokenRole(seat.id)?.team ?? 'townsfolk'"
           :image-src="isNominationTokenMasked(seat.id) ? '' : (seatTokenRole(seat.id)?.image ?? '')"
           :arc-label="isNominationTokenMasked(seat.id) ? '' : (seatTokenRole(seat.id)?.name ?? '')"
-          :order-label="isNominationTokenMasked(seat.id) || props.grimoireRevealState ? '' : seatTokenOrderLabel(seat.id)"
           :tooltip="props.fiddlerPicking || tableVoteRound || isNominationTokenMasked(seat.id) || isGrimoireSeatMasked(seat.id) ? '' : (seatTokenRole(seat.id)?.ability ?? '')"
           @pointerenter="expandReminderTokensFromPlayer(seat.id)"
           @pointerleave="handleReminderPlayerLeave($event, seat.id)"
@@ -2913,17 +2940,18 @@ const seatDragPreviewStyle = computed(() => {
           class="table-seat-token-shroud"
           :class="{
             'is-interactive': canToggleSeatDeath,
-            'is-dead': isSeatDead(seat.id),
+            'is-dead': isSeatDead(seat.id) || props.pendingDeathSeats.includes(seat.id),
             'is-vote-used': isSeatDeadVoteUsed(seat.id),
           }"
           :type="canToggleSeatDeath ? 'button' : undefined"
           :disabled="canToggleSeatDeath ? props.managingSeats : undefined"
-          :aria-label="canToggleSeatDeath ? `${isSeatDead(seat.id) ? 'Воскресить' : 'Убить'}: ${seatLabel(seat.id)}` : undefined"
+          :aria-label="canToggleSeatDeath ? `${seatDeathActionLabel(seat.id)}: ${seatLabel(seat.id)}` : undefined"
           :aria-hidden="!canToggleSeatDeath ? true : undefined"
           @pointerenter="canToggleSeatDeath && expandReminderTokensFromPlayer(seat.id)"
           @pointerleave="canToggleSeatDeath && handleReminderPlayerLeave($event, seat.id)"
           @click.stop="canToggleSeatDeath && toggleSeatDeath(seat.id)"
         >
+          <i v-if="props.pendingDeathSeats.includes(seat.id)" class="pending-death-eye ri-eye-off-line" aria-hidden="true"></i>
           <img :src="seatTokenShroudImage" alt="" draggable="false" />
         </component>
         <div v-if="isNominationMarkedSeat(seat.id)" class="table-seat-token-mark" aria-hidden="true">
@@ -2945,6 +2973,20 @@ const seatDragPreviewStyle = computed(() => {
           />
           <NightInfoEyeSlashIcon v-else class="table-seat-token-night-info-mark-icon" />
         </button>
+      </div>
+
+      <div v-if="props.canManageSeats && props.isNightPhase && !props.grimoireRevealState" class="table-order-layer" aria-hidden="true">
+        <template v-for="seat in tableSeats" :key="seat.id">
+          <div
+            v-if="seatTokenOrderLabel(seat.id) && !isNominationTokenMasked(seat.id)"
+            class="table-order-anchor"
+            :style="tableSeatStyle(seat)"
+          >
+            <span class="token-order-badge" :class="seatTokenRole(seat.id)?.team ?? 'townsfolk'">
+              {{ seatTokenOrderLabel(seat.id) }}
+            </span>
+          </div>
+        </template>
       </div>
 
       <div v-if="props.canManageReminderTokens" class="table-reminder-layer" aria-label="Жетоны напоминаний">
@@ -3369,3 +3411,18 @@ const seatDragPreviewStyle = computed(() => {
 
 <style scoped lang="scss" src="@/assets/scss/components/game-table.scss"></style>
 
+
+<style scoped>
+.pending-death-eye {
+  position: absolute;
+  inset: 8% 0 auto;
+  font-size: calc(var(--seat-token-size) * 0.3);
+  line-height: 1;
+  opacity: 0.7;
+  z-index: 1;
+  color: white;
+  text-align: center;
+  text-shadow: 0 1px 3px black;
+  pointer-events: none;
+}
+</style>

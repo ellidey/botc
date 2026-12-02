@@ -16,6 +16,7 @@ function createInitialChatMessages() {
   return {
     private: [...INITIAL_CHAT_MESSAGES.private],
     'storyteller-direct': [...INITIAL_CHAT_MESSAGES['storyteller-direct']],
+    spectators: [],
     common: [...INITIAL_CHAT_MESSAGES.common],
     events: [...INITIAL_CHAT_MESSAGES.events],
   }
@@ -67,6 +68,7 @@ export function usePlayChat({
   isChatOpen,
   isStorytellerUser,
   isSpectatorUser,
+  spectatorGrimoire,
   storytellerName,
   storytellerUserId,
   storytellerIds,
@@ -98,6 +100,7 @@ export function usePlayChat({
   const unreadStaticTabs = ref({
     private: false,
     'storyteller-direct': false,
+    spectators: false,
     common: false,
   })
   const normalizedAllowedPeerUserIds = computed(
@@ -137,6 +140,7 @@ export function usePlayChat({
       return [
         ...storytellerPrivateTabs.value,
         { id: 'private', label: 'Приватный' },
+        { id: 'spectators', label: 'Зрители' },
         { id: 'common', label: 'Общий' },
         { id: 'events', label: 'События' },
       ]
@@ -155,14 +159,37 @@ export function usePlayChat({
     ]
 
     if (isSpectatorUser.value) {
-      return [{ id: 'private', label: 'Приватный' }, ...nonStorytellerTabs]
+      return [
+        { id: 'spectators', label: 'Зрители' },
+        ...(spectatorGrimoire?.value?.granted ? [{ id: 'grimoire-private', label: 'Приватный' }] : []),
+        ...storytellerIds.value.map(id => {
+          const tabId = peerThreadTabId(id)
+          return {
+            id: tabId,
+            label: roomMemberNameById(id),
+            isGold: true,
+            hasUnread: peerPrivateTabs.value.some(tab => tab.id === tabId && tab.hasUnread),
+          }
+        }),
+        { id: 'common', label: 'Общий' },
+        { id: 'events', label: 'События' },
+      ]
     }
 
     return nonStorytellerTabs
   })
 
   const chatTabsWithUnread = computed(() => chatTabs.value.map(withChatTabUnread))
-  const currentChatMessages = computed(() => chatMessagesByTab.value[activeChatTab.value] ?? [])
+  const currentChatMessages = computed(() => {
+    if (activeChatTab.value === 'grimoire-private' && spectatorGrimoire?.value?.granted) {
+      return (spectatorGrimoire.value.messages ?? []).map(message => ({
+        ...message,
+        author: [message.author, message.recipient].filter(Boolean).join(' → '),
+        time: parseExternalMessageTime(message.created_at),
+      }))
+    }
+    return chatMessagesByTab.value[activeChatTab.value] ?? []
+  })
   const hasUnreadChats = computed(() =>
     chatTabsWithUnread.value.some((tab) => tab?.id !== 'events' && Boolean(tab?.hasUnread)),
   )
@@ -174,8 +201,7 @@ export function usePlayChat({
     }
 
     if (isSpectatorUser.value) {
-      return activeTabId === 'storyteller-direct'
-        || storytellerIds.value.includes(peerThreadRecipientIdFromTabId(activeTabId))
+      return activeTabId === 'spectators' || storytellerIds.value.some(id => peerThreadTabId(id) === activeTabId)
     }
 
     if (isStorytellerUser.value && activeTabId === 'private') {
@@ -669,6 +695,8 @@ export function usePlayChat({
   }
 
   function pushExternalCommonMessage(message, options = {}) {
+    const channel = message?.channel === 'spectators' ? 'spectators' : 'common'
+    if (channel === 'spectators' && !isSpectatorUser.value && !isStorytellerUser.value) return
     if (!message || typeof message !== 'object') {
       return
     }
@@ -680,11 +708,11 @@ export function usePlayChat({
 
     const persistentId = Number(message.id)
     if (Number.isInteger(persistentId) && persistentId > 0) {
-      if (seenCommonMessageIds.has(persistentId)) {
+      if (seenCommonMessageIds.has(`${channel}:${persistentId}`)) {
         return
       }
 
-      seenCommonMessageIds.add(persistentId)
+      seenCommonMessageIds.add(`${channel}:${persistentId}`)
     }
 
     const senderId = Number(message.sender_id)
@@ -702,11 +730,12 @@ export function usePlayChat({
       ? 'storyteller'
       : (isOwnMessage && (rawTone === '' || rawTone === 'common') ? 'me' : (rawTone || 'common'))
 
-    if (!isOwnMessage && source === 'live' && !isChatTabVisible('common')) {
-      setChatTabUnread('common', true)
+    if (!isOwnMessage && source === 'live' && !isChatTabVisible(channel)) {
+      setChatTabUnread(channel, true)
     }
 
-    pushMessageToTab('common', {
+    pushMessageToTab(channel, {
+      ...(channel === 'spectators' ? { id: persistentId } : {}),
       author,
       text,
       time,
@@ -714,6 +743,9 @@ export function usePlayChat({
       isOwn: isOwnMessage,
       isStoryteller: isStorytellerMessage,
     })
+    if (channel === 'spectators' && options.source === 'sync') {
+      chatMessagesByTab.value.spectators.sort((left, right) => left.id - right.id)
+    }
   }
 
   function pushExternalPrivateMessage(message, options = {}) {
@@ -770,7 +802,7 @@ export function usePlayChat({
       } else {
         targetTab = 'private'
       }
-    } else if (messageInvolvesStoryteller) {
+    } else if (!isSpectatorUser.value && messageInvolvesStoryteller) {
       targetTab = 'storyteller-direct'
     } else {
       targetTab = ensurePeerPrivateTab({
@@ -845,7 +877,7 @@ export function usePlayChat({
     commonMessageSending.value = true
 
     try {
-      const message = await requestCommonMessage({ text })
+      const message = await requestCommonMessage({ text, channel: activeChatTab.value })
       if (message && typeof message === 'object') {
         pushExternalCommonMessage(message)
       }
@@ -940,6 +972,8 @@ export function usePlayChat({
       return false
     }
 
+    if (isSpectatorUser.value && !storytellerIds.value.includes(normalizedUserId)) return false
+
     const roomStorytellerId = storytellerNumericId()
     let nextTabId = ''
 
@@ -948,7 +982,7 @@ export function usePlayChat({
         userId: normalizedUserId,
         label,
       })
-    } else if (roomStorytellerId !== null && normalizedUserId === roomStorytellerId) {
+    } else if (!isSpectatorUser.value && roomStorytellerId !== null && normalizedUserId === roomStorytellerId) {
       nextTabId = 'storyteller-direct'
     } else {
       nextTabId = ensurePeerPrivateTab({
@@ -968,7 +1002,7 @@ export function usePlayChat({
   async function sendChatMessage() {
     if (!canWriteToActiveChat.value) return
 
-    if (activeChatTab.value === 'common') {
+    if (['common', 'spectators'].includes(activeChatTab.value)) {
       await sendCommonChatMessage()
       return
     }
@@ -1014,6 +1048,7 @@ export function usePlayChat({
     unreadStaticTabs.value = {
       private: false,
       'storyteller-direct': false,
+      spectators: false,
       common: false,
     }
     chatDraft.value = ''

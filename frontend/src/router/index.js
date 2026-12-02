@@ -1,4 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router'
+import { showRoomAccessNotice } from '@/stores/roomAccessNotice'
 import apiClient from '@/lib/api'
 import { useAuthStore } from '@/stores/auth'
 import HomeView from '../views/HomeView.vue'
@@ -38,7 +39,8 @@ async function validatePlayRoom(to) {
     return true
   } catch (error) {
     if (error.response?.status === 403) {
-      return { name: 'games-search', query: { tableAccess: 'banned' }, replace: true }
+      showRoomAccessNotice('banned')
+      return { name: 'games-search', replace: true }
     }
     return toNotFoundLocation(to)
   }

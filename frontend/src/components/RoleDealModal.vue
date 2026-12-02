@@ -510,7 +510,7 @@ onBeforeUnmount(() => {
         </div>
 
         <footer class="role-deal-actions">
-          <p v-if="isBluffStep && !isReadyToDistribute" class="deal-error" role="status">
+          <p v-if="!submitting && isBluffStep && !isReadyToDistribute" class="deal-error" role="status">
             {{ remainingSeats > 0 ? `Выберите ещё ${remainingSeats} ролей на предыдущих этапах.` : remainingSeats < 0 ? `Уберите ${-remainingSeats} лишних ролей на предыдущих этапах.` : 'Все места уже получили роли.' }}
           </p>
           <p v-if="errorMessage" class="deal-error" role="alert">{{ errorMessage }}</p>

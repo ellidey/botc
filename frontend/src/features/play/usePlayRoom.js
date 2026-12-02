@@ -1565,6 +1565,11 @@ export function usePlayRoom({
       return
     }
 
+    if (event.identifier !== roomIdentifier.value) return
+    if (message.channel === 'spectators') {
+      if (message.game_uuid === (roomGameUuid.value || null)) emitCommonMessage(message, { source: 'live' })
+      return
+    }
     emitPrivateMessage(message, { source: 'live' })
   }
 
@@ -1851,7 +1856,7 @@ export function usePlayRoom({
     }
 
     if (isSeatOccupiedByAnotherPlayer(normalizedSeat)) {
-      return
+      return 'Это место уже занято.'
     }
 
     seatUpdating.value = true
@@ -1872,8 +1877,9 @@ export function usePlayRoom({
           hand_raised: nextUser.hand_raised,
         })
       }
-    } catch {
-      await loadRoomPresence({ silent: true })
+    } catch (error) {
+      void loadRoomPresence({ silent: true })
+      return error.response?.data?.message || 'Не удалось занять место. Попробуйте ещё раз.'
     } finally {
       seatUpdating.value = false
     }
@@ -2511,8 +2517,7 @@ export function usePlayRoom({
       !Number.isInteger(sourceSeatId) ||
       sourceSeatId < 1 ||
       !Number.isInteger(targetSeatId) ||
-      targetSeatId < 1 ||
-      sourceSeatId === targetSeatId
+      targetSeatId < 1
     ) {
       return null
     }
@@ -2661,6 +2666,7 @@ export function usePlayRoom({
         seat_id: targetSeatId,
       })
 
+      await refreshRoomModeration()
       const tableStateApplied = applyRoomTableState(data?.data?.table_state)
       if (!tableStateApplied) {
         await loadRoomPresence({ silent: true })

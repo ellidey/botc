@@ -16,7 +16,7 @@ class RoleController extends Controller
             ->orderBy('name')
             ->get()
             ->map(static fn (Role $role): array => [
-                ...$role->only(['id', 'code', 'name', 'team', 'edition', 'alignment', 'description', 'image']),
+                ...$role->only(['id', 'code', 'name', 'team', 'edition', 'alignment', 'description', 'image', 'image_good', 'image_evil']),
                 'definition' => $role->toScriptJson(),
             ]);
 

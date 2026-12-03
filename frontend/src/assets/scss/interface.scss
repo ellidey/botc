@@ -77,8 +77,13 @@
   .nav-account { border: 0; background: var(--ui-inset); padding: 12px; }
   .nav-account-meta span { text-transform: none; font-size: 12px; }
   .nav-avatar { border-radius: 50%; }
-  .app-main { padding: 16px 24px 48px; min-height: calc(100vh - 96px); }
+  .app-main {
+    padding: 16px 24px 48px;
+  }
   .app-main.play-main { padding: 0; min-height: 100vh; }
+  .app-main:has(> .account-profile-tab) {
+    padding-block: 0;
+  }
 
   :is(.auth-card, .account-panel, .api-card, .not-found-card) {
     background: var(--color-surface);

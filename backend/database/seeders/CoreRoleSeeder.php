@@ -33,6 +33,8 @@ class CoreRoleSeeder extends Seeder
                     'alignment' => $role['alignment'],
                     'description' => $role['description'],
                     'image' => $role['image'],
+                    'image_good' => $role['image_good'] ?? null,
+                    'image_evil' => $role['image_evil'] ?? null,
                     'first_night' => $role['first_night'] ?? null,
                     'first_night_reminder' => $role['first_night_reminder'] ?? null,
                     'other_night' => $role['other_night'] ?? null,

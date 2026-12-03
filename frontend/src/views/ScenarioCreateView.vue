@@ -1,6 +1,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { DJINN_CODE, teamInfo, fabledTypes, loadScriptCatalog, resolveScriptEntry, importStorageKey } from '@/features/scripts/scriptImport'
 import AdvancedScriptEditor from '@/components/AdvancedScriptEditor.vue'
 import apiClient from '@/lib/api'
 import { useAuthStore } from '@/stores/auth'
@@ -34,20 +35,6 @@ const submitError = ref('')
 const saveDialogOpen = ref(false)
 const editScriptId = computed(() => String(route.params.id || ''))
 const isEditing = computed(() => editScriptId.value !== '')
-const DJINN_CODE = 'npc:djinn'
-
-const teamInfo = {
-  townsfolk: { label: 'Горожане' },
-  outsider: { label: 'Изгои' },
-  minion: { label: 'Приспешники' },
-  demon: { label: 'Демоны' },
-  traveller: { label: 'Путники' },
-}
-const fabledTypes = {
-  storyteller: { label: 'Сказочники' },
-  chronicler: { label: 'Летописцы' },
-}
-
 const teams = [
   { id: 'all', label: 'Все роли' },
   ...Object.entries(teamInfo).map(([id, team]) => ({ id, label: team.label })),
@@ -272,104 +259,15 @@ async function loadRoles() {
   loadError.value = ''
 
   try {
-    const [{ data: rolesData }, { data: fabledData }] = await Promise.all([
-      apiClient.get('/roles'),
-      apiClient.get('/fabled'),
-    ])
-    const baseRoles = (Array.isArray(rolesData?.data) ? rolesData.data : []).map((role) => ({
-      definition: role.definition,
-      id: Number(role.id),
-      code: String(role.code || ''),
-      name: String(role.name || ''),
-      team: String(role.team || ''),
-      edition: String(role.edition || ''),
-      alignment: String(role.alignment || ''),
-      description: String(role.description || ''),
-      image: String(role.image || ''),
-    })).filter((role) => role.code && teamInfo[role.team] && role.team !== 'fabled')
-    const npcRoles = (Array.isArray(fabledData?.data) ? fabledData.data : []).map((npc) => {
-      const image = typeof npc.image === 'string' ? npc.image : ''
-      const imageCode = image.match(/\/([^/]+)\.[a-zA-Z0-9]+$/)?.[1]
-      const normalizedName = String(npc.name || '').toLocaleLowerCase('ru')
-      const nameCode = ['bootlegger', 'контрабандист', 'бутлегер'].includes(normalizedName) ? 'bootlegger' : ''
-      const id = imageCode || nameCode || `fabled-${npc.id}`
-      const ability = String(npc.description || '')
-      const npcType = fabledTypes[npc.type] ? npc.type : 'storyteller'
+    roles.value = await loadScriptCatalog()
 
-      return {
-        id: npc.id,
-        code: `npc:${id}`,
-        name: String(npc.name || ''),
-        team: 'fabled',
-        npcType,
-        filterTeam: npcType,
-        edition: 'fabled',
-        alignment: 'neutral',
-        description: ability,
-        image,
-        scriptEntry: {
-          id,
-          name: String(npc.name || ''),
-          team: 'fabled',
-          edition: 'fabled',
-          ability,
-          image,
-        },
-      }
-    }).filter((npc) => npc.name)
-
-    if (!npcRoles.some((npc) => npc.code === DJINN_CODE)) {
-      const djinn = {
-        id: 'djinn',
-        code: DJINN_CODE,
-        name: 'Джинн',
-        team: 'fabled',
-        npcType: 'storyteller',
-        filterTeam: 'storyteller',
-        edition: 'fabled',
-        alignment: 'neutral',
-        description: 'Используйте особое правило Джинна. Все игроки знают, что это такое.',
-        image: '/images/fabled/djinn.webp',
-      }
-      djinn.scriptEntry = {
-        id: 'djinn',
-        name: djinn.name,
-        team: 'fabled',
-        edition: 'fabled',
-        ability: djinn.description,
-        image: djinn.image,
-      }
-      npcRoles.push(djinn)
-    }
-
-    if (!npcRoles.some((npc) => npc.code === 'npc:bootlegger')) {
-      const bootlegger = {
-        id: 'bootlegger',
-        code: 'npc:bootlegger',
-        name: 'Контрабандист',
-        team: 'fabled',
-        npcType: 'storyteller',
-        filterTeam: 'storyteller',
-        edition: 'fabled',
-        alignment: 'neutral',
-        description: 'В этом сценарии есть авторские персонажи или правила.',
-        image: '/images/fabled/bootlegger.webp',
-      }
-      bootlegger.scriptEntry = {
-        id: 'bootlegger',
-        name: bootlegger.name,
-        team: 'fabled',
-        edition: 'fabled',
-        ability: bootlegger.description,
-        image: bootlegger.image,
-      }
-      npcRoles.push(bootlegger)
-    }
-
-    roles.value = [...baseRoles, ...npcRoles]
 
     if (isEditing.value) {
       await loadScenarioForEdit()
+    } else if (route.query.import) {
+      const draft = JSON.parse(sessionStorage.getItem(importStorageKey))
+      if (draft?.id !== route.query.import) throw new Error('Файл недоступен. Загрузите JSON ещё раз из каталога.')
+      importScript(draft.json)
     }
   } catch (error) {
     loadError.value = errorFrom(error, 'Не удалось загрузить справочник ролей.')
@@ -378,40 +276,14 @@ async function loadRoles() {
   }
 }
 
-function roleFromEntry(entry) {
-  const id = typeof entry === 'string' ? entry : entry?.id || entry?.code
-  const known = roles.value.find(role => role.code === id || role.code === `npc:${id}`)
-  if (!entry?.team) {
-    if (!known) throw new Error(`Неизвестный код роли: ${id || 'без кода'}`)
-    return known
-  }
-  const team = entry.team === 'traveler' ? 'traveller' : entry.team
-  if (!id || id === '_meta' || !entry.name?.trim() || !(Object.hasOwn(teamInfo, team) || team === 'fabled')) {
-    throw new Error('Для каждой роли нужны код, название и команда.')
-  }
-  if (known?.definition && !entry.homebrew &&
-      Object.keys(entry).every(key => JSON.stringify(entry[key]) === JSON.stringify(known.definition[key]))) {
-    return { ...known, scriptEntry: undefined }
-  }
-  const npcType = team === 'fabled' ? known?.npcType || 'storyteller' : undefined
-  return {
-    ...known,
-    code: known?.code || `custom:${id}`,
-    name: entry.name, description: entry.ability || '', team, npcType,
-    filterTeam: npcType || team, edition: known?.edition || 'custom',
-    image: Array.isArray(entry.image) ? entry.image[0] : entry.image,
-    scriptEntry: { ...entry, team },
-  }
-}
-
 function addDefinition(entry) {
-  const role = roleFromEntry(entry)
+  const role = resolveScriptEntry(entry, roles.value)
   roles.value = [...roles.value.filter(item => item.code !== role.code), role]
   selectedCodes.value = new Set([...selectedCodes.value, role.code])
 }
 
 function replaceEntries(entries) {
-  const next = entries.map(roleFromEntry)
+  const next = entries.map(entry => resolveScriptEntry(entry, roles.value))
   const codes = new Set(next.map(role => role.code))
   if (codes.size !== next.length) throw new Error('Коды персонажей должны быть уникальными.')
   roles.value = [...roles.value.filter(role => !codes.has(role.code)), ...next]

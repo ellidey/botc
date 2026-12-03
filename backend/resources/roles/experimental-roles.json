@@ -16,7 +16,9 @@
     ],
     "reminders_global": null,
     "setup": false,
-    "special": null
+    "special": null,
+    "image_good": "/images/scripts/roles/experimental/steward_g.webp",
+    "image_evil": "/images/scripts/roles/experimental/steward_e.webp"
   },
   {
     "code": "knight",
@@ -36,7 +38,9 @@
     ],
     "reminders_global": null,
     "setup": false,
-    "special": null
+    "special": null,
+    "image_good": "/images/scripts/roles/experimental/knight_g.webp",
+    "image_evil": "/images/scripts/roles/experimental/knight_e.webp"
   },
   {
     "code": "noble",
@@ -57,7 +61,9 @@
     ],
     "reminders_global": null,
     "setup": false,
-    "special": null
+    "special": null,
+    "image_good": "/images/scripts/roles/experimental/noble_g.webp",
+    "image_evil": "/images/scripts/roles/experimental/noble_e.webp"
   },
   {
     "code": "shugenja",
@@ -74,7 +80,9 @@
     "reminders": null,
     "reminders_global": null,
     "setup": false,
-    "special": null
+    "special": null,
+    "image_good": "/images/scripts/roles/experimental/shugenja_g.webp",
+    "image_evil": "/images/scripts/roles/experimental/shugenja_e.webp"
   },
   {
     "code": "pixie",
@@ -94,7 +102,9 @@
     ],
     "reminders_global": null,
     "setup": false,
-    "special": null
+    "special": null,
+    "image_good": "/images/scripts/roles/experimental/pixie_g.webp",
+    "image_evil": "/images/scripts/roles/experimental/pixie_e.webp"
   },
   {
     "code": "bountyhunter",
@@ -113,7 +123,9 @@
     ],
     "reminders_global": null,
     "setup": true,
-    "special": null
+    "special": null,
+    "image_good": "/images/scripts/roles/experimental/bountyhunter_g.webp",
+    "image_evil": "/images/scripts/roles/experimental/bountyhunter_e.webp"
   },
   {
     "code": "highpriestess",
@@ -130,7 +142,9 @@
     "reminders": null,
     "reminders_global": null,
     "setup": false,
-    "special": null
+    "special": null,
+    "image_good": "/images/scripts/roles/experimental/highpriestess_g.webp",
+    "image_evil": "/images/scripts/roles/experimental/highpriestess_e.webp"
   },
   {
     "code": "balloonist",
@@ -149,7 +163,9 @@
     ],
     "reminders_global": null,
     "setup": true,
-    "special": null
+    "special": null,
+    "image_good": "/images/scripts/roles/experimental/balloonist_g.webp",
+    "image_evil": "/images/scripts/roles/experimental/balloonist_e.webp"
   },
   {
     "code": "general",
@@ -166,7 +182,9 @@
     "reminders": null,
     "reminders_global": null,
     "setup": false,
-    "special": null
+    "special": null,
+    "image_good": "/images/scripts/roles/experimental/general_g.webp",
+    "image_evil": "/images/scripts/roles/experimental/general_e.webp"
   },
   {
     "code": "preacher",
@@ -187,7 +205,9 @@
     ],
     "reminders_global": null,
     "setup": false,
-    "special": null
+    "special": null,
+    "image_good": "/images/scripts/roles/experimental/preacher_g.webp",
+    "image_evil": "/images/scripts/roles/experimental/preacher_e.webp"
   },
   {
     "code": "villageidiot",
@@ -206,7 +226,9 @@
     ],
     "reminders_global": null,
     "setup": true,
-    "special": null
+    "special": null,
+    "image_good": "/images/scripts/roles/experimental/villageidiot_g.webp",
+    "image_evil": "/images/scripts/roles/experimental/villageidiot_e.webp"
   },
   {
     "code": "king",
@@ -223,7 +245,9 @@
     "reminders": null,
     "reminders_global": null,
     "setup": false,
-    "special": null
+    "special": null,
+    "image_good": "/images/scripts/roles/experimental/king_g.webp",
+    "image_evil": "/images/scripts/roles/experimental/king_e.webp"
   },
   {
     "code": "cultleader",
@@ -240,7 +264,9 @@
     "reminders": null,
     "reminders_global": null,
     "setup": false,
-    "special": null
+    "special": null,
+    "image_good": "/images/scripts/roles/experimental/cultleader_g.webp",
+    "image_evil": "/images/scripts/roles/experimental/cultleader_e.webp"
   },
   {
     "code": "acrobat",
@@ -260,7 +286,9 @@
     ],
     "reminders_global": null,
     "setup": false,
-    "special": null
+    "special": null,
+    "image_good": "/images/scripts/roles/experimental/acrobat_g.webp",
+    "image_evil": "/images/scripts/roles/experimental/acrobat_e.webp"
   },
   {
     "code": "lycanthrope",
@@ -280,7 +308,9 @@
     ],
     "reminders_global": null,
     "setup": false,
-    "special": null
+    "special": null,
+    "image_good": "/images/scripts/roles/experimental/lycanthrope_g.webp",
+    "image_evil": "/images/scripts/roles/experimental/lycanthrope_e.webp"
   },
   {
     "code": "alsaahir",
@@ -297,7 +327,9 @@
     "reminders": null,
     "reminders_global": null,
     "setup": false,
-    "special": null
+    "special": null,
+    "image_good": "/images/scripts/roles/experimental/alsaahir_g.webp",
+    "image_evil": "/images/scripts/roles/experimental/alsaahir_e.webp"
   },
   {
     "code": "engineer",
@@ -316,7 +348,9 @@
     ],
     "reminders_global": null,
     "setup": false,
-    "special": null
+    "special": null,
+    "image_good": "/images/scripts/roles/experimental/engineer_g.webp",
+    "image_evil": "/images/scripts/roles/experimental/engineer_e.webp"
   },
   {
     "code": "nightwatchman",
@@ -335,7 +369,9 @@
     ],
     "reminders_global": null,
     "setup": false,
-    "special": null
+    "special": null,
+    "image_good": "/images/scripts/roles/experimental/nightwatchman_g.webp",
+    "image_evil": "/images/scripts/roles/experimental/nightwatchman_e.webp"
   },
   {
     "code": "huntsman",
@@ -354,7 +390,9 @@
     ],
     "reminders_global": null,
     "setup": true,
-    "special": null
+    "special": null,
+    "image_good": "/images/scripts/roles/experimental/huntsman_g.webp",
+    "image_evil": "/images/scripts/roles/experimental/huntsman_e.webp"
   },
   {
     "code": "fisherman",
@@ -373,7 +411,9 @@
     ],
     "reminders_global": null,
     "setup": false,
-    "special": null
+    "special": null,
+    "image_good": "/images/scripts/roles/experimental/fisherman_g.webp",
+    "image_evil": "/images/scripts/roles/experimental/fisherman_e.webp"
   },
   {
     "code": "princess",
@@ -392,7 +432,9 @@
     ],
     "reminders_global": null,
     "setup": false,
-    "special": null
+    "special": null,
+    "image_good": "/images/scripts/roles/experimental/princess_g.webp",
+    "image_evil": "/images/scripts/roles/experimental/princess_e.webp"
   },
   {
     "code": "alchemist",
@@ -411,7 +453,9 @@
       "Алхимик"
     ],
     "setup": false,
-    "special": null
+    "special": null,
+    "image_good": "/images/scripts/roles/experimental/alchemist_g.webp",
+    "image_evil": "/images/scripts/roles/experimental/alchemist_e.webp"
   },
   {
     "code": "cannibal",
@@ -431,7 +475,9 @@
     ],
     "reminders_global": null,
     "setup": false,
-    "special": null
+    "special": null,
+    "image_good": "/images/scripts/roles/experimental/cannibal_g.webp",
+    "image_evil": "/images/scripts/roles/experimental/cannibal_e.webp"
   },
   {
     "code": "amnesiac",
@@ -452,7 +498,9 @@
     ],
     "reminders_global": null,
     "setup": false,
-    "special": null
+    "special": null,
+    "image_good": "/images/scripts/roles/experimental/amnesiac_g.webp",
+    "image_evil": "/images/scripts/roles/experimental/amnesiac_e.webp"
   },
   {
     "code": "farmer",
@@ -469,7 +517,9 @@
     "reminders": null,
     "reminders_global": null,
     "setup": false,
-    "special": null
+    "special": null,
+    "image_good": "/images/scripts/roles/experimental/farmer_g.webp",
+    "image_evil": "/images/scripts/roles/experimental/farmer_e.webp"
   },
   {
     "code": "choirboy",
@@ -486,7 +536,9 @@
     "reminders": null,
     "reminders_global": null,
     "setup": true,
-    "special": null
+    "special": null,
+    "image_good": "/images/scripts/roles/experimental/choirboy_g.webp",
+    "image_evil": "/images/scripts/roles/experimental/choirboy_e.webp"
   },
   {
     "code": "banshee",
@@ -505,7 +557,9 @@
     ],
     "reminders_global": null,
     "setup": false,
-    "special": null
+    "special": null,
+    "image_good": "/images/scripts/roles/experimental/banshee_g.webp",
+    "image_evil": "/images/scripts/roles/experimental/banshee_e.webp"
   },
   {
     "code": "magician",
@@ -522,7 +576,9 @@
     "reminders": null,
     "reminders_global": null,
     "setup": false,
-    "special": null
+    "special": null,
+    "image_good": "/images/scripts/roles/experimental/magician_g.webp",
+    "image_evil": "/images/scripts/roles/experimental/magician_e.webp"
   },
   {
     "code": "poppygrower",
@@ -541,7 +597,9 @@
     ],
     "reminders_global": null,
     "setup": false,
-    "special": null
+    "special": null,
+    "image_good": "/images/scripts/roles/experimental/poppygrower_g.webp",
+    "image_evil": "/images/scripts/roles/experimental/poppygrower_e.webp"
   },
   {
     "code": "atheist",
@@ -558,7 +616,9 @@
     "reminders": null,
     "reminders_global": null,
     "setup": true,
-    "special": null
+    "special": null,
+    "image_good": "/images/scripts/roles/experimental/atheist_g.webp",
+    "image_evil": "/images/scripts/roles/experimental/atheist_e.webp"
   },
   {
     "code": "hermit",
@@ -579,7 +639,9 @@
     ],
     "reminders_global": null,
     "setup": true,
-    "special": null
+    "special": null,
+    "image_good": "/images/scripts/roles/experimental/hermit_g.webp",
+    "image_evil": "/images/scripts/roles/experimental/hermit_e.webp"
   },
   {
     "code": "ogre",
@@ -598,7 +660,9 @@
     ],
     "reminders_global": null,
     "setup": false,
-    "special": null
+    "special": null,
+    "image_good": "/images/scripts/roles/experimental/ogre_g.webp",
+    "image_evil": "/images/scripts/roles/experimental/ogre_e.webp"
   },
   {
     "code": "golem",
@@ -617,7 +681,9 @@
     ],
     "reminders_global": null,
     "setup": false,
-    "special": null
+    "special": null,
+    "image_good": "/images/scripts/roles/experimental/golem_g.webp",
+    "image_evil": "/images/scripts/roles/experimental/golem_e.webp"
   },
   {
     "code": "plaguedoctor",
@@ -636,7 +702,9 @@
     ],
     "reminders_global": null,
     "setup": false,
-    "special": null
+    "special": null,
+    "image_good": "/images/scripts/roles/experimental/plaguedoctor_g.webp",
+    "image_evil": "/images/scripts/roles/experimental/plaguedoctor_e.webp"
   },
   {
     "code": "hatter",
@@ -655,7 +723,9 @@
     ],
     "reminders_global": null,
     "setup": false,
-    "special": null
+    "special": null,
+    "image_good": "/images/scripts/roles/experimental/hatter_g.webp",
+    "image_evil": "/images/scripts/roles/experimental/hatter_e.webp"
   },
   {
     "code": "politician",
@@ -672,7 +742,9 @@
     "reminders": null,
     "reminders_global": null,
     "setup": false,
-    "special": null
+    "special": null,
+    "image_good": "/images/scripts/roles/experimental/politician_g.webp",
+    "image_evil": "/images/scripts/roles/experimental/politician_e.webp"
   },
   {
     "code": "zealot",
@@ -689,7 +761,9 @@
     "reminders": null,
     "reminders_global": null,
     "setup": false,
-    "special": null
+    "special": null,
+    "image_good": "/images/scripts/roles/experimental/zealot_g.webp",
+    "image_evil": "/images/scripts/roles/experimental/zealot_e.webp"
   },
   {
     "code": "damsel",
@@ -708,7 +782,9 @@
     ],
     "reminders_global": null,
     "setup": false,
-    "special": null
+    "special": null,
+    "image_good": "/images/scripts/roles/experimental/damsel_g.webp",
+    "image_evil": "/images/scripts/roles/experimental/damsel_e.webp"
   },
   {
     "code": "snitch",
@@ -725,7 +801,9 @@
     "reminders": null,
     "reminders_global": null,
     "setup": false,
-    "special": null
+    "special": null,
+    "image_good": "/images/scripts/roles/experimental/snitch_g.webp",
+    "image_evil": "/images/scripts/roles/experimental/snitch_e.webp"
   },
   {
     "code": "heretic",
@@ -742,7 +820,9 @@
     "reminders": null,
     "reminders_global": null,
     "setup": false,
-    "special": null
+    "special": null,
+    "image_good": "/images/scripts/roles/experimental/heretic_g.webp",
+    "image_evil": "/images/scripts/roles/experimental/heretic_e.webp"
   },
   {
     "code": "puzzlemaster",
@@ -762,7 +842,9 @@
     ],
     "reminders_global": null,
     "setup": false,
-    "special": null
+    "special": null,
+    "image_good": "/images/scripts/roles/experimental/puzzlemaster_g.webp",
+    "image_evil": "/images/scripts/roles/experimental/puzzlemaster_e.webp"
   },
   {
     "code": "mezepheles",
@@ -782,7 +864,9 @@
     ],
     "reminders_global": null,
     "setup": false,
-    "special": null
+    "special": null,
+    "image_good": "/images/scripts/roles/experimental/mezepheles_g.webp",
+    "image_evil": "/images/scripts/roles/experimental/mezepheles_e.webp"
   },
   {
     "code": "harpy",
@@ -802,7 +886,9 @@
     ],
     "reminders_global": null,
     "setup": false,
-    "special": null
+    "special": null,
+    "image_good": "/images/scripts/roles/experimental/harpy_g.webp",
+    "image_evil": "/images/scripts/roles/experimental/harpy_e.webp"
   },
   {
     "code": "fearmonger",
@@ -821,7 +907,9 @@
     ],
     "reminders_global": null,
     "setup": false,
-    "special": null
+    "special": null,
+    "image_good": "/images/scripts/roles/experimental/fearmonger_g.webp",
+    "image_evil": "/images/scripts/roles/experimental/fearmonger_e.webp"
   },
   {
     "code": "psychopath",
@@ -838,7 +926,9 @@
     "reminders": null,
     "reminders_global": null,
     "setup": false,
-    "special": null
+    "special": null,
+    "image_good": "/images/scripts/roles/experimental/psychopath_g.webp",
+    "image_evil": "/images/scripts/roles/experimental/psychopath_e.webp"
   },
   {
     "code": "wizard",
@@ -858,7 +948,9 @@
     ],
     "reminders_global": null,
     "setup": false,
-    "special": null
+    "special": null,
+    "image_good": "/images/scripts/roles/experimental/wizard_g.webp",
+    "image_evil": "/images/scripts/roles/experimental/wizard_e.webp"
   },
   {
     "code": "widow",
@@ -878,7 +970,9 @@
     ],
     "reminders_global": null,
     "setup": false,
-    "special": null
+    "special": null,
+    "image_good": "/images/scripts/roles/experimental/widow_g.webp",
+    "image_evil": "/images/scripts/roles/experimental/widow_e.webp"
   },
   {
     "code": "xaan",
@@ -900,7 +994,9 @@
     ],
     "reminders_global": null,
     "setup": true,
-    "special": null
+    "special": null,
+    "image_good": "/images/scripts/roles/experimental/xaan_g.webp",
+    "image_evil": "/images/scripts/roles/experimental/xaan_e.webp"
   },
   {
     "code": "marionette",
@@ -919,7 +1015,9 @@
       "Марионетка"
     ],
     "setup": true,
-    "special": null
+    "special": null,
+    "image_good": "/images/scripts/roles/experimental/marionette_g.webp",
+    "image_evil": "/images/scripts/roles/experimental/marionette_e.webp"
   },
   {
     "code": "wraith",
@@ -936,7 +1034,9 @@
     "reminders": null,
     "reminders_global": null,
     "setup": false,
-    "special": null
+    "special": null,
+    "image_good": "/images/scripts/roles/experimental/wraith_g.webp",
+    "image_evil": "/images/scripts/roles/experimental/wraith_e.webp"
   },
   {
     "code": "summoner",
@@ -957,7 +1057,9 @@
     ],
     "reminders_global": null,
     "setup": true,
-    "special": null
+    "special": null,
+    "image_good": "/images/scripts/roles/experimental/summoner_g.webp",
+    "image_evil": "/images/scripts/roles/experimental/summoner_e.webp"
   },
   {
     "code": "goblin",
@@ -976,7 +1078,9 @@
     ],
     "reminders_global": null,
     "setup": false,
-    "special": null
+    "special": null,
+    "image_good": "/images/scripts/roles/experimental/goblin_g.webp",
+    "image_evil": "/images/scripts/roles/experimental/goblin_e.webp"
   },
   {
     "code": "boomdandy",
@@ -993,7 +1097,9 @@
     "reminders": null,
     "reminders_global": null,
     "setup": false,
-    "special": null
+    "special": null,
+    "image_good": "/images/scripts/roles/experimental/boomdandy_g.webp",
+    "image_evil": "/images/scripts/roles/experimental/boomdandy_e.webp"
   },
   {
     "code": "vizier",
@@ -1010,7 +1116,9 @@
     "reminders": null,
     "reminders_global": null,
     "setup": false,
-    "special": null
+    "special": null,
+    "image_good": "/images/scripts/roles/experimental/vizier_g.webp",
+    "image_evil": "/images/scripts/roles/experimental/vizier_e.webp"
   },
   {
     "code": "organgrinder",
@@ -1030,7 +1138,9 @@
     ],
     "reminders_global": null,
     "setup": false,
-    "special": null
+    "special": null,
+    "image_good": "/images/scripts/roles/experimental/organgrinder_g.webp",
+    "image_evil": "/images/scripts/roles/experimental/organgrinder_e.webp"
   },
   {
     "code": "boffin",
@@ -1047,7 +1157,9 @@
     "reminders": null,
     "reminders_global": null,
     "setup": false,
-    "special": null
+    "special": null,
+    "image_good": "/images/scripts/roles/experimental/boffin_g.webp",
+    "image_evil": "/images/scripts/roles/experimental/boffin_e.webp"
   },
   {
     "code": "yaggababble",
@@ -1068,7 +1180,9 @@
     ],
     "reminders_global": null,
     "setup": false,
-    "special": null
+    "special": null,
+    "image_good": "/images/scripts/roles/experimental/yaggababble_g.webp",
+    "image_evil": "/images/scripts/roles/experimental/yaggababble_e.webp"
   },
   {
     "code": "lilmonsta",
@@ -1088,7 +1202,9 @@
       "Умер"
     ],
     "setup": true,
-    "special": null
+    "special": null,
+    "image_good": "/images/scripts/roles/experimental/lilmonsta_g.webp",
+    "image_evil": "/images/scripts/roles/experimental/lilmonsta_e.webp"
   },
   {
     "code": "ojo",
@@ -1107,7 +1223,9 @@
     ],
     "reminders_global": null,
     "setup": false,
-    "special": null
+    "special": null,
+    "image_good": "/images/scripts/roles/experimental/ojo_g.webp",
+    "image_evil": "/images/scripts/roles/experimental/ojo_e.webp"
   },
   {
     "code": "kazali",
@@ -1126,7 +1244,9 @@
     ],
     "reminders_global": null,
     "setup": true,
-    "special": null
+    "special": null,
+    "image_good": "/images/scripts/roles/experimental/kazali_g.webp",
+    "image_evil": "/images/scripts/roles/experimental/kazali_e.webp"
   },
   {
     "code": "legion",
@@ -1146,7 +1266,9 @@
     ],
     "reminders_global": null,
     "setup": true,
-    "special": null
+    "special": null,
+    "image_good": "/images/scripts/roles/experimental/legion_g.webp",
+    "image_evil": "/images/scripts/roles/experimental/legion_e.webp"
   },
   {
     "code": "lordoftyphon",
@@ -1165,7 +1287,9 @@
     ],
     "reminders_global": null,
     "setup": true,
-    "special": null
+    "special": null,
+    "image_good": "/images/scripts/roles/experimental/lordoftyphon_g.webp",
+    "image_evil": "/images/scripts/roles/experimental/lordoftyphon_e.webp"
   },
   {
     "code": "lleech",
@@ -1185,7 +1309,9 @@
     ],
     "reminders_global": null,
     "setup": false,
-    "special": null
+    "special": null,
+    "image_good": "/images/scripts/roles/experimental/lleech_g.webp",
+    "image_evil": "/images/scripts/roles/experimental/lleech_e.webp"
   },
   {
     "code": "alhadikhia",
@@ -1206,7 +1332,9 @@
     ],
     "reminders_global": null,
     "setup": false,
-    "special": null
+    "special": null,
+    "image_good": "/images/scripts/roles/experimental/alhadikhia_g.webp",
+    "image_evil": "/images/scripts/roles/experimental/alhadikhia_e.webp"
   },
   {
     "code": "riot",
@@ -1227,7 +1355,9 @@
     ],
     "reminders_global": null,
     "setup": false,
-    "special": null
+    "special": null,
+    "image_good": "/images/scripts/roles/experimental/riot_g.webp",
+    "image_evil": "/images/scripts/roles/experimental/riot_e.webp"
   },
   {
     "code": "leviathan",
@@ -1251,7 +1381,9 @@
     ],
     "reminders_global": null,
     "setup": false,
-    "special": null
+    "special": null,
+    "image_good": "/images/scripts/roles/experimental/leviathan_g.webp",
+    "image_evil": "/images/scripts/roles/experimental/leviathan_e.webp"
   },
   {
     "code": "cacklejack",
@@ -1270,7 +1402,9 @@
     ],
     "reminders_global": null,
     "setup": false,
-    "special": null
+    "special": null,
+    "image_good": "/images/scripts/roles/experimental/cacklejack_g.webp",
+    "image_evil": "/images/scripts/roles/experimental/cacklejack_e.webp"
   },
   {
     "code": "gangster",
@@ -1287,7 +1421,9 @@
     "reminders": null,
     "reminders_global": null,
     "setup": false,
-    "special": null
+    "special": null,
+    "image_good": "/images/scripts/roles/experimental/gangster_g.webp",
+    "image_evil": "/images/scripts/roles/experimental/gangster_e.webp"
   },
   {
     "code": "gnome",
@@ -1306,6 +1442,8 @@
     ],
     "reminders_global": null,
     "setup": false,
-    "special": null
+    "special": null,
+    "image_good": "/images/scripts/roles/experimental/gnome_g.webp",
+    "image_evil": "/images/scripts/roles/experimental/gnome_e.webp"
   }
 ]

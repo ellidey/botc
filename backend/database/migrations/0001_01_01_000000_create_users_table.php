@@ -15,10 +15,14 @@ return new class extends Migration
             $table->id();
             $table->string('name');
             $table->string('email')->unique();
+            $table->string('site_role', 16)->default('user');
+            $table->timestamp('banned_at')->nullable();
             $table->string('avatar')->nullable();
             $table->foreignId('room_id')->nullable()->index();
             $table->string('table_seat')->nullable();
             $table->boolean('hand_raised')->default(false);
+            $table->json('profile_privacy')->nullable();
+            $table->timestamp('last_seen_at')->nullable();
             $table->timestamp('email_verified_at')->nullable();
             $table->string('password');
             $table->rememberToken();

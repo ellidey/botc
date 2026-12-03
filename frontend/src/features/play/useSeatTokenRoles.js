@@ -110,6 +110,8 @@ export function useSeatTokenRoles({
         name: travelerName,
         team: 'traveler',
         image: typeof traveler.image === 'string' ? traveler.image.trim() : '',
+        imageGood: typeof traveler.imageGood === 'string' ? traveler.imageGood.trim() : '',
+        imageEvil: typeof traveler.imageEvil === 'string' ? traveler.imageEvil.trim() : '',
         ability: typeof traveler.description === 'string' ? traveler.description.trim() : '',
       })
     })

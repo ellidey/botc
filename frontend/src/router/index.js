@@ -1,6 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { showRoomAccessNotice } from '@/stores/roomAccessNotice'
-import apiClient from '@/lib/api'
+import { activateTable, joinTable, releaseTable } from '@/lib/tableSession'
 import { useAuthStore } from '@/stores/auth'
 import HomeView from '../views/HomeView.vue'
 import GamesSearchView from '../views/GamesSearchView.vue'
@@ -17,6 +17,8 @@ function toNotFoundLocation(to) {
   }
 }
 
+const pendingSessions = new WeakMap()
+
 async function validatePlayRoom(to) {
   const authStore = useAuthStore()
 
@@ -30,14 +32,18 @@ async function validatePlayRoom(to) {
   }
 
   try {
-    const { data } = await apiClient.post(`/rooms/${encodeURIComponent(identifier)}/join`)
-    const nextUser = data?.data ?? null
+    const { user: nextUser, session } = await joinTable(identifier)
+    pendingSessions.set(to, session)
     if (nextUser?.id) {
       authStore.setUser(nextUser)
     }
 
     return true
   } catch (error) {
+    if (error.response?.status === 409) {
+      showRoomAccessNotice('duplicate')
+      return { name: 'games-search', replace: true }
+    }
     if (error.response?.status === 403) {
       showRoomAccessNotice('banned')
       return { name: 'games-search', replace: true }
@@ -106,7 +112,24 @@ const router = createRouter({
       path: '/play/:identifier',
       name: 'play',
       component: () => import('../views/PlayView.vue'),
-      beforeEnter: validatePlayRoom,
+
+    },
+    {
+      path: '/players/:id(\\d+)',
+      name: 'player-profile',
+      component: () => import('../views/AccountView.vue'),
+    },
+    {
+      path: '/admin/:resource/:record(new|\\d+)',
+      name: 'admin-record',
+      component: () => import('../views/AdminRecordView.vue'),
+      beforeEnter: () => useAuthStore().user?.site_role === 'admin' || { name: 'home' },
+    },
+    {
+      path: '/admin',
+      name: 'admin',
+      component: () => import('../views/AdminView.vue'),
+      beforeEnter: () => useAuthStore().user?.site_role === 'admin' || { name: 'home' },
     },
     {
       path: '/account',
@@ -137,6 +160,26 @@ const router = createRouter({
       component: () => import('../views/NotFoundView.vue'),
     },
   ],
+})
+
+router.beforeResolve((to, from) => {
+  if (to.name === 'play' && (from.name !== 'play' || from.params.identifier !== to.params.identifier)) {
+    return validatePlayRoom(to)
+  }
+})
+
+router.afterEach((to, from, failure) => {
+  const session = pendingSessions.get(to)
+  pendingSessions.delete(to)
+  if (failure) {
+    if (session) releaseTable(session)
+    return
+  }
+  if (from.name === 'play' && (to.name !== 'play' || session)) releaseTable()
+  if (session) activateTable(session, () => {
+    showRoomAccessNotice('duplicate')
+    void router.replace({ name: 'games-search' })
+  })
 })
 
 export default router

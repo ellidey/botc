@@ -9,8 +9,18 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@codemirror/lang-json": "^6.0.2",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/lint": "^6.9.8",
+    "@codemirror/view": "^6.44.2",
+    "@jaames/iro": "^5.5.2",
+    "@lezer/highlight": "^1.2.5",
     "axios": "^1.13.5",
+    "chart.js": "^4.6.2",
+    "codemirror": "^6.0.2",
+    "cropperjs": "^1.6.2",
     "emoji-picker-element": "^1.30.0",
+    "flatpickr": "^4.6.13",
     "laravel-echo": "^2.3.0",
     "pinia": "^3.0.4",
     "pusher-js": "^8.4.0",

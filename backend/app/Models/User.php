@@ -50,6 +50,8 @@ class User extends Authenticatable
     {
         return [
             'email_verified_at' => 'datetime',
+            'last_seen_at' => 'datetime',
+            'profile_privacy' => 'array',
             'password' => 'hashed',
             'hand_raised' => 'boolean',
         ];

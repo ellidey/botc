@@ -59,6 +59,8 @@ return new class extends Migration
             $table->string('alignment', 20);
             $table->text('description');
             $table->string('image', 255);
+            $table->string('image_good', 255)->nullable();
+            $table->string('image_evil', 255)->nullable();
             $table->decimal('first_night', 8, 3)->nullable();
             $table->text('first_night_reminder')->nullable();
             $table->decimal('other_night', 8, 3)->nullable();
@@ -150,6 +152,8 @@ return new class extends Migration
             'alignment' => $role['alignment'],
             'description' => $role['description'],
             'image' => $role['image'],
+            'image_good' => $role['image_good'] ?? null,
+            'image_evil' => $role['image_evil'] ?? null,
             'first_night' => $role['first_night'] ?? null,
             'first_night_reminder' => $role['first_night_reminder'] ?? null,
             'other_night' => $role['other_night'] ?? null,

@@ -138,6 +138,13 @@ class RoomModerationController extends Controller
             $room = $this->lockRoom($identifier);
             $this->requireStoryteller($room, (int) $request->user()->id);
             $changes = array_intersect_key($validated, ['grimoire_open' => true]);
+            if (($changes['grimoire_open'] ?? false) && preg_match('/^night:(first|\d+)$/', (string) $room->status, $night)) {
+                $room->status = 'day:'.($night[1] === 'first' ? 1 : (int) $night[1]);
+                if (($room->nomination_state['type'] ?? null) === 'lilmonsta') {
+                    $room->nomination_state = null;
+                }
+                $room->save();
+            }
             $bluffs = $validated['bluff_role_ids'] ?? null;
             if (isset($validated['bluff_slot'])) {
                 $bluffs = $this->moderation->storytellerState($room)['bluff_role_ids'] ?? $bluffs ?? [null, null, null];
@@ -153,6 +160,9 @@ class RoomModerationController extends Controller
             return [$room, $this->moderation->storytellerState($room)];
         });
 
+        if ($room->wasChanged('status')) {
+            $this->presence->broadcastSync($room, $request->user());
+        }
         $this->moderation->notifyStorytellers($room);
 
         return response()->json(['data' => $state]);

@@ -19,9 +19,14 @@ class RefreshSanctumTokenExpiration
     public function handle(Request $request, Closure $next): Response
     {
         $user = $request->user();
+        abort_if($user?->banned_at !== null, 403, 'Аккаунт заблокирован.');
         $token = $user?->currentAccessToken();
 
         if ($token !== null) {
+            if ($user->last_seen_at === null || $user->last_seen_at->lte(now()->subMinute())) {
+                $user->forceFill(['last_seen_at' => now()])->saveQuietly();
+            }
+
             $abilities = is_array($token->abilities) ? $token->abilities : [];
             $remember = in_array('remember', $abilities, true);
             $ttlMinutes = $remember

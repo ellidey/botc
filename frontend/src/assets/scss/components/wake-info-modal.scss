@@ -507,7 +507,22 @@
 }
 
 .wake-info-statement-card {
-  --statement-color: var(--color-accent-rgb);
+  @each $id, $icon, $background in
+    (use-your-ability, 1, 1),
+    (make-a-choice, 2, 1),
+    (these-are-your-bluffs, 3, 2),
+    (this-is-demon, 4, 3),
+    (these-are-your-minions, 5, 3),
+    (you-are-now, 6, 4),
+    (this-player, 7, 4),
+    (this-role-chose-you, 8, 5)
+  {
+    &[data-statement='#{$id}'] {
+      --card-art: url('../../image/cards/background-#{$background}.png');
+      --card-icon: url('../../image/cards/icon-#{$icon}.png');
+    }
+  }
+
   display: inline-flex;
   flex-direction: column;
   align-items: center;
@@ -517,30 +532,39 @@
   flex: 1 1 0;
   min-width: 0;
   min-height: 192px;
-  padding: 20px 5px 12px;
-  border: 1px solid rgba(var(--statement-color), 0.75);
+  padding: 12px 5px 12px;
+  overflow: hidden;
+  border: 0;
   border-radius: 6px;
-  background: linear-gradient(160deg, rgba(var(--statement-color), 0.68), rgba(var(--statement-color), 0.28) 58%, rgba(var(--color-surface-rgb), 0.96));
-  color: var(--color-text);
+  background: linear-gradient(to top, rgb(0 0 0 / 65%), transparent 48%),
+    var(--card-art) center / 100% 100% no-repeat;
+  color: white;
   font: inherit;
   text-align: center;
   box-shadow: 0 4px 10px rgba(0, 0, 0, 0.16), inset 0 0 0 1px rgba(255, 255, 255, 0.06);
   cursor: pointer;
   transition: transform 180ms ease, border-color 180ms ease, background-color 180ms ease, box-shadow 180ms ease;
 
-  i { display: grid; place-items: center; flex: 0 0 66px; width: 100%; height: 66px; color: rgba(255, 255, 255, 0.72); font-size: 54px; line-height: 1; filter: drop-shadow(0 2px 3px rgba(0,0,0,.2)); }
+  &::before {
+    content: '';
+    width: 100%;
+    height: 104px;
+    flex-shrink: 0;
+    background: var(--card-icon) center / contain no-repeat;
+    transform: scale(1.16);
+  }
+
   span { display: flex; align-items: flex-end; justify-content: center; flex: 1 1 auto; width: 100%; min-width: 0; font-size: 11px; line-height: 1.2; font-weight: 750; text-transform: uppercase; overflow-wrap: anywhere; }
   &:hover { transform: translateY(-2px); }
-  &.is-tone-neutral { --statement-color: 45, 119, 184; }
-  &.is-tone-red { --statement-color: 163, 35, 54; }
-  &.is-tone-purple { --statement-color: 106, 68, 151; }
-  &:nth-child(8) { --statement-color: 49, 128, 69; }
+
 }
 
 @media (max-width: 760px) {
   .wake-info-statement-grid { gap: 4px; }
   .wake-info-statement-card { min-height: 136px; padding: 12px 2px 8px; gap: 5px; }
-  .wake-info-statement-card i { height: 42px; flex-basis: 42px; font-size: 32px; }
+  .wake-info-statement-card::before {
+    height: 64px;
+  }
   .wake-info-statement-card span { font-size: 8px; }
 }
 

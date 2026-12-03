@@ -28,6 +28,31 @@ const scriptRoleNames = {
   ],
 }
 
+const legacyEditions = {
+  defaultrussian: 'tb',
+  badmoonrisingrussion: 'bmr',
+  sectsvioletsrussion: 'snv',
+}
+
+export function resolveAlignmentImages(role) {
+  // Published versions can contain a snapshot from before alignment images existed.
+  const source = role.image
+  let base = typeof source === 'string'
+    ? source.match(/^(\/images\/scripts\/roles\/[a-z]+\/[a-z0-9]+)_[ge]\.webp$/)?.[1]
+    : null
+
+  if (!base && (!source || String(source).startsWith('https://www.bloodstar.xyz/p/ZeroOne/'))) {
+    const match = /^(\d*)_(defaultrussian|badmoonrisingrussion|sectsvioletsrussion)$/.exec(role.id)
+    const code = match && scriptRoleNames[match[2]][Number(match[1])]
+    if (code) base = `/images/scripts/roles/${legacyEditions[match[2]]}/${code}`
+  }
+
+  return {
+    imageGood: role.imageGood || role.image_good || (base && `${base}_g.webp`),
+    imageEvil: role.imageEvil || role.image_evil || (base && `${base}_e.webp`),
+  }
+}
+
 export function resolveRoleImage(role) {
   const source = Array.isArray(role.image) ? role.image[0] : role.image
   const originalImage = typeof source === 'string' ? source.trim() : ''

@@ -72,9 +72,8 @@ const participantGroups = computed(() => [
   { title: 'Зрители', members: sortedMembers.value.filter(member => member.isSpectator) },
 ].filter(group => group.members.length))
 
-const menuMember = computed(() => props.canModerate
-  ? sortedMembers.value.find(member => member.id === activeMemberId.value && !member.isStoryteller)
-  : null)
+const menuMember = computed(() => sortedMembers.value.find(member => member.id === activeMemberId.value))
+const canModerateMember = computed(() => props.canModerate && menuMember.value && !menuMember.value.isStoryteller)
 
 async function toggleActions(event, memberId) {
   if (activeMemberId.value === memberId) {
@@ -96,7 +95,7 @@ async function toggleActions(event, memberId) {
   const below = triggerRect.bottom - modalRect.top + 6
   const above = triggerRect.top - modalRect.top - menuHeight - 6
   menuTop.value = Math.max(8, Math.min(below <= bottomLimit ? below : above, bottomLimit))
-  actionsMenu.value.querySelector('button:not(:disabled)')?.focus({ preventScroll: true })
+  actionsMenu.value.querySelector('a[href]')?.focus({ preventScroll: true })
 }
 
 function closeActions(restoreFocus = false) {
@@ -107,7 +106,7 @@ function closeActions(restoreFocus = false) {
 
 async function chooseAction(action) {
   const member = menuMember.value
-  if (!member || props.moderationBusy) return
+  if (!canModerateMember.value || props.moderationBusy) return
 
   if (action === 'invite' || action.startsWith('grimoire-')) {
     closeActions(true)
@@ -238,13 +237,12 @@ function handleResize() {
               <div class="participant-trailing">
                 <span class="participant-status">{{ member.isOnline ? 'В сети' : 'Не в сети' }}</span>
                 <button
-                  v-if="canModerate && !member.isStoryteller && member.id"
+                  v-if="member.id > 0"
                   type="button"
                   class="participant-actions-toggle"
                   :aria-label="`Действия для ${member.name}`"
                   :aria-expanded="menuMember?.id === member.id"
                   :aria-controls="menuMember?.id === member.id ? 'participant-actions-menu' : undefined"
-                  :disabled="moderationBusy"
                   @click="toggleActions($event, member.id)"
                 >
                   <i class="ri-more-fill" aria-hidden="true"></i>
@@ -270,28 +268,40 @@ function handleResize() {
           :aria-label="`Действия для ${menuMember.name}`"
           @focusout="handleMenuFocusout"
         >
-          <template v-if="!menuMember.table_seat">
-            <button v-if="grimoireRequests.some(item => item.user_id === menuMember.id && ['pending', 'declined'].includes(item.status))" type="button" :disabled="moderationBusy" @click="chooseAction('grimoire-accept')">
-              <i class="ri-book-open-line" aria-hidden="true"></i>
-              Дать доступ к гримуару
+          <RouterLink
+            :to="{ name: 'player-profile', params: { id: menuMember.id } }"
+            target="_blank"
+            rel="noopener"
+            :aria-label="`Открыть профиль участника ${menuMember.name} в новой вкладке`"
+            @click="closeActions(true)"
+          >
+            <i class="ri-profile-line" aria-hidden="true"></i>
+            Открыть профиль
+          </RouterLink>
+          <template v-if="canModerateMember">
+            <template v-if="menuMember.isSpectator">
+              <button v-if="grimoireRequests.some(item => item.user_id === menuMember.id && ['pending', 'declined'].includes(item.status))" type="button" :disabled="moderationBusy" @click="chooseAction('grimoire-accept')">
+                <i class="ri-book-open-line" aria-hidden="true"></i>
+                Дать доступ к гримуару
+              </button>
+              <button v-if="grimoireRequests.some(item => item.user_id === menuMember.id && item.status === 'accepted')" type="button" :disabled="moderationBusy" @click="chooseAction('grimoire-revoke')">
+                <i class="ri-lock-line" aria-hidden="true"></i>
+                Отозвать доступ к гримуару
+              </button>
+            </template>
+            <button type="button" :disabled="moderationBusy || pendingUserIds.includes(menuMember.id)" @click="chooseAction('invite')">
+              <i :class="pendingUserIds.includes(menuMember.id) ? 'ri-check-line' : 'ri-user-star-line'" aria-hidden="true"></i>
+              {{ pendingUserIds.includes(menuMember.id) ? 'Приглашение отправлено' : 'Предложить стать рассказчиком' }}
             </button>
-            <button v-if="grimoireRequests.some(item => item.user_id === menuMember.id && item.status === 'accepted')" type="button" :disabled="moderationBusy" @click="chooseAction('grimoire-revoke')">
-              <i class="ri-lock-line" aria-hidden="true"></i>
-              Отозвать доступ к гримуару
+            <button type="button" class="is-danger" :disabled="moderationBusy" @click="chooseAction('kick')">
+              <i class="ri-logout-box-r-line" aria-hidden="true"></i>
+              Выгнать
+            </button>
+            <button type="button" class="is-danger" :disabled="moderationBusy" @click="chooseAction('ban')">
+              <i class="ri-forbid-line" aria-hidden="true"></i>
+              Забанить
             </button>
           </template>
-          <button type="button" :disabled="moderationBusy || pendingUserIds.includes(menuMember.id)" @click="chooseAction('invite')">
-            <i :class="pendingUserIds.includes(menuMember.id) ? 'ri-check-line' : 'ri-user-star-line'" aria-hidden="true"></i>
-            {{ pendingUserIds.includes(menuMember.id) ? 'Приглашение отправлено' : 'Предложить стать рассказчиком' }}
-          </button>
-          <button type="button" class="is-danger" :disabled="moderationBusy" @click="chooseAction('kick')">
-            <i class="ri-logout-box-r-line" aria-hidden="true"></i>
-            Выгнать
-          </button>
-          <button type="button" class="is-danger" :disabled="moderationBusy" @click="chooseAction('ban')">
-            <i class="ri-forbid-line" aria-hidden="true"></i>
-            Забанить
-          </button>
         </div>
       </Transition>
     </section>

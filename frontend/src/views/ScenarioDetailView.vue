@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import 'emoji-picker-element'
 import russianEmojiI18n from 'emoji-picker-element/i18n/ru_RU'
+import { orderedNightRoles } from '@/features/play/constants/nightOrder'
 import apiClient from '@/lib/api'
 import { resolveBundledRoleImage, resolveRoleImage } from '@/lib/roleImages'
 import russianDjinnJinxes from '@/features/scripts/djinn-jinxes.ru.json'
@@ -148,6 +149,13 @@ const detailGroups = computed(() => {
     }))
     .filter((group) => group.roles.length)
 })
+
+const sections = { roles: 'Роли сценария', first: 'Первая ночь', other: 'Другие ночи' }
+const section = ref('roles')
+const nightRoles = computed(() => orderedNightRoles(
+  (script.value?.json ?? []).filter(role => role?.team),
+  section.value === 'first',
+))
 
 const totalRoles = computed(() => detailGroups.value.reduce((total, group) => total + group.roles.length, 0))
 const isOwner = computed(() => Boolean(
@@ -441,7 +449,8 @@ watch(() => route.params.id, loadScript)
             <h1>{{ script.name }}</h1>
             <p class="scenario-detail-author">
               <i class="ri-user-3-line" aria-hidden="true"></i>
-              {{ script.creator?.name || 'Midnight Tower' }}
+              <RouterLink v-if="script.creator?.id" :to="{ name: 'player-profile', params: { id: script.creator.id } }">{{ script.creator.name }}</RouterLink>
+              <span v-else>Midnight Tower</span>
               <template v-if="displayDate(script.created_at)"> · {{ displayDate(script.created_at) }}</template>
             </p>
             <p v-if="script.description" class="scenario-detail-summary">{{ script.description }}</p>
@@ -495,7 +504,29 @@ watch(() => route.params.id, loadScript)
           </div>
         </section>
 
-        <div v-if="detailGroups.length" class="scenario-detail-groups">
+        <div class="scenario-section-switch" role="group" aria-label="Состав сценария и порядок пробуждения">
+          <button v-for="(label, key) in sections" :key="key" type="button"
+            :aria-pressed="section === key" @click="section = key">
+            {{ label }}
+          </button>
+        </div>
+
+        <div v-if="section !== 'roles'" :key="section" class="scenario-night-panel">
+          <h2>Порядок пробуждения</h2>
+          <ol v-if="nightRoles.length" class="scenario-night-list">
+            <li v-for="(role, index) in nightRoles" :key="role.id">
+              <span class="wake-number" aria-hidden="true">{{ index + 1 }}</span>
+              <img v-if="roleImage(role)" :src="roleImage(role)" alt="" loading="lazy"
+                @error="handleRoleImageError($event, role)">
+              <div class="scenario-role-copy">
+                <h3>{{ role.name }}</h3>
+                <p v-if="role.reminder">{{ role.reminder }}</p>
+              </div>
+            </li>
+          </ol>
+          <p v-else>Для этой ночи в сценарии нет пробуждений.</p>
+        </div>
+        <div v-else-if="detailGroups.length" class="scenario-detail-groups">
           <section v-for="group in detailGroups" :key="group.team" class="scenario-role-group" :class="{ 'is-fabled': group.team === 'fabled' }">
             <header class="scenario-role-group-heading">
               <span class="scenario-role-group-icon"><i :class="group.icon" aria-hidden="true"></i></span>

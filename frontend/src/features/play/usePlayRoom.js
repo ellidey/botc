@@ -3,7 +3,7 @@ import gongSoundUrl from '@/assets/sound/the-sound-of-a-gong.wav'
 import {playAudioElementWithVolume} from '@/lib/sound'
 import {useSettingsStore} from '@/stores/settings'
 import {useThemeStore} from '@/stores/theme'
-import { resolveRoleImage } from '@/lib/roleImages'
+import { resolveAlignmentImages, resolveRoleImage } from '@/lib/roleImages'
 import { isTableVote } from '@/features/play/constants/tableVote'
 import lightDefaultAvatarImage from '@/assets/image/avatar-white.png'
 
@@ -94,6 +94,8 @@ function mapAvailableTraveler(traveler) {
     tokenRoleId: `traveler:${id}`,
     name,
     image,
+    imageGood: typeof traveler.image_good === 'string' ? traveler.image_good.trim() : '',
+    imageEvil: typeof traveler.image_evil === 'string' ? traveler.image_evil.trim() : '',
     description,
     team: 'traveler',
   }
@@ -164,6 +166,8 @@ function mapScriptRoles(script) {
       name: String(role.name ?? '').trim(),
       team: String(role.team ?? '').trim(),
       image: resolveRoleImage(role),
+      ...resolveAlignmentImages(role),
+      alignment: role.alignment,
       ability: String(role.ability ?? '').trim(),
       firstNight: normalizeOrder(role.firstNight),
       firstNightReminder: normalizeReminder(role.firstNightReminder),

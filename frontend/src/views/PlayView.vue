@@ -1,4 +1,5 @@
 <script setup>
+import { formatRoomStatus, parseRoomDayNightStatus } from '@/features/play/roomStatus'
 import { getNightWakeOrder, isLilMonstaDemonReminder } from '@/features/play/constants/lilMonsta'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -349,6 +350,7 @@ const {
     return router.replace({ name: 'games-search' })
   },
   onGrimoireCleared: () => {
+    localRoleAlignmentOverrides.value = {}
     clearAllSeatTokenRolesHandler()
     clearAllBluffsHandler()
   },
@@ -1181,9 +1183,17 @@ const displayedGrimoireSeatTokenRoles = computed(() => {
     const alignment = localAlignment
       ?? (hasStoredAlignment ? storedAlignment : null)
     if (['neutral', 'good', 'evil'].includes(alignment)) {
+      const alignmentImage = alignment === 'good'
+        ? (role.imageGood ?? role.image_good)
+        : alignment === 'evil'
+          ? (role.imageEvil ?? role.image_evil)
+          : null
       rolesBySeatId[seatId] = {
         ...role,
         alignment,
+        image: typeof alignmentImage === 'string' && alignmentImage.trim()
+          ? alignmentImage
+          : role.image,
       }
     }
   })
@@ -1201,11 +1211,14 @@ watch([roomSeatTokenRoleIds, roomSeatRoleAlignments], ([nextRoleIds, nextAlignme
     const nextRoleId = String(nextRoleIds?.[seatId] ?? '').trim().toLowerCase()
     const previousAlignment = String(previousAlignments?.[seatId] ?? '').trim().toLowerCase()
     const nextAlignment = String(nextAlignments?.[seatId] ?? '').trim().toLowerCase()
-    const hasRoleAssignment = Boolean(previousRoleId || nextRoleId)
     const roleChanged = previousRoleId !== nextRoleId && Boolean(nextRoleId)
     const alignmentChanged = previousAlignment !== nextAlignment && Boolean(nextAlignment)
 
-    if ((hasRoleAssignment && override?.roleId !== nextRoleId) || roleChanged || alignmentChanged) {
+    // Loading the initial seat snapshot must preserve locally saved choices.
+    if (!previousRoleId) return
+    const assignmentChanged = roleChanged || !nextRoleId
+    const playerReceivedAlignment = !isStorytellerUser.value && alignmentChanged
+    if ((assignmentChanged && override.roleId === previousRoleId) || playerReceivedAlignment) {
       delete overrides[seatId]
       changed = true
     }
@@ -1217,10 +1230,9 @@ watch([roomSeatTokenRoleIds, roomSeatRoleAlignments], ([nextRoleIds, nextAlignme
 function roleDefaultAlignment(role) {
   const team = String(role?.team ?? '').trim().toLowerCase()
   const roleId = String(role?.id ?? role?.code ?? '').trim().toLowerCase()
-  if (team === 'traveler' || team === 'travellers' || roleId.startsWith('traveler:')) return 'neutral'
-
   const alignment = String(role?.alignment ?? '').trim().toLowerCase()
-  if (alignment === 'evil' || alignment === 'good') return alignment
+  if (['neutral', 'good', 'evil'].includes(alignment)) return alignment
+  if (['traveler', 'traveller', 'travellers'].includes(team) || roleId.startsWith('traveler:')) return 'neutral'
   return ['minion', 'demon'].includes(team) ? 'evil' : 'good'
 }
 
@@ -1230,11 +1242,8 @@ function toggleLocalRoleAlignment(seatId) {
   const roleId = String(role?.id ?? role?.code ?? '').trim().toLowerCase()
   if (!Number.isInteger(normalizedSeatId) || normalizedSeatId < 1 || !roleId) return
 
-  const currentOverride = localRoleAlignmentOverrides.value?.[normalizedSeatId]
-  const currentAlignment = currentOverride?.roleId === roleId
-    ? currentOverride.alignment
-    : roleDefaultAlignment(role)
-  const isTraveler = ['traveler', 'travellers'].includes(String(role?.team ?? '').trim().toLowerCase())
+  const currentAlignment = roleDefaultAlignment(role)
+  const isTraveler = ['traveler', 'traveller', 'travellers'].includes(String(role?.team ?? '').trim().toLowerCase())
     || roleId.startsWith('traveler:')
   localRoleAlignmentOverrides.value = {
     ...localRoleAlignmentOverrides.value,
@@ -1270,12 +1279,7 @@ async function updateSeatRoleFromStorytellerToken(seatId) {
 
   if (!updated) {
     grimoireError.value = 'Не удалось обновить роль игрока.'
-    return
   }
-
-  const nextOverrides = { ...localRoleAlignmentOverrides.value }
-  delete nextOverrides[normalizedSeatId]
-  localRoleAlignmentOverrides.value = nextOverrides
 }
 const roomScriptSpecialRoles = computed(() => (Array.isArray(roomScriptReminderRoles.value) ? roomScriptReminderRoles.value : [])
   .filter((role) => role.team === 'fabled' && role.id === 'djinn' && Array.isArray(role.djinnRules) && role.djinnRules.length > 0))
@@ -1493,57 +1497,6 @@ const roomTimerModalState = computed(() => ({
   ...(roomTimer.value ?? {}),
   formatted: roomTimerFormatted.value,
 }))
-function parseRoomDayNightStatus(rawStatus) {
-  const status = String(rawStatus ?? '').trim().toLowerCase()
-  if (!status) {
-    return { type: 'unknown', status: '' }
-  }
-
-  if (status === 'wait:start') {
-    return { type: 'wait-start', status }
-  }
-
-  if (status === 'wait:first_night') {
-    return { type: 'wait-first-night', status }
-  }
-
-  const finishedMatch = status.match(/^finished:(good|evil)$/)
-  if (finishedMatch) {
-    return { type: 'finished', status, alignment: finishedMatch[1] }
-  }
-
-  const normalizedStatus = status === 'night:first' ? 'night:1' : status
-
-  const nightMatch = normalizedStatus.match(/^night:(\d+)$/)
-  if (nightMatch) {
-    const value = Number(nightMatch[1])
-    if (Number.isInteger(value) && value >= 1) {
-      return {
-        type: 'night',
-        status: normalizedStatus,
-        value,
-      }
-    }
-  }
-
-  const dayMatch = normalizedStatus.match(/^day:(\d+)$/)
-  if (dayMatch) {
-    const value = Number(dayMatch[1])
-    if (Number.isInteger(value) && value >= 1) {
-      return {
-        type: 'day',
-        status: normalizedStatus,
-        value,
-      }
-    }
-  }
-
-  return {
-    type: 'unknown',
-    status: normalizedStatus,
-  }
-}
-
 const roomStatusMeta = computed(() => parseRoomDayNightStatus(roomStatus.value))
 const isNightPhase = computed(() => roomStatusMeta.value.type === 'night')
 function storytellerHintsForSeat(value) {
@@ -1616,16 +1569,7 @@ const tableSeatTokenOrders = computed(() => {
   }, {})
 })
 
-const roomStatusLabel = computed(() => {
-  const meta = roomStatusMeta.value
-  if (meta.type === 'wait-start') return 'Ожидание начала'
-  if (meta.type === 'wait-first-night') return 'Ожидание первой ночи'
-  if (meta.type === 'night') return `Ночь ${meta.value}`
-  if (meta.type === 'day') return `День ${meta.value}`
-  if (meta.type === 'finished') return meta.alignment === 'good' ? 'Победа добра' : 'Победа зла'
-  if (meta.status) return meta.status
-  return 'Неизвестно'
-})
+const roomStatusLabel = computed(() => formatRoomStatus(roomStatusMeta.value))
 
 const isWaitStartStatus = computed(() => roomStatusMeta.value.type === 'wait-start')
 const isGameFinished = computed(() => roomStatusMeta.value.type === 'finished')

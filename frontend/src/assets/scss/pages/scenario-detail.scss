@@ -946,3 +946,73 @@
     transition: none;
   }
 }
+
+.scenario-section-switch {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 28px;
+  padding: 4px;
+  border-radius: 14px;
+  background: var(--ui-inset);
+
+  button {
+    padding: 8px 14px;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--color-text-muted);
+    font: inherit;
+    cursor: pointer;
+    transition: background .16s ease, color .16s ease;
+
+    &:hover, &[aria-pressed='true'] {
+      color: var(--color-text);
+      background: var(--color-surface);
+    }
+  }
+}
+
+.scenario-night-panel {
+  margin-top: 28px;
+}
+
+.scenario-night-list {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+
+  li {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 16px;
+    background: var(--ui-material);
+    border-radius: 14px;
+  }
+
+  img {
+    width: 44px;
+    height: 44px;
+    object-fit: contain;
+  }
+
+  .wake-number {
+    min-width: 2ch;
+    color: var(--color-text-muted);
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .scenario-night-panel, .scenario-detail-groups {
+    animation: scenario-section-in .18s ease-out;
+  }
+
+  @keyframes scenario-section-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+}

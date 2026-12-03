@@ -2,6 +2,17 @@
   min-height: 100vh;
 }
 
+.app-root:not(.play-route) {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+
+.app-main:not(.play-main) {
+  flex: 1 0 auto;
+  min-height: 0;
+}
+
 .app-root.play-route {
   height: 100vh;
   overflow: hidden;
@@ -272,7 +283,6 @@
 }
 
 .app-main {
-  min-height: 100vh;
   padding: clamp(10px, 1.4vw, 18px);
 }
 

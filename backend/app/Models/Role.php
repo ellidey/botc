@@ -20,6 +20,8 @@ class Role extends Model
         'alignment',
         'description',
         'image',
+        'image_good',
+        'image_evil',
         'first_night',
         'first_night_reminder',
         'other_night',
@@ -58,6 +60,8 @@ class Role extends Model
             'alignment' => $this->alignment,
             'ability' => $this->description,
             'image' => $this->image,
+            'imageGood' => $this->image_good,
+            'imageEvil' => $this->image_evil,
             'setup' => (bool) $this->setup,
         ];
 

@@ -525,3 +525,131 @@
 @media (prefers-reduced-motion: reduce) {
   .scenario-card, .scenario-card-art > img { animation: none; transition: none; }
 }
+
+.scenario-import-dialog {
+  width: min(440px, calc(100% - 32px));
+  box-sizing: border-box;
+  margin: auto;
+  padding: clamp(20px, 4vw, 28px);
+  border: 0;
+  border-radius: 22px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: var(--ui-modal-shadow);
+
+  &::backdrop {
+    background: rgb(0 0 0 / 48%);
+  }
+
+  form {
+    display: grid;
+    gap: 20px;
+  }
+
+  h2 {
+    margin: 0;
+    font-size: 1.4rem;
+    letter-spacing: -.025em;
+  }
+
+  .import-file {
+    position: relative;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 12px;
+    padding: 18px 14px;
+    border-radius: 16px;
+    background: var(--ui-inset);
+    cursor: pointer;
+    transition: background-color .16s ease;
+
+    &:hover, &:focus-within {
+      background: rgba(var(--color-accent-rgb), .13);
+    }
+
+    input {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      clip-path: inset(50%);
+    }
+
+    strong, small {
+      display: block;
+    }
+
+    strong {
+      overflow-wrap: anywhere;
+    }
+
+    small {
+      margin-top: 4px;
+      color: var(--color-text-muted);
+    }
+  }
+
+  .import-file-icon {
+    display: grid;
+    place-items: center;
+    width: 42px;
+    height: 46px;
+    border-radius: 12px;
+    background: rgba(var(--color-accent-rgb), .13);
+    color: var(--color-accent);
+    font-size: 22px;
+  }
+
+  [role='alert'] {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    margin: 0;
+    color: var(--color-danger);
+  }
+
+  footer {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
+  button {
+    padding: 9px 16px;
+    border: 0;
+    border-radius: 11px;
+    background: var(--ui-inset);
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+    transition: background-color .16s ease;
+
+    &[type='submit'] {
+      background: rgba(var(--color-accent-rgb), .18);
+      color: var(--color-accent);
+      font-weight: 600;
+    }
+
+    &:hover:enabled, &:focus-visible {
+      background: rgba(var(--color-accent-rgb), .26);
+    }
+
+    &:disabled {
+      opacity: .48;
+      cursor: default;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .scenario-import-dialog[open] {
+    animation: scenario-import-enter .18s ease-out;
+  }
+
+  @keyframes scenario-import-enter {
+    from {
+      opacity: 0;
+      transform: translateY(5px);
+    }
+  }
+}

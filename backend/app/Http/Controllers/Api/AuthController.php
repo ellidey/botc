@@ -17,6 +17,7 @@ use App\Services\RoomEventMessageService;
 use App\Services\RoomPresenceBroadcaster;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -73,7 +74,11 @@ class AuthController extends Controller
             ], Response::HTTP_UNPROCESSABLE_ENTITY);
         }
 
-        $token = $this->issueAccessToken($user, $remember);
+        $token = DB::transaction(function () use ($user, $remember) {
+            $locked = User::lockForUpdate()->findOrFail($user->id);
+            abort_if($locked->banned_at !== null, 403, 'Аккаунт заблокирован.');
+            return $this->issueAccessToken($locked, $remember);
+        });
 
         return (new AuthResource([
             'access_token' => $token,
@@ -131,6 +136,7 @@ class AuthController extends Controller
             }
         }
 
+        $user?->forceFill(['last_seen_at' => now()])->saveQuietly();
         $user?->currentAccessToken()?->delete();
 
         return response()->json([
@@ -245,6 +251,8 @@ class AuthController extends Controller
 
         $abilities = $remember ? ['api', 'remember'] : ['api'];
         $expiresAt = now()->addMinutes($ttlMinutes);
+
+        $user->forceFill(['last_seen_at' => now()])->saveQuietly();
 
         return $user->createToken('auth_token', $abilities, $expiresAt)->plainTextToken;
     }

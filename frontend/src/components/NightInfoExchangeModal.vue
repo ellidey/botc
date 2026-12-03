@@ -910,11 +910,10 @@ defineExpose({
                   :key="card.id"
                   type="button"
                   class="wake-info-statement-card"
-                  :class="`is-tone-${card.tone}`"
+                  :data-statement="card.id"
                   @click="handleStatementCardClick(card)"
                 >
-                  <i :class="card.icon" aria-hidden="true"></i>
-                  <span>{{ card.label }}</span>
+                    <span>{{ card.label }}</span>
                 </button>
               </div>
 

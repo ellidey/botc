@@ -28,6 +28,10 @@ class DemoSeeder extends Seeder
                     ['name' => 'Рассказчик '.($index + 1), 'password' => 'password'],
                 );
 
+                if ($index === 0 && $host->wasRecentlyCreated) {
+                    $host->forceFill(['site_role' => 'admin'])->save();
+                }
+
                 $room = Room::withTrashed()->firstOrCreate(
                     ['identifier' => ['demo-trouble-brewing', 'demo-bad-moon-rising', 'demo-sects-and-violets'][$index]],
                     [

@@ -24,6 +24,25 @@ class RoomModerationTest extends TestCase
         $this->withoutMiddleware(RefreshSanctumTokenExpiration::class);
     }
 
+    public function test_only_one_active_table_session_per_user_and_room(): void
+    {
+        [$room, $host] = $this->makeTable('single-session');
+        Sanctum::actingAs($host);
+        $url = '/api/rooms/'.$room->identifier;
+        $first = ['table_session' => (string) Str::uuid()];
+        $second = ['table_session' => (string) Str::uuid()];
+        $this->postJson($url.'/join', $first)->assertOk();
+        $this->postJson($url.'/join', $second)->assertConflict();
+        $this->putJson($url.'/table-session', $first)->assertNoContent();
+        $this->postJson($url.'/join', $second + ['previous_session' => $first['table_session']])->assertOk();
+        $this->deleteJson($url.'/table-session', $first)->assertNoContent();
+        $this->putJson($url.'/table-session', $first)->assertConflict();
+        $this->deleteJson($url.'/table-session', $second)->assertNoContent();
+        $this->postJson($url.'/join', $first)->assertOk();
+        $this->travel(3)->minutes();
+        $this->postJson($url.'/join', $second)->assertOk();
+    }
+
     public function test_invitee_can_become_a_storyteller_and_share_private_table_state(): void
     {
         Event::fake([RoomModerationUpdated::class]);
@@ -71,7 +90,7 @@ class RoomModerationTest extends TestCase
             'seat_token_roles' => [1 => 'imp'],
         ])->assertOk();
         $this->postJson($url.'/leave')->assertOk();
-        $this->postJson($url.'/join')->assertOk()->assertJsonPath('data.table_seat', 'storyteller');
+        $this->postJson($url.'/join', ['table_session' => '0f952f30-eba7-48f6-8a40-911cebb926ef'])->assertOk()->assertJsonPath('data.table_seat', 'storyteller');
 
         Sanctum::actingAs($host);
         $this->patchJson($url.'/seat-token-roles', [
@@ -99,7 +118,7 @@ class RoomModerationTest extends TestCase
         $this->assertFalse($player->fresh()->hand_raised);
 
         Sanctum::actingAs($player->fresh());
-        $this->postJson($url.'/join')->assertOk();
+        $this->postJson($url.'/join', ['table_session' => '0f952f30-eba7-48f6-8a40-911cebb926ef'])->assertOk();
 
         Sanctum::actingAs($cohost);
         $this->postJson($moderationUrl, ['action' => 'ban'])->assertOk();
@@ -109,17 +128,17 @@ class RoomModerationTest extends TestCase
         $this->deleteJson('/api/me/table-bans/'.$player->id)->assertOk();
 
         Sanctum::actingAs($player->fresh());
-        $this->postJson($url.'/join')->assertForbidden();
-        $this->postJson('/api/rooms/'.$otherRoom->identifier.'/join')->assertOk();
+        $this->postJson($url.'/join', ['table_session' => '0f952f30-eba7-48f6-8a40-911cebb926ef'])->assertForbidden();
+        $this->postJson('/api/rooms/'.$otherRoom->identifier.'/join', ['table_session' => '0f952f30-eba7-48f6-8a40-911cebb926ef'])->assertOk();
 
         $cohost->update(['room_id' => $otherRoom->id]);
         Sanctum::actingAs($player->fresh());
-        $this->postJson('/api/rooms/'.$otherRoom->identifier.'/join')->assertForbidden();
+        $this->postJson('/api/rooms/'.$otherRoom->identifier.'/join', ['table_session' => '0f952f30-eba7-48f6-8a40-911cebb926ef'])->assertForbidden();
 
         Sanctum::actingAs($cohost->fresh());
         $this->deleteJson('/api/me/table-bans/'.$player->id)->assertOk();
         Sanctum::actingAs($player->fresh());
-        $this->postJson('/api/rooms/'.$otherRoom->identifier.'/join')->assertOk();
+        $this->postJson('/api/rooms/'.$otherRoom->identifier.'/join', ['table_session' => '0f952f30-eba7-48f6-8a40-911cebb926ef'])->assertOk();
     }
 
     public function test_storytellers_share_reminders_and_night_information_with_each_other(): void
@@ -192,14 +211,14 @@ class RoomModerationTest extends TestCase
             ->assertUnprocessable();
 
         Sanctum::actingAs($creator);
-        $this->postJson($url.'/join')->assertOk()->assertJsonPath('data.table_seat', null);
+        $this->postJson($url.'/join', ['table_session' => '0f952f30-eba7-48f6-8a40-911cebb926ef'])->assertOk()->assertJsonPath('data.table_seat', null);
         $this->getJson($url.'/presence')->assertOk()->assertJsonPath('data.moderation.storyteller_state', null);
         $this->patchJson($url.'/seat-token-roles', ['seat_token_roles' => [1 => 'imp']])->assertForbidden();
 
         Sanctum::actingAs($cohost);
         $this->postJson($removeCreator, ['action' => 'invite'])->assertOk();
         Sanctum::actingAs($creator->fresh());
-        $this->postJson($url.'/join')->assertOk()->assertJsonPath('data.table_seat', null);
+        $this->postJson($url.'/join', ['table_session' => '0f952f30-eba7-48f6-8a40-911cebb926ef'])->assertOk()->assertJsonPath('data.table_seat', null);
         $invitationId = $this->getJson($url.'/moderation')->assertOk()->json('data.invitation.id');
         $this->patchJson($url.'/storyteller-invitations/'.$invitationId, ['accepted' => true])
             ->assertOk()->assertJsonPath('data.user.table_seat', 'storyteller');

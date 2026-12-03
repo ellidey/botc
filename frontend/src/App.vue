@@ -59,6 +59,7 @@ async function handleLogout() {
       <nav class="site-nav" aria-label="Main navigation">
         <RouterLink to="/games" active-class="router-link-active">Поиск игр</RouterLink>
         <RouterLink to="/scenarios" :class="{ 'router-link-active': isScenariosRoute }" :aria-current="isScenariosRoute ? 'page' : undefined">Сценарии</RouterLink>
+        <RouterLink v-if="authStore.user?.site_role === 'admin'" to="/admin">Управление</RouterLink>
       </nav>
       <div class="site-auth-actions">
         <RouterLink v-if="isAuthenticated" to="/account" class="site-profile-link">

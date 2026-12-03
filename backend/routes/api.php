@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\AdminController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\RoomController;
 use App\Http\Controllers\Api\RoomModerationController;
@@ -34,12 +35,18 @@ Route::get('/rooms', [RoomController::class, 'index']);
 Route::get('/scripts', [ScriptController::class, 'index']);
 Route::get('/scripts/{script}', [ScriptController::class, 'show']);
 Route::get('/scripts/{script}/comments', [ScriptInteractionController::class, 'comments']);
+Route::get('/players/{user}', [\App\Http\Controllers\Api\PlayerProfileController::class, 'show'])->whereNumber('user');
+Route::get('/players/{user}/presence', [\App\Http\Controllers\Api\PlayerProfileController::class, 'presence'])->whereNumber('user');
 Route::get('/roles', [RoleController::class, 'index']);
 Route::get('/travelers', [RoomController::class, 'travelers']);
 Route::get('/fabled', [RoomController::class, 'fabled']);
 
 Route::middleware(['auth:sanctum', 'sanctum.sliding'])->group(function (): void {
     Route::get('/rooms/current', [RoomController::class, 'current']);
+    Route::get('/me/profile', [\App\Http\Controllers\Api\PlayerProfileController::class, 'ownProfile']);
+    Route::get('/me/profile/presence', [\App\Http\Controllers\Api\PlayerProfileController::class, 'ownPresence']);
+    Route::put('/me/profile/privacy', [\App\Http\Controllers\Api\PlayerProfileController::class, 'savePrivacy']);
+    Route::get('/me/profile-library', [\App\Http\Controllers\Api\PlayerProfileController::class, 'library']);
     Route::get('/me/favorite-scripts', [ScriptController::class, 'favorites']);
     Route::post('/rooms', [RoomController::class, 'store']);
     Route::post('/scripts', [ScriptController::class, 'store']);
@@ -53,6 +60,7 @@ Route::middleware(['auth:sanctum', 'sanctum.sliding'])->group(function (): void 
     Route::delete('/scripts/{script}', [ScriptController::class, 'destroy']);
     Route::get('/rooms/{identifier}', [RoomController::class, 'show']);
     Route::get('/rooms/{identifier}/presence', [RoomController::class, 'presence']);
+    Route::match(['put', 'delete'], '/rooms/{identifier}/table-session', [RoomController::class, 'tableSession']);
     Route::post('/rooms/{identifier}/join', [RoomController::class, 'join']);
     Route::get('/rooms/{identifier}/grimoire-access', [\App\Http\Controllers\Api\GrimoireAccessController::class, 'show']);
     Route::post('/rooms/{identifier}/grimoire-access', [\App\Http\Controllers\Api\GrimoireAccessController::class, 'update']);
@@ -96,4 +104,16 @@ Route::middleware(['auth:sanctum', 'sanctum.sliding'])->group(function (): void 
     Route::post('/rooms/{identifier}/seat/leave', [RoomController::class, 'leaveSeat']);
     Route::post('/rooms/{identifier}/leave', [RoomController::class, 'leave']);
     Route::patch('/rooms/{identifier}/close', [RoomController::class, 'updateCloseAt']);
+});
+
+Route::prefix('admin')->middleware(['auth:sanctum', 'sanctum.sliding', 'can:administer-project'])->group(function (): void {
+    Route::get('/users/{user}/access', [AdminController::class, 'access']);
+    Route::put('/users/{user}/ban', [AdminController::class, 'ban']);
+    Route::delete('/users/{user}/sessions/{session}', [AdminController::class, 'revokeSession'])->whereNumber('session');
+    Route::get('/overview', [AdminController::class, 'overview']);
+    Route::get('/resources/{resource}', [AdminController::class, 'index']);
+    Route::post('/resources/{resource}', [AdminController::class, 'save']);
+    Route::get('/resources/{resource}/{id}', [AdminController::class, 'show'])->whereNumber('id');
+    Route::put('/resources/{resource}/{id}', [AdminController::class, 'save'])->whereNumber('id');
+    Route::delete('/resources/{resource}/{id}', [AdminController::class, 'destroy'])->whereNumber('id');
 });

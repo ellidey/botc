@@ -3,7 +3,7 @@ import AnimatedContent from '@/components/AnimatedContent.vue'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import Token from '@/components/Token.vue'
 import russianDjinnJinxes from '@/features/scripts/djinn-jinxes.ru.json'
-import { getNightWakeOrder } from '@/features/play/constants/lilMonsta'
+import { orderedNightRoles } from '@/features/play/constants/nightOrder'
 
 const props = defineProps({
   canWakePlayers: { type: Boolean, default: false },
@@ -86,12 +86,6 @@ function teamWakeTargets(team) {
     .flatMap(role => wakeTargets(role).map(seatId => ({ role, seatId })))
 }
 
-function compareRolesByName(left, right) {
-  const leftName = String(left?.name ?? '').trim()
-  const rightName = String(right?.name ?? '').trim()
-  return leftName.localeCompare(rightName, 'ru')
-}
-
 const groupedRoles = computed(() =>
   roleGroups
     .map((group) => ({
@@ -145,41 +139,8 @@ const djinnRuleGroups = computed(() => {
   })).filter((rule) => rule.reason)
 })
 
-const firstNightRoles = computed(() =>
-  rolesForNightOrder.value
-    .map((role) => ({
-      ...role,
-      order: getNightWakeOrder(role, true),
-      reminder: String(role?.firstNightReminder ?? '').trim(),
-    }))
-    .filter((role) => role.order > 0)
-    .sort((left, right) => {
-      const orderDiff = Number(left.order) - Number(right.order)
-      if (orderDiff !== 0) {
-        return orderDiff
-      }
-
-      return compareRolesByName(left, right)
-    }),
-)
-
-const otherNightRoles = computed(() =>
-  rolesForNightOrder.value
-    .map((role) => ({
-      ...role,
-      order: getNightWakeOrder(role, false),
-      reminder: String(role?.otherNightReminder ?? '').trim(),
-    }))
-    .filter((role) => role.order > 0)
-    .sort((left, right) => {
-      const orderDiff = Number(left.order) - Number(right.order)
-      if (orderDiff !== 0) {
-        return orderDiff
-      }
-
-      return compareRolesByName(left, right)
-    }),
-)
+const firstNightRoles = computed(() => orderedNightRoles(rolesForNightOrder.value, true))
+const otherNightRoles = computed(() => orderedNightRoles(rolesForNightOrder.value, false))
 
 const scriptNameStyle = computed(() => {
   const color = String(props.scriptColor ?? '').trim()

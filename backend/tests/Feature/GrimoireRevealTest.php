@@ -20,7 +20,7 @@ class GrimoireRevealTest extends TestCase
         $room = Room::query()->create([
             'identifier' => 'grimoire-reveal-test',
             'creator_id' => $storyteller->id,
-            'status' => 'day:1',
+            'status' => 'night:2',
             'table_state' => [
                 [
                     'id' => 1,
@@ -37,6 +37,13 @@ class GrimoireRevealTest extends TestCase
         $revealUrl = $roomUrl.'/seat-token-roles';
         $presenceUrl = $roomUrl.'/presence';
         $firstSeat = 'data.room.table_state.0';
+
+        Sanctum::actingAs($storyteller);
+        $this->patchJson($roomUrl.'/storyteller-state', ['grimoire_open' => true])->assertOk();
+        Sanctum::actingAs($player);
+        $this->getJson($presenceUrl)->assertOk()
+            ->assertJsonPath('data.room.status', 'day:2')
+            ->assertJsonPath($firstSeat.'.role_id', null);
 
         Sanctum::actingAs($storyteller);
         $this->patchJson($revealUrl, ['grimoire_revealed_seat_ids' => [1]])->assertOk();

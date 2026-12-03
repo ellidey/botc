@@ -1,8 +1,10 @@
 <script setup>
+import { detectScriptMode, importStorageKey, loadScriptCatalog } from '@/features/scripts/scriptImport'
 import ChoiceMenu from '@/components/ChoiceMenu.vue'
 const createOptions = [
   { value: 'standard', label: 'Стандартный сценарий' },
   { value: 'advanced', label: 'Авторский сценарий' },
+  { value: 'json', label: 'Загрузить JSON' },
 ]
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
@@ -154,7 +156,43 @@ async function fetchScripts() {
   }
 }
 
+const importDialog = ref(null)
+const importFile = ref(null)
+const importError = ref('')
+const importing = ref(false)
+
+async function acceptImport() {
+  if (!importFile.value || importing.value) return
+  importing.value = true
+  importError.value = ''
+  try {
+    const json = JSON.parse((await importFile.value.text()).replace(/^\uFEFF/, ''))
+    const mode = detectScriptMode(json, await loadScriptCatalog())
+    const id = crypto.getRandomValues(new Uint32Array(2)).join('-')
+    sessionStorage.setItem(importStorageKey, JSON.stringify({ id, json }))
+    await router.push({ name: 'scenario-create', params: { mode: mode === 'advanced' ? mode : '' }, query: { import: id } })
+  } catch (error) {
+    importError.value = error instanceof SyntaxError ? 'Файл содержит некорректный JSON.'
+      : error.name === 'QuotaExceededError' ? 'Файл слишком большой для локального черновика.'
+      : error.message || 'Не удалось загрузить сценарий.'
+  } finally {
+    importing.value = false
+  }
+}
+
+function selectImportFile(event) {
+  importFile.value = event.target.files[0] || null
+  importError.value = ''
+}
+
 function requestUpload(mode) {
+  if (mode === 'json') {
+    importDialog.value.querySelector('form').reset()
+    importFile.value = null
+    importError.value = ''
+    importDialog.value.showModal()
+    return
+  }
   router.push({ name: 'scenario-create', params: { mode: mode === 'advanced' ? mode : '' } })
 }
 
@@ -193,6 +231,29 @@ onBeforeUnmount(() => {
 
 <template>
   <section class="scenarios-page">
+    <dialog ref="importDialog" class="scenario-import-dialog" aria-labelledby="scenario-import-title"
+      @cancel="importing && $event.preventDefault()">
+      <form @submit.prevent="acceptImport">
+        <h2 id="scenario-import-title">Загрузить JSON</h2>
+        <label class="import-file">
+          <input type="file" accept=".json,application/json" :disabled="importing" @change="selectImportFile">
+          <i class="import-file-icon" :class="importFile ? 'ri-file-code-line' : 'ri-folder-open-line'" aria-hidden="true"></i>
+          <span>
+            <strong>{{ importFile?.name || 'Выбрать файл' }}</strong>
+            <small>{{ importFile ? 'Нажмите, чтобы заменить файл' : 'Сценарий в формате .json' }}</small>
+          </span>
+          <i class="ri-arrow-right-s-line" aria-hidden="true"></i>
+        </label>
+        <p v-if="importError" role="alert">
+          <i class="ri-error-warning-line" aria-hidden="true"></i>
+          {{ importError }}
+        </p>
+        <footer>
+          <button type="button" :disabled="importing" @click="importDialog.close()">Отмена</button>
+          <button type="submit" :disabled="!importFile || importing">{{ importing ? 'Открываем…' : 'Принять' }}</button>
+        </footer>
+      </form>
+    </dialog>
     <div class="scenarios-shell">
       <header class="scenarios-hero">
         <div class="scenarios-hero-copy">

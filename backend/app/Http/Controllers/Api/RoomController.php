@@ -36,6 +36,7 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Str;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Cache;
 use Symfony\Component\HttpFoundation\Response;
 
 class RoomController extends Controller
@@ -146,18 +147,29 @@ class RoomController extends Controller
      */
     public function travelers(): JsonResponse
     {
+        $travelerRoleImages = Role::query()
+            ->where('team', 'traveller')
+            ->get(['name', 'image_good', 'image_evil'])
+            ->keyBy(static fn (Role $role): string => mb_strtolower(trim((string) $role->name)));
+
         $travelers = Traveler::query()
             ->select(['id', 'name', 'description', 'image'])
             ->orderBy('id')
             ->get()
-            ->map(static fn (Traveler $traveler): array => [
-                'id' => (int) $traveler->id,
-                'name' => (string) $traveler->name,
-                'description' => trim((string) ($traveler->description ?? '')),
-                'image' => is_string($traveler->image) && trim($traveler->image) !== ''
-                    ? trim($traveler->image)
-                    : null,
-            ])
+            ->map(static function (Traveler $traveler) use ($travelerRoleImages): array {
+                $roleImages = $travelerRoleImages->get(mb_strtolower(trim((string) $traveler->name)));
+
+                return [
+                    'id' => (int) $traveler->id,
+                    'name' => (string) $traveler->name,
+                    'description' => trim((string) ($traveler->description ?? '')),
+                    'image' => is_string($traveler->image) && trim($traveler->image) !== ''
+                        ? trim($traveler->image)
+                        : null,
+                    'image_good' => $roleImages?->image_good,
+                    'image_evil' => $roleImages?->image_evil,
+                ];
+            })
             ->values()
             ->all();
 
@@ -562,6 +574,7 @@ class RoomController extends Controller
                 }
                 $lockedRoom->save();
                 if (str_starts_with($nextStatus, 'finished:')) {
+                    $this->recordPlayerResults($lockedRoom, substr($nextStatus, 9));
                     $this->moderation->updateStorytellerState($lockedRoom, ['grimoire_open' => false]);
                 }
             });
@@ -581,6 +594,51 @@ class RoomController extends Controller
             ],
             'message' => 'Статус комнаты обновлен.',
         ]);
+    }
+
+    private function recordPlayerResults(Room $room, string $winner): void
+    {
+        $script = $room->scriptVersion ?? $room->script;
+        $roles = collect($script?->expandedJson() ?? [])->filter(fn ($role) => is_array($role))->keyBy('id');
+        $seats = collect($room->table_state)->keyBy('id');
+        $travelers = Traveler::query()->pluck('name', 'id');
+        $gameId = $room->game_uuid ?? (string) Str::uuid();
+        $finishedAt = now();
+        $results = [];
+
+        foreach ($room->users()->get(['id', 'table_seat']) as $player) {
+            $seat = $seats->get($this->extractSeatNumber($player->table_seat));
+            $hosted = $player->table_seat === 'storyteller';
+            if (! $seat && ! $hosted) continue;
+
+            $code = $seat['role_id'] ?? '';
+            $role = $roles->get($code, []);
+            $roleName = $role['name'] ?? null;
+            if (str_starts_with($code, 'traveler:')) {
+                $roleName = $travelers->get((int) substr($code, 9));
+            }
+            if (collect($seat['reminder_tokens'] ?? [])->contains(fn ($token) => is_array($token) && ($token['role_id'] ?? '') === 'drunk')) {
+                $role = ['name' => 'Пьяница', 'team' => 'outsider'];
+                $roleName = $role['name'];
+            }
+            $alignment = $seat['role_alignment'] ?? $role['alignment'] ?? match ($role['team'] ?? null) {
+                'townsfolk', 'outsider' => 'good',
+                'minion', 'demon' => 'evil',
+                default => null,
+            };
+            $results[] = [
+                'user_id' => $player->id,
+                'game_uuid' => $gameId,
+                'script_name' => $script?->name,
+                'script_id' => $room->script_id,
+                'role_name' => $roleName,
+                'won' => in_array($alignment, ['good', 'evil'], true) ? $alignment === $winner : null,
+                'hosted' => $hosted,
+                'winner' => $winner,
+                'finished_at' => $finishedAt,
+            ];
+        }
+        if ($results) DB::table('player_game_results')->insert($results);
     }
 
     /**
@@ -1738,7 +1796,11 @@ class RoomController extends Controller
      */
     public function join(Request $request, string $identifier): JsonResponse
     {
-        [$room, $freshUser, $previousRoomId, $previousSeat] = DB::transaction(function () use ($identifier, $request) {
+        $session = $request->validate([
+            'table_session' => ['required', 'uuid'],
+            'previous_session' => ['nullable', 'uuid'],
+        ]);
+        [$room, $freshUser, $previousRoomId, $previousSeat] = DB::transaction(function () use ($identifier, $request, $session) {
             $room = Room::query()->where('identifier', $identifier)->lockForUpdate()->firstOrFail();
             $user = User::query()->lockForUpdate()->findOrFail($request->user()->id);
             $previousRoomId = $user->room_id;
@@ -1748,6 +1810,7 @@ class RoomController extends Controller
             }
 
             abort_unless($this->moderation->canJoin($room, $user), 403, 'Один из рассказчиков добавил вас в банлист.');
+            $this->claimTableSession($room, $user, $session['table_session'], $session['previous_session'] ?? null);
             $joinedSameRoom = (int) $previousRoomId === (int) $room->id;
             $isStoryteller = $this->moderation->isStorytellerOnJoin($room, (int) $user->id);
             $user->forceFill([
@@ -1817,6 +1880,39 @@ class RoomController extends Controller
         return (new UserResource($freshUser))
             ->additional(['message' => 'Пользователь присоединен к комнате.'])
             ->response();
+    }
+
+    private function claimTableSession(Room $room, User $user, string $session, ?string $previous = null): void
+    {
+        // Callers hold the user row lock so competing tabs cannot both claim an expired session.
+        $cache = Cache::store('database');
+        $key = "table-session:{$room->id}:{$user->id}";
+        $owner = $cache->get($key);
+        abort_if($owner !== null && $owner !== $session && $owner !== $previous, 409,
+            'Этот стол уже открыт в другой вкладке или на другом устройстве.');
+        $cache->put($key, $session, now()->addMinutes(2));
+    }
+
+    public function tableSession(Request $request, string $identifier): \Illuminate\Http\Response
+    {
+        $session = $request->validate(['table_session' => ['required', 'uuid']])['table_session'];
+        DB::transaction(function () use ($identifier, $request, $session) {
+            $room = Room::query()->where('identifier', $identifier)->firstOrFail();
+            $user = User::query()->lockForUpdate()->findOrFail($request->user()->id);
+            if ($request->isMethod('delete')) {
+                $cache = Cache::store('database');
+                $key = "table-session:{$room->id}:{$user->id}";
+                if ($cache->get($key) === $session) {
+                    $cache->forget($key);
+                }
+                return;
+            }
+
+            abort_unless((int) $user->room_id === (int) $room->id, 403);
+            $this->claimTableSession($room, $user, $session);
+        });
+
+        return response()->noContent();
     }
 
     /**

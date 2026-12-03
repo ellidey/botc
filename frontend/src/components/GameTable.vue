@@ -4,6 +4,8 @@ import { getTableSeatNumber } from '@/lib/tableSeatNumber'
 import { isTableVote } from '@/features/play/constants/tableVote'
 import { isLilMonstaDemonReminder } from '@/features/play/constants/lilMonsta'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import VoiceLevelBar from '@/components/VoiceLevelBar.vue'
+import TableMediaTrack from '@/components/TableMediaTrack.vue'
 import HandRaiseIcon from '@/components/HandRaiseIcon.vue'
 import NightInfoEyeSlashIcon from '@/components/NightInfoEyeSlashIcon.vue'
 import NightInfoThumbUpIcon from '@/components/NightInfoThumbUpIcon.vue'
@@ -30,6 +32,8 @@ const ROLE_DEAL_ANIMATION_MS = 980
 const ROLE_DEAL_ANIMATION_STAGGER_MS = 54
 
 const props = defineProps({
+  voiceLevels: { type: Object, default: () => ({}) },
+  cameras: { type: Object, default: () => ({}) },
   members: {
     type: Array,
     default: () => [],
@@ -3102,7 +3106,13 @@ const seatDragPreviewStyle = computed(() => {
           class="table-player-avatar"
           :data-seat-drop-avatar="props.seatSettingsActive && !props.managingSeats ? seat.id : undefined"
         >
-          <div class="avatar"></div>
+          <div class="avatar">
+            <TableMediaTrack
+              v-if="props.cameras[seatMember(seat.id)?.id]"
+              :track="props.cameras[seatMember(seat.id).id]"
+            />
+          </div>
+          <VoiceLevelBar :level="props.voiceLevels[seatMember(seat.id)?.id]" />
           <button
             v-if="showWakeSeatPickButton(seat.id)"
             type="button"

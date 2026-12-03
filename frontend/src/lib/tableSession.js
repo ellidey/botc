@@ -76,3 +76,7 @@ window.addEventListener('pagehide', event => {
 window.addEventListener('pageshow', event => {
   if (event.persisted && restoreTable) window.location.reload()
 })
+
+export function currentTableSessionId() {
+  return active?.id ?? null
+}

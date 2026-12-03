@@ -141,6 +141,27 @@
   }
 }
 
+.room-item--spectators {
+  border-color: rgba(var(--color-accent-rgb), .26);
+  background: linear-gradient(110deg, rgba(var(--color-accent-rgb), .1), var(--play-card-bg, var(--color-surface-2)) 72%);
+
+  .room-name::before {
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    margin: 0 8px 1px 1px;
+    border-radius: 50%;
+    background: rgb(var(--color-accent-rgb));
+    content: '';
+  }
+
+  &:hover:not(:disabled),
+  &.active {
+    border-color: rgba(var(--color-accent-rgb), .72);
+    background: linear-gradient(110deg, rgba(var(--color-accent-rgb), .2), var(--play-card-bg, var(--color-surface-2)) 85%);
+  }
+}
+
 .room-name {
   font-size: 13px;
   font-weight: 600;
@@ -148,8 +169,14 @@
 
 .room-users {
   color: var(--color-text-muted);
-  font-size: 12px;
-  line-height: 1.4;
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.room-user-name {
+  font-size: inherit;
+  font-weight: 550;
 }
 
 .leave-room-button {

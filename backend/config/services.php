@@ -14,6 +14,13 @@ return [
     |
     */
 
+    'livekit' => [
+        'url' => env('LIVEKIT_URL'),
+        'server_url' => env('LIVEKIT_SERVER_URL'),
+        'key' => env('LIVEKIT_API_KEY'),
+        'secret' => env('LIVEKIT_API_SECRET'),
+    ],
+
     'postmark' => [
         'key' => env('POSTMARK_API_KEY'),
     ],

@@ -31,6 +31,10 @@ const props = defineProps({
     type: Boolean,
     default: true,
   },
+  compact: {
+    type: Boolean,
+    default: false,
+  },
 })
 
 const emit = defineEmits(['toggle', 'select-tab', 'update:draft', 'send-message'])
@@ -175,7 +179,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="side-spoiler chat-spoiler" :class="{ 'is-open': open }">
+  <section class="side-spoiler chat-spoiler" :class="{ 'is-open': open, 'is-compact': compact }">
     <button class="spoiler-head spoiler-head-button" :aria-expanded="open" type="button" @click="$emit('toggle')">
       <h2 class="spoiler-title" :class="{ 'has-unread': hasUnread }">
         <i class="ri-chat-1-line" aria-hidden="true"></i>
@@ -235,7 +239,7 @@ onBeforeUnmount(() => {
             <div ref="chatListElement" :key="activeTab" class="chat-list">
               <p v-for="message in messages" :key="message.id" class="chat-message" :class="chatMessageClasses(message)">
                 <span class="chat-meta" v-if="shouldShowMessageAuthor(message)">
-                  <span class="chat-author">{{ message.author }}</span>
+                  <span class="chat-author" :style="message.authorColor ? { color: message.authorColor } : undefined">{{ message.author }}</span>
                   <time class="chat-time">{{ message.time }}</time>
                 </span>
                 <time v-else class="chat-time">{{ message.time }}</time>

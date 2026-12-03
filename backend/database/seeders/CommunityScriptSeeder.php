@@ -141,6 +141,16 @@ class CommunityScriptSeeder extends Seeder
             }
         }
 
+        foreach ($seededScripts as $script) {
+            if ($script->versions()->doesntExist()) {
+                $script->versions()->create([
+                    ...$script->only(['name', 'image', 'cover_image', 'description', 'color']),
+                    'version' => 1,
+                    'json' => $script->expandedJson(),
+                ]);
+            }
+        }
+
         $demoStoryteller = User::query()->where('email', 'test@example.com')->first();
         if ($demoStoryteller) {
             $demoStoryteller->favoriteScripts()->syncWithoutDetaching(

@@ -48,6 +48,8 @@ const DEFAULT_SETTINGS = Object.freeze({
   nominationSweepVolumePercent: SOUND_VOLUME_DEFAULT_PERCENT,
   nominationSweepTransitionMs: NOMINATION_SWEEP_TRANSITION_DEFAULT_MS,
   nominationSweepHoldMs: NOMINATION_SWEEP_HOLD_DEFAULT_MS,
+  microphone: { deviceId: '', gain: 100, threshold: -80, echoCancellation: true, noiseSuppression: true, autoGain: false },
+  voiceVolumePercent: SOUND_VOLUME_DEFAULT_PERCENT,
   chatTimestamps: true,
   chatSound: true,
   chatCompact: false,
@@ -152,6 +154,18 @@ function normalizeNominationSweepHoldMs(value, fallback = DEFAULT_SETTINGS.nomin
   })
 }
 
+function normalizeMicrophone(value) {
+  const defaults = DEFAULT_SETTINGS.microphone
+  return {
+    deviceId: typeof value?.deviceId === 'string' ? value.deviceId : defaults.deviceId,
+    gain: normalizeMsInteger(value?.gain, defaults.gain, { min: 0, max: 100 }),
+    threshold: normalizeMsInteger(value?.threshold, defaults.threshold, { min: -80, max: -10 }),
+    echoCancellation: normalizeBoolean(value?.echoCancellation, defaults.echoCancellation),
+    noiseSuppression: normalizeBoolean(value?.noiseSuppression, defaults.noiseSuppression),
+    autoGain: normalizeBoolean(value?.autoGain, defaults.autoGain),
+  }
+}
+
 function normalizeStoredSettings(rawSettings) {
   const source = rawSettings && typeof rawSettings === 'object' ? rawSettings : {}
   const legacySoundVolumePercent = normalizeSoundVolumePercent(
@@ -160,6 +174,8 @@ function normalizeStoredSettings(rawSettings) {
   )
 
   return {
+    microphone: normalizeMicrophone(source.microphone),
+    voiceVolumePercent: normalizeSoundVolumePercent(source.voiceVolumePercent, DEFAULT_SETTINGS.voiceVolumePercent),
     soundVolumePercent: legacySoundVolumePercent,
     chatNotificationVolumePercent: normalizeSoundVolumePercent(
       source.chatNotificationVolumePercent,
@@ -199,6 +215,8 @@ export const useSettingsStore = defineStore('settings', () => {
   const nominationSweepVolumePercent = ref(DEFAULT_SETTINGS.nominationSweepVolumePercent)
   const nominationSweepTransitionMs = ref(DEFAULT_SETTINGS.nominationSweepTransitionMs)
   const nominationSweepHoldMs = ref(DEFAULT_SETTINGS.nominationSweepHoldMs)
+  const microphone = ref(normalizeMicrophone())
+  const voiceVolumePercent = ref(DEFAULT_SETTINGS.voiceVolumePercent)
   const chatTimestamps = ref(DEFAULT_SETTINGS.chatTimestamps)
   const chatSound = ref(DEFAULT_SETTINGS.chatSound)
   const chatCompact = ref(DEFAULT_SETTINGS.chatCompact)
@@ -237,6 +255,8 @@ export const useSettingsStore = defineStore('settings', () => {
       nextState.nominationSweepHoldMs,
       DEFAULT_SETTINGS.nominationSweepHoldMs,
     )
+    microphone.value = normalizeMicrophone(nextState.microphone)
+    voiceVolumePercent.value = normalizeSoundVolumePercent(nextState.voiceVolumePercent, DEFAULT_SETTINGS.voiceVolumePercent)
     chatTimestamps.value = normalizeBoolean(nextState.chatTimestamps, DEFAULT_SETTINGS.chatTimestamps)
     chatSound.value = normalizeBoolean(nextState.chatSound, DEFAULT_SETTINGS.chatSound)
     chatCompact.value = normalizeBoolean(nextState.chatCompact, DEFAULT_SETTINGS.chatCompact)
@@ -267,6 +287,8 @@ export const useSettingsStore = defineStore('settings', () => {
       nominationSweepVolumePercent: normalizeSoundVolumePercent(nominationSweepVolumePercent.value),
       nominationSweepTransitionMs: normalizeNominationSweepTransitionMs(nominationSweepTransitionMs.value),
       nominationSweepHoldMs: normalizeNominationSweepHoldMs(nominationSweepHoldMs.value),
+      microphone: normalizeMicrophone(microphone.value),
+      voiceVolumePercent: normalizeSoundVolumePercent(voiceVolumePercent.value),
       chatTimestamps: Boolean(chatTimestamps.value),
       chatSound: Boolean(chatSound.value),
       chatCompact: Boolean(chatCompact.value),
@@ -341,6 +363,8 @@ export const useSettingsStore = defineStore('settings', () => {
       nominationSweepVolumePercent,
       nominationSweepTransitionMs,
       nominationSweepHoldMs,
+      microphone,
+      voiceVolumePercent,
       chatTimestamps,
       chatSound,
       chatCompact,
@@ -358,13 +382,15 @@ export const useSettingsStore = defineStore('settings', () => {
     soundVolumePercent,
     soundVolumeGain,
     chatNotificationVolumePercent,
-      timerGongVolumePercent,
-      nominationSweepVolumePercent,
-      nominationSweepTransitionMs,
-      nominationSweepHoldMs,
-      chatTimestamps,
-      chatSound,
-      chatCompact,
+    timerGongVolumePercent,
+    nominationSweepVolumePercent,
+    nominationSweepTransitionMs,
+    nominationSweepHoldMs,
+    microphone,
+    voiceVolumePercent,
+    chatTimestamps,
+    chatSound,
+    chatCompact,
     hotkeys,
     initialize,
     setSoundVolumePercent,

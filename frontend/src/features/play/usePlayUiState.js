@@ -7,10 +7,6 @@ export function usePlayUiState() {
   const legendsOpen = ref(false)
   const playNavOpen = ref(false)
 
-  const speakerEnabled = ref(true)
-  const microphoneEnabled = ref(true)
-  const cameraEnabled = ref(true)
-
   const settingsModalOpen = ref(false)
   const participantsModalOpen = ref(false)
   const seatSettingsActive = ref(false)
@@ -71,27 +67,12 @@ export function usePlayUiState() {
     timeOfDayModalOpen.value = true
   }
 
-  function toggleSpeaker() {
-    speakerEnabled.value = !speakerEnabled.value
-  }
-
-  function toggleMicrophone() {
-    microphoneEnabled.value = !microphoneEnabled.value
-  }
-
-  function toggleCamera() {
-    cameraEnabled.value = !cameraEnabled.value
-  }
-
   return {
     voiceOpen,
     chatOpen,
     bluffsOpen,
     legendsOpen,
     playNavOpen,
-    speakerEnabled,
-    microphoneEnabled,
-    cameraEnabled,
     settingsModalOpen,
     participantsModalOpen,
     seatSettingsActive,
@@ -109,8 +90,5 @@ export function usePlayUiState() {
     openScriptRolesModal,
     openRoleDealModal,
     openTimeOfDayModal,
-    toggleSpeaker,
-    toggleMicrophone,
-    toggleCamera,
   }
 }

@@ -42,14 +42,19 @@ defineEmits(['toggle', 'move-room', 'leave-room'])
             <li v-for="room in props.rooms" :key="room.id">
               <button
                 class="room-item"
-                :class="{ active: props.selectedRoomId === room.id }"
+                :class="{ active: props.selectedRoomId === room.id, 'room-item--spectators': room.id === 'spectators' }"
                 type="button"
                 :disabled="props.disabled"
                 @click="$emit('move-room', room.id)"
               >
                 <span class="room-name">{{ room.name }}</span>
-                <span v-if="props.roomUsersById[room.id]" class="room-users">
-                  {{ props.roomUsersById[room.id] }}
+                <span v-if="props.roomUsersById[room.id]?.length" class="room-users">
+                  <span
+                    v-for="(user, index) in props.roomUsersById[room.id]"
+                    :key="user.id"
+                    class="room-user-name"
+                    :style="user.color ? { color: user.color } : undefined"
+                  >{{ user.name }}<span v-if="index < props.roomUsersById[room.id].length - 1">, </span></span>
                 </span>
               </button>
             </li>
@@ -57,7 +62,7 @@ defineEmits(['toggle', 'move-room', 'leave-room'])
         </div>
 
         <button
-          v-if="props.selectedRoomId"
+          v-if="props.selectedRoomId && props.selectedRoomId !== 'table'"
           class="leave-room-button"
           type="button"
           :disabled="props.disabled"

@@ -43,6 +43,38 @@ class RoomModerationTest extends TestCase
         $this->postJson($url.'/join', $second)->assertOk();
     }
 
+    public function test_media_tokens_require_the_active_session_and_limit_access_by_seat(): void
+    {
+        config(['services.livekit.url' => 'ws://localhost:7880', 'services.livekit.key' => 'test',
+            'services.livekit.secret' => 'test-secret']);
+        [$room, $host] = $this->makeTable('media-table');
+        $viewer = User::factory()->create(['room_id' => $room->id]);
+        Sanctum::actingAs($viewer);
+        $url = '/api/rooms/'.$room->identifier;
+        $session = ['table_session' => (string) Str::uuid()];
+        $this->postJson($url.'/media', $session + ['channel' => 'video'])->assertConflict();
+        $this->postJson($url.'/join', $session)->assertOk();
+        $this->postJson($url.'/media', $session + ['channel' => 'monastery'])->assertForbidden();
+        $claims = function (string $channel) use ($url, $session) {
+            $token = $this->postJson($url.'/media', $session + ['channel' => $channel])->assertOk()->json('token');
+            return json_decode(base64_decode(strtr(explode('.', $token)[1], '-_', '+/')), true);
+        };
+        $this->assertFalse($claims('video')['video']['canPublish']);
+        $this->assertSame("table-{$room->id}-table", $claims('table')['video']['room']);
+        $voice = $claims('spectators');
+        $this->assertSame("table-{$room->id}-spectators", $voice['video']['room']);
+        $this->assertSame((string) $viewer->id, $voice['sub']);
+        $this->assertSame(['microphone'], $voice['video']['canPublishSources']);
+
+        Sanctum::actingAs($host);
+        $this->postJson($url.'/join', $session)->assertOk();
+        $this->assertSame(['camera'], $claims('video')['video']['canPublishSources']);
+        $this->assertTrue($claims('monastery')['video']['canPublish']);
+        $this->postJson($url.'/media', $session + ['channel' => 'another-table'])->assertForbidden();
+        $this->postJson($url.'/leave')->assertOk();
+        $this->postJson($url.'/media', $session + ['channel' => 'video'])->assertForbidden();
+    }
+
     public function test_invitee_can_become_a_storyteller_and_share_private_table_state(): void
     {
         Event::fake([RoomModerationUpdated::class]);

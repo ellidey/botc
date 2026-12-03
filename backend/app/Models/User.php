@@ -10,11 +10,32 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Laravel\Sanctum\HasApiTokens;
+use App\Services\TableMedia;
+use Illuminate\Support\Facades\DB;
 
 class User extends Authenticatable
 {
     /** @use HasFactory<\Database\Factories\UserFactory> */
     use HasApiTokens, HasFactory, Notifiable;
+
+    protected static function booted(): void
+    {
+        static::updated(function (User $user) {
+            $room = $user->getOriginal('room_id');
+            if (!$room || !$user->wasChanged(['room_id', 'table_seat'])) {
+                return;
+            }
+
+            $previous = TableMedia::voiceChannels($user->getOriginal('table_seat'));
+            $channels = $user->wasChanged('room_id')
+                ? [...$previous, 'video']
+                : array_diff($previous, TableMedia::voiceChannels($user->table_seat));
+            if (!$user->wasChanged('room_id') && (bool) $user->getOriginal('table_seat') !== (bool) $user->table_seat) {
+                $channels[] = 'video';
+            }
+            DB::afterCommit(fn () => app(TableMedia::class)->disconnect($room, $user->id, $channels));
+        });
+    }
 
     /**
      * The attributes that are mass assignable.

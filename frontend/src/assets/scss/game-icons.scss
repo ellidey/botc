@@ -1,0 +1,16 @@
+// Draw the glyph on a pseudo-element so its container can keep its own background.
+.game-icon::before {
+  content: '';
+  display: inline-block;
+  width: 1.15em;
+  height: 1.15em;
+  vertical-align: -.18em;
+  background-color: currentColor;
+  mask: var(--game-icon) center / contain no-repeat;
+}
+
+@each $name in bluffs, demons, fabled, game-room, game-status, minions, outsiders, storyteller, townsfolk {
+  .game-icon-#{$name} {
+    --game-icon: url('@/assets/image/icons/#{$name}.svg');
+  }
+}

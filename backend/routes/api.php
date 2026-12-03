@@ -59,6 +59,7 @@ Route::middleware(['auth:sanctum', 'sanctum.sliding'])->group(function (): void 
     Route::put('/scripts/{script}', [ScriptController::class, 'update']);
     Route::delete('/scripts/{script}', [ScriptController::class, 'destroy']);
     Route::get('/rooms/{identifier}', [RoomController::class, 'show']);
+    Route::post('/rooms/{identifier}/media', \App\Http\Controllers\Api\TableMediaController::class)->middleware('throttle:90,1');
     Route::get('/rooms/{identifier}/presence', [RoomController::class, 'presence']);
     Route::match(['put', 'delete'], '/rooms/{identifier}/table-session', [RoomController::class, 'tableSession']);
     Route::post('/rooms/{identifier}/join', [RoomController::class, 'join']);

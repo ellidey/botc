@@ -22,6 +22,9 @@ import { usePlayTableStore } from '@/stores/playTable'
 import defaultAvatarImage from '@/assets/image/avatar.png'
 import RoleSelectModal from '@/components/RoleSelectModal.vue'
 import SettingsModal from '@/components/SettingsModal.vue'
+import VoiceLevelBar from '@/components/VoiceLevelBar.vue'
+import TableMediaTrack from '@/components/TableMediaTrack.vue'
+import { useTableMedia } from '@/features/play/useTableMedia'
 import VoiceSpoiler from '@/components/VoiceSpoiler.vue'
 import ChatSpoiler from '@/components/ChatSpoiler.vue'
 import BluffsSpoiler from '@/components/BluffsSpoiler.vue'
@@ -57,7 +60,7 @@ const router = useRouter()
 const route = useRoute()
 const authStore = useAuthStore()
 const settingsStore = useSettingsStore()
-const { players, rooms, tableSeatIds, phase, dayCounter, selectedPlayer } = storeToRefs(playStore)
+const { rooms, tableSeatIds } = storeToRefs(playStore)
 const {
   hotkeys: settingsHotkeys,
   nominationSweepTransitionMs,
@@ -216,9 +219,6 @@ const {
   bluffsOpen,
   legendsOpen,
   playNavOpen,
-  speakerEnabled,
-  microphoneEnabled,
-  cameraEnabled,
   settingsModalOpen,
   participantsModalOpen,
   seatSettingsActive,
@@ -236,9 +236,6 @@ const {
   openScriptRolesModal,
   openRoleDealModal,
   openTimeOfDayModal,
-  toggleSpeaker,
-  toggleMicrophone,
-  toggleCamera,
 } = usePlayUiState()
 
 const {
@@ -810,21 +807,73 @@ async function clearStorytellerSeatRole() {
   }
 }
 
-const seatedPlayers = computed(() => [...players.value].sort((left, right) => left.seat - right.seat))
-const phaseLabel = computed(() => (phase.value === 'day' ? 'День' : 'Ночь'))
+const {
+  cameras, audioTracks, voiceLevels, roomUsers: voiceRoomUsersById, selectedChannel, cameraEnabled,
+  microphoneEnabled, speakerEnabled, audioBlocked, voiceBusy, cameraBusy, cameraConnecting,
+  selectChannel, toggleCamera, toggleMicrophone, toggleSpeaker,
+} = useTableMedia(roomIdentifier, isSpectatorUser, (message) => {
+  seatNotice.value = message
+  seatNoticeKey.value++
+})
+const spectatorChannel = { id: 'spectators', name: 'Зрители' }
+const voiceChannels = computed(() => {
+  if (isSpectatorUser.value) return [spectatorChannel]
+  return isStorytellerUser.value ? [...rooms.value, spectatorChannel] : rooms.value
+})
+const voiceDisplayUsersById = computed(() => Object.fromEntries(
+  voiceChannels.value.map(channel => {
+    const channelUserIds = new Set((voiceRoomUsersById.value[channel.id] ?? []).map(String))
+    const users = roomMembers.value
+      .filter(member => channelUserIds.has(String(member.id)))
+      .filter(member => channel.id === 'spectators' || Boolean(String(member.table_seat ?? '').trim()))
+      .map(member => {
+        const seatId = Number(String(member.table_seat ?? '').match(/\d+/)?.[0] ?? 0)
+        const role = displayedGrimoireSeatTokenRoles.value?.[seatId]
+        const override = localRoleAlignmentOverrides.value?.[seatId]
+        const alignment = override?.roleId === String(role?.id ?? role?.code ?? '').toLowerCase()
+          ? override.alignment
+          : role ? roleDefaultAlignment(role) : ''
+        return {
+          id: member.id,
+          name: member.name,
+          color: member.table_seat === 'storyteller'
+            ? 'var(--color-gold, #d6aa52)'
+            : alignment === 'good'
+              ? 'var(--color-good, #5ca9ef)'
+              : alignment === 'evil'
+                ? 'var(--color-evil, #ef6b70)'
+                : '',
+        }
+      })
+    return [channel.id, users]
+  }),
+))
+const chatMessagesWithRoleColors = computed(() => currentChatMessages.value.map(message => {
+  const authorName = String(message.author ?? '').split(' -> ')[0]
+  const member = authorName === 'Вы'
+    ? roomMembers.value.find(item => Number(item.id) === Number(authStore.user?.id))
+    : roomMembers.value.find(item => item.name === authorName)
+  if (!member) return message
+  if (member.table_seat === 'storyteller') {
+    return { ...message, authorColor: 'var(--color-gold, #d6aa52)' }
+  }
+  if (!String(member.table_seat ?? '').trim()) return message
 
-function playersInRoom(roomId) {
-  return seatedPlayers.value.filter((player) => player.roomId === roomId)
-}
-
-function roomUsers(roomId) {
-  const names = playersInRoom(roomId).map((player) => player.name)
-  return names.length ? names.join(', ') : ''
-}
-
-const voiceRoomUsersById = computed(() =>
-  Object.fromEntries(rooms.value.map((room) => [room.id, roomUsers(room.id)])),
-)
+  const seatId = Number(String(member.table_seat).match(/\d+/)?.[0] ?? 0)
+  const role = displayedGrimoireSeatTokenRoles.value?.[seatId]
+  const override = localRoleAlignmentOverrides.value?.[seatId]
+  const roleId = String(role?.id ?? role?.code ?? '').toLowerCase()
+  const alignment = override?.roleId === roleId ? override.alignment : role ? roleDefaultAlignment(role) : ''
+  const authorColor = alignment === 'good'
+    ? 'var(--color-good, #5ca9ef)'
+    : alignment === 'evil'
+      ? 'var(--color-evil, #ef6b70)'
+      : ''
+  return authorColor ? { ...message, authorColor } : message
+}))
+watch(voiceChannels, (channels) => {
+  if (selectedChannel.value && selectedChannel.value !== 'table' && !channels.some(channel => channel.id === selectedChannel.value)) void selectChannel()
+})
 const hasUserTableSeat = computed(() => String(authStore.user?.table_seat ?? '').trim().length > 0)
 const currentUserNumericId = computed(() => {
   const value = Number(authStore.user?.id ?? 0)
@@ -3351,12 +3400,16 @@ function dismissStorytellerMenu() {
               :aria-haspopup="storytellerActionsAvailable(storyteller) ? 'menu' : undefined"
               @contextmenu="openStorytellerMenu($event, storyteller)"
             >
-              <img
-                class="storyteller-avatar"
-                :src="storyteller.avatar || storytellerAvatar"
-                :alt="`Аватар рассказчика ${storyteller.name}`"
-                @error="handleStorytellerAvatarError"
-              />
+              <div class="storyteller-avatar">
+                <TableMediaTrack v-if="cameras[storyteller.id]" :track="cameras[storyteller.id]" />
+                <img
+                  v-else
+                  :src="storyteller.avatar || storytellerAvatar"
+                  :alt="`Аватар рассказчика ${storyteller.name}`"
+                  @error="handleStorytellerAvatarError"
+                />
+                <VoiceLevelBar :level="voiceLevels[storyteller.id]" />
+              </div>
               <i v-if="!storyteller.isOnline" class="storyteller-status-icon ri-wifi-off-line" aria-hidden="true"></i>
               <transition name="storyteller-raised-hand">
                 <div v-if="storyteller.hand_raised" class="storyteller-raised-hand" aria-hidden="true">
@@ -3370,15 +3423,22 @@ function dismissStorytellerMenu() {
       </div>
       <p v-if="storytellerMenuError" class="play-rail-error" role="alert">{{ storytellerMenuError }}</p>
 
+      <TableMediaTrack
+        v-for="track in audioTracks"
+        :key="track.sid"
+        :track="track"
+        :muted="!speakerEnabled"
+        audio
+      />
       <VoiceSpoiler
         :open="voiceOpen"
-        :rooms="rooms"
-        :selected-room-id="selectedPlayer?.roomId ?? null"
-        :disabled="!selectedPlayer"
-        :room-users-by-id="voiceRoomUsersById"
+        :rooms="voiceChannels"
+        :selected-room-id="selectedChannel"
+        :disabled="voiceBusy"
+        :room-users-by-id="voiceDisplayUsersById"
         @toggle="toggleLeftSpoiler('voice')"
-        @move-room="playStore.movePlayerToRoom"
-        @leave-room="playStore.leavePlayerRoom"
+        @move-room="selectChannel"
+        @leave-room="selectChannel()"
       />
 
       <ChatSpoiler
@@ -3386,9 +3446,10 @@ function dismissStorytellerMenu() {
         :has-unread="hasUnreadChats"
         :tabs="chatTabs"
         :active-tab="activeChatTab"
-        :messages="currentChatMessages"
+        :messages="chatMessagesWithRoleColors"
         :draft="chatDraft"
         :show-input="canWriteToActiveChat"
+        :compact="settingsStore.chatCompact"
         @toggle="toggleLeftSpoiler('chat')"
         @select-tab="selectChatTab"
         @update:draft="chatDraft = $event"
@@ -3501,19 +3562,20 @@ function dismissStorytellerMenu() {
           <div class="play-media-controls" aria-label="Управление устройствами">
             <button
               class="play-media-toggle"
-              :class="{ 'is-off': !speakerEnabled }"
+              :class="{ 'is-off': !speakerEnabled || audioBlocked }"
               type="button"
               :aria-pressed="speakerEnabled"
-              :aria-label="speakerEnabled ? 'Выключить динамик' : 'Включить динамик'"
+              :aria-label="speakerEnabled && !audioBlocked ? 'Выключить динамик' : 'Включить динамик'"
               @click="toggleSpeaker"
             >
-              <i :class="speakerEnabled ? 'ri-volume-up-line' : 'ri-volume-mute-line'" aria-hidden="true"></i>
+              <i :class="speakerEnabled && !audioBlocked ? 'ri-volume-up-line' : 'ri-volume-mute-line'" aria-hidden="true"></i>
             </button>
 
             <button
               class="play-media-toggle"
               :class="{ 'is-off': !microphoneEnabled }"
               type="button"
+              :disabled="voiceBusy"
               :aria-pressed="microphoneEnabled"
               :aria-label="microphoneEnabled ? 'Выключить микрофон' : 'Включить микрофон'"
               @click="toggleMicrophone"
@@ -3525,6 +3587,7 @@ function dismissStorytellerMenu() {
               class="play-media-toggle"
               :class="{ 'is-off': !cameraEnabled }"
               type="button"
+              :disabled="cameraBusy || cameraConnecting || isSpectatorUser"
               :aria-pressed="cameraEnabled"
               :aria-label="cameraEnabled ? 'Выключить камеру' : 'Включить камеру'"
               @click="toggleCamera"
@@ -3596,6 +3659,8 @@ function dismissStorytellerMenu() {
       </div>
 
       <GameTable
+        :cameras="cameras"
+        :voice-levels="voiceLevels"
         v-if="!isPresenceLoading"
         :members="roomMembers"
         :seat-ids="tableSeatIds"

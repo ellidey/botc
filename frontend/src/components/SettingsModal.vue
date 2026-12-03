@@ -1,4 +1,5 @@
 <script setup>
+import MicrophoneSettings from '@/components/MicrophoneSettings.vue'
 import AnimatedContent from '@/components/AnimatedContent.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
@@ -542,20 +543,23 @@ onBeforeUnmount(() => {
           </section>
 
           <section v-else-if="activeTab === 'chat'" class="settings-pane">
-            <label class="settings-check">
-              <input v-model="chatTimestamps" type="checkbox" />
-              <span>Показывать время сообщений</span>
-            </label>
+            <MicrophoneSettings />
+            <div class="settings-chat-options">
+              <label class="settings-check settings-chat-option">
+                <span>Показывать время сообщений</span>
+                <input v-model="chatTimestamps" class="settings-switch" type="checkbox" role="switch" />
+              </label>
 
-            <label class="settings-check">
-              <input v-model="chatSound" type="checkbox" />
-              <span>Звуковые уведомления чата</span>
-            </label>
+              <label class="settings-check settings-chat-option">
+                <span>Звуковые уведомления чата</span>
+                <input v-model="chatSound" class="settings-switch" type="checkbox" role="switch" />
+              </label>
 
-            <label class="settings-check">
-              <input v-model="chatCompact" type="checkbox" />
-              <span>Компактный режим сообщений</span>
-            </label>
+              <label class="settings-check settings-chat-option">
+                <span>Компактный режим сообщений</span>
+                <input v-model="chatCompact" class="settings-switch" type="checkbox" role="switch" />
+              </label>
+            </div>
           </section>
 
           <section v-else-if="activeTab === 'bans'" class="settings-pane settings-bans-pane">

@@ -1371,3 +1371,8 @@
   }
 
 }
+
+.storyteller-seat:is(.is-in-private-voice, .is-private-voice-view) .storyteller-avatar {
+  filter: brightness(.52);
+  transition: filter .2s ease;
+}

@@ -836,6 +836,7 @@ const voiceDisplayUsersById = computed(() => Object.fromEntries(
         return {
           id: member.id,
           name: member.name,
+          avatar: member.avatar,
           color: member.table_seat === 'storyteller'
             ? 'var(--color-gold, #d6aa52)'
             : alignment === 'good'
@@ -848,6 +849,11 @@ const voiceDisplayUsersById = computed(() => Object.fromEntries(
     return [channel.id, users]
   }),
 ))
+const privateVoiceMemberIds = computed(() => [...new Set(
+  Object.entries(voiceRoomUsersById.value ?? {})
+    .filter(([channelId]) => channelId !== 'table' && channelId !== 'spectators')
+    .flatMap(([, memberIds]) => (memberIds ?? []).map(String)),
+)])
 const chatMessagesWithRoleColors = computed(() => currentChatMessages.value.map(message => {
   const authorName = String(message.author ?? '').split(' -> ')[0]
   const member = authorName === 'Вы'
@@ -3393,6 +3399,8 @@ function dismissStorytellerMenu() {
               class="storyteller-seat"
               :class="{
                 'is-offline': !storyteller.isOnline,
+                'is-in-private-voice': privateVoiceMemberIds.includes(String(storyteller.id)),
+                'is-private-voice-view': selectedChannel !== 'table' && selectedChannel !== 'spectators',
                 'is-menu-open': storytellerMenu?.member.id === storyteller.id,
               }"
               :title="storyteller.name"
@@ -3661,6 +3669,9 @@ function dismissStorytellerMenu() {
       <GameTable
         :cameras="cameras"
         :voice-levels="voiceLevels"
+        :voice-participants="voiceDisplayUsersById[selectedChannel] ?? []"
+        :voice-channel-active="selectedChannel !== 'table' && selectedChannel !== 'spectators'"
+        :voice-member-ids="privateVoiceMemberIds"
         v-if="!isPresenceLoading"
         :members="roomMembers"
         :seat-ids="tableSeatIds"

@@ -54,6 +54,21 @@
     }
   }
 
+  .logout-action {
+    margin-left: auto;
+    color: var(--color-danger, #d94b55);
+    background: rgba(217, 75, 85, .09);
+
+    &:hover, &:focus-visible {
+      background: rgba(217, 75, 85, .16);
+    }
+
+    &:disabled {
+      opacity: .6;
+      cursor: wait;
+    }
+  }
+
   a {
     color: var(--color-accent);
     text-underline-offset: 3px;

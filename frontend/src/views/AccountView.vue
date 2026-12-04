@@ -2,7 +2,7 @@
 import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import NotFoundView from '@/views/NotFoundView.vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import apiClient from '@/lib/api'
 import ChangeNameModal from '@/components/ChangeNameModal.vue'
 import ChangeEmailModal from '@/components/ChangeEmailModal.vue'
@@ -20,6 +20,7 @@ const library = ref({ favorites: [], activity: [] })
 const authStore = useAuthStore()
 const themeStore = useThemeStore()
 const route = useRoute()
+const router = useRouter()
 const personal = computed(() => route.name === 'account')
 const playerId = computed(() => personal.value ? authStore.user?.id : route.params.id)
 const record = ref(null)
@@ -155,6 +156,7 @@ const profileStatus = ref('')
 const nameStatus = ref('')
 const emailStatus = ref('')
 const passwordStatus = ref('')
+const loggingOut = ref(false)
 
 const nameModalOpen = ref(false)
 const emailModalOpen = ref(false)
@@ -208,6 +210,17 @@ function clearStatuses() {
   nameStatus.value = ''
   emailStatus.value = ''
   passwordStatus.value = ''
+}
+
+async function logout() {
+  if (loggingOut.value) return
+  loggingOut.value = true
+  try {
+    await authStore.logout()
+    await router.replace('/')
+  } finally {
+    loggingOut.value = false
+  }
 }
 
 function extractErrorMessage(error, fallback) {
@@ -350,6 +363,10 @@ async function handlePasswordChange(payload) {
                 </button>
                 <button @click="openNameModal">Изменить ник</button>
                 <RouterLink :to="{ name: 'player-profile', params: { id: playerId } }">Открыть публичный профиль ↗</RouterLink>
+                <button class="logout-action" type="button" :disabled="loggingOut" @click="logout">
+                  <i class="ri-logout-box-r-line" aria-hidden="true"></i>
+                  {{ loggingOut ? 'Выходим…' : 'Выйти из аккаунта' }}
+                </button>
               </div>
               <p v-if="personal && (profileStatus || nameStatus)" role="status">{{ profileStatus || nameStatus }}</p>
               <template v-if="record.games">

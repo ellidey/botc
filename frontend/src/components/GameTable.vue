@@ -6,6 +6,7 @@ import { isLilMonstaDemonReminder } from '@/features/play/constants/lilMonsta'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import VoiceLevelBar from '@/components/VoiceLevelBar.vue'
 import TableMediaTrack from '@/components/TableMediaTrack.vue'
+import defaultAvatarImage from '@/assets/image/avatar.png'
 import HandRaiseIcon from '@/components/HandRaiseIcon.vue'
 import NightInfoEyeSlashIcon from '@/components/NightInfoEyeSlashIcon.vue'
 import NightInfoThumbUpIcon from '@/components/NightInfoThumbUpIcon.vue'
@@ -34,6 +35,9 @@ const ROLE_DEAL_ANIMATION_STAGGER_MS = 54
 const props = defineProps({
   voiceLevels: { type: Object, default: () => ({}) },
   cameras: { type: Object, default: () => ({}) },
+  voiceParticipants: { type: Array, default: () => [] },
+  voiceMemberIds: { type: Array, default: () => [] },
+  voiceChannelActive: Boolean,
   members: {
     type: Array,
     default: () => [],
@@ -190,7 +194,16 @@ const settingsStore = useSettingsStore()
 const tableCanvasRef = ref(null)
 const tableDimensions = ref({ width: 0, height: 0 })
 let tableResizeObserver
-const tableGeometry = computed(() => getTableGeometry(tableDimensions.value.width, tableDimensions.value.height, tableSeats.value.length))
+const voiceRailActive = computed(() => props.voiceChannelActive && props.voiceParticipants.length > 0)
+const voiceAvatarSize = computed(() => Math.max(108, Math.min(224, tableDimensions.value.height * 0.28)))
+const voiceRailRows = computed(() => Math.max(1, Math.floor((tableDimensions.value.height - 36) / (voiceAvatarSize.value + 30))))
+const voiceRailColumns = computed(() => Math.ceil(props.voiceParticipants.length / voiceRailRows.value))
+const voiceRailWidth = computed(() => voiceRailActive.value ? voiceRailColumns.value * (voiceAvatarSize.value + 18) + 18 : 0)
+const tableGeometry = computed(() => getTableGeometry(
+  Math.max(0, tableDimensions.value.width - voiceRailWidth.value),
+  tableDimensions.value.height,
+  tableSeats.value.length,
+))
 const seatContextMenuRef = ref(null)
 const seatContextMenu = ref(null)
 const draggedSeatId = ref(null)
@@ -2844,6 +2857,9 @@ function tableSeatStyle(seat) {
   if (member?.isOnline === false) {
     seatFilterParts.push('grayscale(0.95)', 'saturate(0.55)', 'brightness(0.75)')
   }
+  if (props.voiceChannelActive || props.voiceMemberIds.includes(String(member?.id ?? ''))) {
+    seatFilterParts.push('brightness(0.52)')
+  }
   if (seatFilterParts.length > 0) {
     seatFilter = seatFilterParts.join(' ')
   }
@@ -2881,11 +2897,29 @@ const seatDragPreviewStyle = computed(() => {
     :class="{
       'is-secret-nomination-viewer': hideNominationVotes,
       'is-secret-nomination-storyteller': isSecretNomination && props.canManageSeats,
+      'has-voice-participants': voiceRailActive,
+      'is-private-voice': props.voiceChannelActive,
     }"
-    :style="{ '--table-ring-size': `${tableGeometry.size}px` }"
+    :style="{
+      '--table-ring-size': `${tableGeometry.size}px`,
+      '--voice-rail-width': `${voiceRailWidth}px`,
+      '--voice-rail-columns': voiceRailColumns,
+      '--voice-rail-rows': voiceRailRows,
+      '--voice-avatar-size': `${voiceAvatarSize}px`,
+    }"
     @pointerleave="collapseReminderTokens"
     @pointermove="handleReminderPointerMove"
   >
+    <aside v-if="voiceRailActive" class="table-voice-participants" aria-label="Участники голосового канала">
+      <div v-for="member in props.voiceParticipants" :key="member.id" class="table-voice-participant">
+        <div class="table-voice-participant-avatar">
+          <TableMediaTrack v-if="props.cameras[member.id]" :track="props.cameras[member.id]" />
+          <img v-else :src="member.avatar || defaultAvatarImage" :alt="member.name" />
+          <VoiceLevelBar :level="props.voiceLevels[member.id]" />
+        </div>
+        <span>{{ member.name }}</span>
+      </div>
+    </aside>
     <div class="table-grimoire-light" aria-hidden="true"></div>
     <div class="table-ring" :aria-label="`Игровой стол на ${renderedSeatCount} мест`">
       <div
@@ -3091,6 +3125,7 @@ const seatDragPreviewStyle = computed(() => {
           'is-dead': isSeatDead(seat.id),
           'is-occupied': isSeatOccupied(seat.id),
           'is-offline': seatMember(seat.id)?.isOnline === false,
+          'is-in-private-voice': props.voiceMemberIds.includes(String(seatMember(seat.id)?.id ?? '')),
           'is-dimmed-by-nomination': isNominationDimmedSeat(seat.id),
           'is-nomination-source': isNominationSourceSeat(seat.id),
           'is-nomination-target': isNominationTargetSeat(seat.id),

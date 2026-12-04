@@ -12,6 +12,7 @@ use Illuminate\Notifications\Notifiable;
 use Laravel\Sanctum\HasApiTokens;
 use App\Services\TableMedia;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Cache;
 
 class User extends Authenticatable
 {
@@ -32,6 +33,10 @@ class User extends Authenticatable
                 : array_diff($previous, TableMedia::voiceChannels($user->table_seat));
             if (!$user->wasChanged('room_id') && (bool) $user->getOriginal('table_seat') !== (bool) $user->table_seat) {
                 $channels[] = 'video';
+            }
+            $call = Cache::get("voice:active:{$room}:{$user->id}");
+            if ($call) {
+                $channels[] = $call;
             }
             DB::afterCommit(fn () => app(TableMedia::class)->disconnect($room, $user->id, $channels));
         });

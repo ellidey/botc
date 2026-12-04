@@ -82,6 +82,9 @@ class GrimoireAccessController extends Controller
             $room = Room::find($roomPk);
             $target = User::find($targetId);
             if ($room && $target) {
+                if (in_array($eventAction, ['accept', 'revoke', 'decline'], true)) {
+                    app(\App\Services\TableMedia::class)->resetSpectatorVoice($roomPk, $targetId);
+                }
                 $message = app(RoomEventMessageService::class)->createGrimoireAccessEvent($room, $target, $eventAction);
                 if ($message) app(RoomPresenceBroadcaster::class)->broadcastTableMessage($room, $message);
             }

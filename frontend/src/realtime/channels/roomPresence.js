@@ -13,6 +13,7 @@ const ROOM_PRESENCE_EVENT_NAMES = [
   '.room.grimoire.cleared',
   '.room.script.updated',
   '.room.timer.updated',
+  '.room.voice.return-to-table',
 ]
 
 const ROOM_TABLE_MESSAGE_EVENT_NAME = '.room.table.message'

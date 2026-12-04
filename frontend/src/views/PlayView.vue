@@ -6,6 +6,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { storeToRefs } from 'pinia'
 import { showRoomAccessNotice } from '@/stores/roomAccessNotice'
 import apiClient from '@/lib/api'
+import { playAudioElementWithVolume } from '@/lib/sound'
+import incomingCallSound from '@/assets/sound/nice-melodic-sound.wav'
 import { getTableSeatNumber } from '@/lib/tableSeatNumber'
 import {
   ensureRealtimeConnection,
@@ -307,6 +309,8 @@ const {
   updateRoomTimerOnServer,
   clearRoomTimerOnServer,
   updateRoomNominationOnServer,
+  updateNominationMicrophoneStageOnServer,
+  requestVoiceReturnToTableOnServer,
   updateTableVote,
   startRoomNominationProcessOnServer,
   toggleRoomNominationMarkOnServer,
@@ -346,6 +350,8 @@ const {
     showRoomAccessNotice(reason)
     return router.replace({ name: 'games-search' })
   },
+  onReturnToTable: returnToMainVoiceChannel,
+  onVoiceCall: handleVoiceCall,
   onGrimoireCleared: () => {
     localRoleAlignmentOverrides.value = {}
     clearAllSeatTokenRolesHandler()
@@ -356,6 +362,21 @@ const {
     clearAllNightInfoUiState()
   },
 })
+
+watch(() => Boolean(roomNomination.value && !roomNomination.value.closed), (isActive, wasActive) => {
+  if (isActive && !wasActive) returnToMainVoiceChannel()
+})
+
+async function handleReturnEveryoneToTable() {
+  try {
+    await requestVoiceReturnToTableOnServer()
+    returnToMainVoiceChannel()
+    playNavOpen.value = false
+  } catch (error) {
+    seatNotice.value = error?.response?.data?.message || 'Не удалось вернуть участников за главный стол.'
+    seatNoticeKey.value++
+  }
+}
 
 let lastObservedScriptId = null
 watch(() => Number(roomScript.value?.id ?? 0), (scriptId) => {
@@ -808,24 +829,55 @@ async function clearStorytellerSeatRole() {
 }
 
 const {
-  cameras, audioTracks, voiceLevels, roomUsers: voiceRoomUsersById, selectedChannel, cameraEnabled,
-  microphoneEnabled, speakerEnabled, audioBlocked, voiceBusy, cameraBusy, cameraConnecting,
-  selectChannel, toggleCamera, toggleMicrophone, toggleSpeaker,
+  cameras, audioTracks, voiceLevels, roomUsers: voiceRoomUsersById, participantAudioStates, selectedChannel, cameraEnabled,
+  microphoneEnabled, speakerEnabled, audioBlocked, voiceBusy, cameraBusy, cameraConnecting, nominationMicForcedMute, mayPublishVoice,
+  selectChannel, toggleCamera, toggleMicrophone, toggleSpeaker, setNominationMicMuted,
 } = useTableMedia(roomIdentifier, isSpectatorUser, (message) => {
   seatNotice.value = message
   seatNoticeKey.value++
 })
-const spectatorChannel = { id: 'spectators', name: 'Зрители' }
-const voiceChannels = computed(() => {
-  if (isSpectatorUser.value) return [spectatorChannel]
-  return isStorytellerUser.value ? [...rooms.value, spectatorChannel] : rooms.value
-})
+const voiceChannels = computed(() => isSpectatorUser.value ? [] : rooms.value)
+const inVoiceChannel = computed(() => Boolean(selectedChannel.value && selectedChannel.value !== 'table'))
+function returnToMainVoiceChannel() {
+  if (!inVoiceChannel.value) return
+  void selectChannel('table')
+}
+const mayJoinCalls = computed(() => isStorytellerUser.value || hasGrimoireAccess.value)
+const privateCallMembers = ref({})
+watch([roomIdentifier, mayJoinCalls, selectedChannel], ([identifier, allowed], _, onCleanup) => {
+  privateCallMembers.value = {}
+  if (!identifier || !allowed) return
+  const controller = new AbortController()
+  let timer
+  async function refreshCalls() {
+    try {
+      const { data } = await apiClient.get(`/rooms/${encodeURIComponent(identifier)}/calls/private`, { signal: controller.signal })
+      if (!controller.signal.aborted) privateCallMembers.value = data.calls ?? {}
+    } catch {
+      if (!controller.signal.aborted) privateCallMembers.value = {}
+    } finally {
+      if (!controller.signal.aborted) timer = setTimeout(refreshCalls, 2000)
+    }
+  }
+  void refreshCalls()
+  onCleanup(() => {
+    controller.abort()
+    clearTimeout(timer)
+  })
+}, { immediate: true })
+const displayedVoiceRooms = computed(() => ({
+  ...voiceRoomUsersById.value,
+  ...(mayJoinCalls.value ? privateCallMembers.value : {}),
+}))
+const activeCallIds = computed(() => Object.keys(displayedVoiceRooms.value)
+  .filter(id => id.startsWith('call-'))
+  .sort())
 const voiceDisplayUsersById = computed(() => Object.fromEntries(
-  voiceChannels.value.map(channel => {
-    const channelUserIds = new Set((voiceRoomUsersById.value[channel.id] ?? []).map(String))
+  [...voiceChannels.value.map(channel => channel.id), ...activeCallIds.value].map(id => {
+    const channelUserIds = new Set((displayedVoiceRooms.value[id] ?? []).map(String))
     const users = roomMembers.value
       .filter(member => channelUserIds.has(String(member.id)))
-      .filter(member => channel.id === 'spectators' || Boolean(String(member.table_seat ?? '').trim()))
+      .filter(member => id.startsWith('call-') || Boolean(String(member.table_seat ?? '').trim()))
       .map(member => {
         const seatId = Number(String(member.table_seat ?? '').match(/\d+/)?.[0] ?? 0)
         const role = displayedGrimoireSeatTokenRoles.value?.[seatId]
@@ -846,12 +898,12 @@ const voiceDisplayUsersById = computed(() => Object.fromEntries(
                 : '',
         }
       })
-    return [channel.id, users]
+    return [id, users]
   }),
 ))
 const privateVoiceMemberIds = computed(() => [...new Set(
-  Object.entries(voiceRoomUsersById.value ?? {})
-    .filter(([channelId]) => channelId !== 'table' && channelId !== 'spectators')
+  Object.entries(displayedVoiceRooms.value)
+    .filter(([channelId]) => channelId !== 'table')
     .flatMap(([, memberIds]) => (memberIds ?? []).map(String)),
 )])
 const chatMessagesWithRoleColors = computed(() => currentChatMessages.value.map(message => {
@@ -877,9 +929,6 @@ const chatMessagesWithRoleColors = computed(() => currentChatMessages.value.map(
       : ''
   return authorColor ? { ...message, authorColor } : message
 }))
-watch(voiceChannels, (channels) => {
-  if (selectedChannel.value && selectedChannel.value !== 'table' && !channels.some(channel => channel.id === selectedChannel.value)) void selectChannel()
-})
 const hasUserTableSeat = computed(() => String(authStore.user?.table_seat ?? '').trim().length > 0)
 const currentUserNumericId = computed(() => {
   const value = Number(authStore.user?.id ?? 0)
@@ -1027,6 +1076,39 @@ function extractTableSeatNumber(tableSeat) {
 }
 
 const currentUserTableSeatNumber = computed(() => extractTableSeatNumber(authStore.user?.table_seat))
+const isStandardNominationActive = computed(() => Boolean(
+  roomNomination.value
+  && !roomNomination.value.closed
+  && !roomNomination.value.type
+  && Number(roomNomination.value.nominee_seat_id) > 0,
+))
+const nominationMicrophoneStage = computed(() => roomNomination.value?.microphone_stage ?? 'nomination')
+const shouldMuteForNomination = computed(() => {
+  if (!isStandardNominationActive.value || nominationMicrophoneStage.value === 'general') return false
+
+  const isNominee = currentUserTableSeatNumber.value === Number(roomNomination.value?.nominee_seat_id)
+  const isNominator = currentUserTableSeatNumber.value === Number(roomNomination.value?.nominator_seat_id)
+  const isCurrentSpeaker = nominationMicrophoneStage.value === 'protection' ? isNominee : isNominator
+  return !isCurrentSpeaker && !isStorytellerUser.value
+})
+watch(shouldMuteForNomination, (shouldMute) => {
+  void setNominationMicMuted(shouldMute).catch(() => {
+    seatNotice.value = 'Не удалось переключить микрофон для этапа номинации.'
+    seatNoticeKey.value++
+  })
+}, { immediate: true })
+
+async function advanceNominationMicrophoneStage() {
+  if (!isStorytellerUser.value || !isStandardNominationActive.value || nominationUpdating.value) return
+  const nextStage = nominationMicrophoneStage.value === 'nomination' ? 'protection' : 'general'
+  try {
+    await updateNominationMicrophoneStageOnServer(nextStage)
+  } catch (error) {
+    seatNotice.value = error?.response?.data?.message || 'Не удалось переключить этап обсуждения.'
+    seatNoticeKey.value++
+  }
+}
+
 const isCurrentUserDeadSeat = computed(() => {
   const seatId = Number(currentUserTableSeatNumber.value ?? 0)
   return Number.isInteger(seatId) && seatId > 0
@@ -1554,6 +1636,12 @@ const roomTimerModalState = computed(() => ({
 }))
 const roomStatusMeta = computed(() => parseRoomDayNightStatus(roomStatus.value))
 const isNightPhase = computed(() => roomStatusMeta.value.type === 'night')
+const channelsLocked = computed(() => !isStorytellerUser.value && isNightPhase.value)
+watch([voiceChannels, channelsLocked, selectedChannel, voiceBusy], ([channels, locked, channel, busy]) => {
+  if (busy || !channel || channel === 'table' || channel.startsWith('call-')) return
+  if (locked || !channels.some(item => item.id === channel)) returnToMainVoiceChannel()
+})
+
 function storytellerHintsForSeat(value) {
   const seatId = Number(value)
   if (!isStorytellerUser.value || !isNightPhase.value || !Number.isInteger(seatId) || seatId < 1) return []
@@ -2927,9 +3015,78 @@ function openChatPanelAndConversation(member) {
   })
 }
 
-function handleSeatMemberCallAction() {
-  if (!voiceOpen.value) {
-    toggleLeftSpoiler('voice')
+const incomingCalls = ref([])
+const outgoingCall = ref(null)
+const callBusy = ref(false)
+watch(roomIdentifier, () => {
+  incomingCalls.value = []
+  outgoingCall.value = null
+})
+
+function reportCallError(error) {
+  seatNotice.value = error?.response?.data?.message || 'Не удалось установить звонок.'
+  seatNoticeKey.value++
+}
+
+function canCallMember(member) {
+  if (!member || Number(member.id) === currentUserNumericId.value) return false
+  const channel = selectedChannel.value
+  if (channel.startsWith('call-') && voiceRoomUsersById.value[channel]?.includes(String(member.id))) return false
+  if (isStorytellerUser.value || member.table_seat === 'storyteller') return true
+  return !isSpectatorUser.value && !isNightPhase.value && Boolean(member.table_seat)
+}
+
+async function handleSeatMemberCallAction(member) {
+  if (!canCallMember(member) || callBusy.value || voiceBusy.value || outgoingCall.value) return
+  callBusy.value = true
+  const identifier = roomIdentifier.value
+  try {
+    const { data } = await apiClient.post(`/rooms/${encodeURIComponent(identifier)}/calls/${member.id}`)
+    if (roomIdentifier.value === identifier) outgoingCall.value = { ...data, name: member.name }
+  } catch (error) {
+    reportCallError(error)
+  } finally {
+    callBusy.value = false
+  }
+}
+
+let callRingtone
+watch(incomingCalls, (invites, previous) => {
+  const freshInviteArrived = invites.some(invite => !previous.some(old => old.channel === invite.channel))
+  if (freshInviteArrived && settingsStore.chatSound !== false) {
+    callRingtone ??= new Audio(incomingCallSound)
+    playAudioElementWithVolume(callRingtone, settingsStore.chatNotificationVolumePercent)
+  }
+})
+onBeforeUnmount(() => callRingtone?.pause())
+
+function handleVoiceCall(event) {
+  if (event.kind === 'invite') {
+    if (!incomingCalls.value.some(invite => invite.channel === event.channel)) {
+      incomingCalls.value = [...incomingCalls.value, event]
+    }
+  } else if (outgoingCall.value?.channel === event.channel) {
+    outgoingCall.value = null
+    if (event.kind === 'accepted') void selectChannel(event.destination)
+    else {
+      seatNotice.value = 'Собеседник отклонил звонок.'
+      seatNoticeKey.value++
+    }
+  }
+}
+
+async function answerVoiceCall(channel, accepted) {
+  const invite = incomingCalls.value.find(item => item.channel === channel)
+  if (!invite || (accepted && (callBusy.value || voiceBusy.value))) return
+  incomingCalls.value = incomingCalls.value.filter(item => item.channel !== channel)
+  callBusy.value = true
+  try {
+    const { data } = await apiClient.post(`/rooms/${encodeURIComponent(invite.identifier)}/calls/${invite.channel}/answer`, { accepted })
+    if (accepted && invite.identifier === roomIdentifier.value) await selectChannel(data.destination)
+  } catch (error) {
+    reportCallError(error)
+  } finally {
+    callBusy.value = false
   }
 }
 
@@ -2952,7 +3109,7 @@ async function openStorytellerMenu(event, member) {
     trigger,
     left,
     top,
-    shortcuts: isOwnAvatar ? [] : storytellerContactActions,
+    shortcuts: isOwnAvatar ? [] : storytellerContactActions.filter(action => action.key !== 'call' || canCallMember(member)),
   }
   storytellerMenuError.value = ''
   storytellerMenu.value = menu
@@ -2986,7 +3143,7 @@ async function handleStorytellerMenuAction(action) {
   closeStorytellerMenu(true)
 
   if (action === 'call') {
-    handleSeatMemberCallAction()
+    handleSeatMemberCallAction(member)
   } else if (action === 'message') {
     openChatPanelAndConversation(member)
   } else if (action === 'remove-storyteller' && isStorytellerUser.value && !moderationBusy.value) {
@@ -3101,8 +3258,8 @@ async function handleOccupiedSeatAction(payload) {
     return
   }
 
-  if (action === 'call' || action === 'request-call') {
-    handleSeatMemberCallAction()
+  if (action === 'call') {
+    handleSeatMemberCallAction(member)
   }
 }
 
@@ -3375,6 +3532,28 @@ function dismissStorytellerMenu() {
     }"
   >
     <AppNotification
+      v-for="incomingCall in incomingCalls"
+      :key="incomingCall.channel"
+      title="Входящий звонок"
+      icon="ri-phone-line"
+      :message="incomingCall.name"
+      :duration="40000"
+      @close="answerVoiceCall(incomingCall.channel, false)"
+    >
+      <template #actions>
+        <button type="button" :disabled="callBusy || voiceBusy" @click="answerVoiceCall(incomingCall.channel, true)">Ответить</button>
+        <button type="button" :disabled="callBusy" @click="answerVoiceCall(incomingCall.channel, false)">Отклонить</button>
+      </template>
+    </AppNotification>
+    <AppNotification
+      v-if="outgoingCall"
+      :key="outgoingCall.channel"
+      title="Вызов отправлен"
+      :message="outgoingCall.name"
+      :duration="45000"
+      @close="outgoingCall = null"
+    />
+    <AppNotification
       v-if="seatNotice"
       :key="seatNoticeKey"
       :message="seatNotice"
@@ -3400,7 +3579,7 @@ function dismissStorytellerMenu() {
               :class="{
                 'is-offline': !storyteller.isOnline,
                 'is-in-private-voice': privateVoiceMemberIds.includes(String(storyteller.id)),
-                'is-private-voice-view': selectedChannel !== 'table' && selectedChannel !== 'spectators',
+                'is-private-voice-view': inVoiceChannel,
                 'is-menu-open': storytellerMenu?.member.id === storyteller.id,
               }"
               :title="storyteller.name"
@@ -3424,7 +3603,23 @@ function dismissStorytellerMenu() {
                   <HandRaiseIcon class="storyteller-raised-hand-icon" />
                 </div>
               </transition>
-              <span>{{ storyteller.name }}</span>
+              <div class="storyteller-name">
+                <span>{{ storyteller.name }}</span>
+                <span
+                  v-if="participantAudioStates[String(storyteller.id)]?.microphoneEnabled === false"
+                  class="storyteller-audio-status is-microphone-muted"
+                  role="img"
+                  aria-label="Микрофон выключен"
+                  title="Микрофон выключен"
+                ><i class="ri-mic-off-line" aria-hidden="true"></i></span>
+                <span
+                  v-if="participantAudioStates[String(storyteller.id)]?.speakerEnabled === false"
+                  class="storyteller-audio-status is-speaker-muted"
+                  role="img"
+                  aria-label="Звук выключен"
+                  title="Звук выключен"
+                ><i class="ri-volume-mute-line" aria-hidden="true"></i></span>
+              </div>
             </div>
           </div>
         </div>
@@ -3439,6 +3634,10 @@ function dismissStorytellerMenu() {
         audio
       />
       <VoiceSpoiler
+        v-if="voiceChannels.length || activeCallIds.length || inVoiceChannel"
+        :call-ids="activeCallIds"
+        :may-join-calls="mayJoinCalls"
+        :join-locked="channelsLocked"
         :open="voiceOpen"
         :rooms="voiceChannels"
         :selected-room-id="selectedChannel"
@@ -3554,7 +3753,7 @@ function dismissStorytellerMenu() {
         </Transition>
       </div>
 
-      <div class="table-canvas-overlay table-canvas-overlay--right">
+      <div class="table-canvas-overlay table-canvas-overlay--right" :class="{ 'is-menu-open': playNavOpen }">
         <div class="table-head-right">
           <button
             v-if="canOpenPlayerNightInfo"
@@ -3583,7 +3782,7 @@ function dismissStorytellerMenu() {
               class="play-media-toggle"
               :class="{ 'is-off': !microphoneEnabled }"
               type="button"
-              :disabled="voiceBusy"
+              :disabled="voiceBusy || nominationMicForcedMute || !mayPublishVoice"
               :aria-pressed="microphoneEnabled"
               :aria-label="microphoneEnabled ? 'Выключить микрофон' : 'Включить микрофон'"
               @click="toggleMicrophone"
@@ -3631,6 +3830,7 @@ function dismissStorytellerMenu() {
                 </div>
                 <div v-else-if="playMenuTab === 'room'" class="play-menu-pane" role="tabpanel" aria-label="Комната">
                   <button class="play-nav-link play-nav-action" type="button" @click="openParticipantsModal"><i class="ri-team-line" aria-hidden="true"></i><span>Участники</span></button>
+                  <button v-if="isStorytellerUser" class="play-nav-link play-nav-action" type="button" @click="handleReturnEveryoneToTable"><i class="ri-corner-up-left-line" aria-hidden="true"></i><span>На главный стол</span></button>
                   <button v-if="isStorytellerUser" class="play-nav-link play-nav-action" type="button" :aria-pressed="seatSettingsActive" @click="toggleSeatSettings"><i class="ri-layout-grid-line" aria-hidden="true"></i><span>Стулья</span></button>
                   <button v-if="isStorytellerUser" class="play-nav-link play-nav-action is-danger" type="button" :disabled="nominationUpdating" @click="handleClearGrimoire"><i class="ri-eraser-line" aria-hidden="true"></i><span>Очистить гримуар</span></button>
                   <button
@@ -3669,8 +3869,9 @@ function dismissStorytellerMenu() {
       <GameTable
         :cameras="cameras"
         :voice-levels="voiceLevels"
+        :audio-states="participantAudioStates"
         :voice-participants="voiceDisplayUsersById[selectedChannel] ?? []"
-        :voice-channel-active="selectedChannel !== 'table' && selectedChannel !== 'spectators'"
+        :voice-channel-active="inVoiceChannel"
         :voice-member-ids="privateVoiceMemberIds"
         v-if="!isPresenceLoading"
         :members="roomMembers"
@@ -3695,11 +3896,13 @@ function dismissStorytellerMenu() {
         :managing-seats="tableSeatMenuBusy"
         :seat-settings-active="seatSettingsActive && isStorytellerUser"
         :seat-swap-error="seatSwapError"
+        :can-call-member="canCallMember"
         :current-user-id="authStore.user?.id ?? 0"
         :current-user-table-seat="authStore.user?.table_seat ?? ''"
         :neighbor-seat-ids="neighborTableSeatIds"
         :raised-hand-user-ids="raisedHandUserIds"
         :nomination-state="roomNomination"
+        :nomination-microphone-stage="nominationMicrophoneStage"
         :table-vote-error="tableVoteError"
         :fiddler-picking="fiddlerPicking"
         @table-vote="updateTableVote"
@@ -3722,6 +3925,7 @@ function dismissStorytellerMenu() {
         @nomination-process-start="handleNominationProcessStart"
         @nomination-mark="handleNominationMark"
         @nomination-close="handleNominationClose"
+        @nomination-microphone-stage="advanceNominationMicrophoneStage"
         @toggle-raised-hand="toggleRaisedHand"
         @dead-vote-used="handleDeadVoteUsed"
         @add-seat="handleAddSeat"
@@ -3849,6 +4053,8 @@ function dismissStorytellerMenu() {
         v-if="participantsModalOpen"
         :members="roomMembers"
         :seat-ids="tableSeatIds"
+        :can-call-member="canCallMember"
+        @call="handleSeatMemberCallAction"
         :can-moderate="isStorytellerUser"
         :pending-user-ids="roomModeration?.pending_user_ids"
         :grimoire-requests="spectatorGrimoire.requests"

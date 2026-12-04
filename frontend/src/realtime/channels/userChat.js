@@ -32,6 +32,7 @@ export function ensureUserChatChannel({
   onPrivateMessageSync,
   onHandUpdated,
   onModeration,
+  onVoiceCall,
   onError,
 }) {
   const echo = getEchoClient()
@@ -76,6 +77,7 @@ export function ensureUserChatChannel({
     })
     binding.listen(ROOM_HAND_UPDATED_EVENT_NAME, normalizeCallback(onHandUpdated))
 
+    binding.listen('.room.voice.call', normalizeCallback(onVoiceCall))
     binding.listen('.room.moderation.updated', normalizeCallback(onModeration))
 
     binding.error(() => {

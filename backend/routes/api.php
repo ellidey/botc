@@ -59,6 +59,9 @@ Route::middleware(['auth:sanctum', 'sanctum.sliding'])->group(function (): void 
     Route::put('/scripts/{script}', [ScriptController::class, 'update']);
     Route::delete('/scripts/{script}', [ScriptController::class, 'destroy']);
     Route::get('/rooms/{identifier}', [RoomController::class, 'show']);
+    Route::get('/rooms/{identifier}/calls/private', [\App\Http\Controllers\Api\TableMediaController::class, 'privateCalls']);
+    Route::post('/rooms/{identifier}/calls/{recipient}', [\App\Http\Controllers\Api\TableMediaController::class, 'invite'])->whereNumber('recipient')->middleware('throttle:12,1');
+    Route::post('/rooms/{identifier}/calls/{channel}/answer', [\App\Http\Controllers\Api\TableMediaController::class, 'answer'])->middleware('throttle:30,1');
     Route::post('/rooms/{identifier}/media', \App\Http\Controllers\Api\TableMediaController::class)->middleware('throttle:90,1');
     Route::get('/rooms/{identifier}/presence', [RoomController::class, 'presence']);
     Route::match(['put', 'delete'], '/rooms/{identifier}/table-session', [RoomController::class, 'tableSession']);
@@ -76,6 +79,7 @@ Route::middleware(['auth:sanctum', 'sanctum.sliding'])->group(function (): void 
     Route::post('/rooms/{identifier}/messages/common', [RoomController::class, 'sendCommonMessage']);
     Route::post('/rooms/{identifier}/messages/storyteller', [RoomController::class, 'sendStorytellerMessage']);
     Route::post('/rooms/{identifier}/messages/private', [RoomController::class, 'sendPrivateMessage']);
+    Route::post('/rooms/{identifier}/voice/return-to-table', [RoomController::class, 'returnVoiceParticipantsToTable']);
     Route::post('/rooms/{identifier}/night-info', [RoomController::class, 'storeNightInfo']);
     Route::get('/rooms/{identifier}/night-info/{seatId}', [RoomController::class, 'nightInfoHistory']);
     Route::patch('/rooms/{identifier}/chairs', [RoomController::class, 'updateSeatsConfig']);
@@ -89,6 +93,7 @@ Route::middleware(['auth:sanctum', 'sanctum.sliding'])->group(function (): void 
     Route::patch('/rooms/{identifier}/timer', [RoomController::class, 'updateTimer']);
     Route::delete('/rooms/{identifier}/timer', [RoomController::class, 'clearTimer']);
     Route::patch('/rooms/{identifier}/nomination', [RoomController::class, 'updateNomination']);
+    Route::patch('/rooms/{identifier}/nomination/microphone-stage', [RoomController::class, 'updateNominationMicrophoneStage']);
     Route::patch('/rooms/{identifier}/{type}-vote', [RoomController::class, 'updateTableVote'])
         ->where('type', 'boomdandy|fiddler|lilmonsta');
     Route::post('/rooms/{identifier}/nomination/start', [RoomController::class, 'startNominationProcess']);

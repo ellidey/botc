@@ -13,6 +13,9 @@ const props = defineProps({
     type: String,
     default: null,
   },
+  callIds: { type: Array, default: () => [] },
+  joinLocked: Boolean,
+  mayJoinCalls: Boolean,
   disabled: {
     type: Boolean,
     default: false,
@@ -39,12 +42,33 @@ defineEmits(['toggle', 'move-room', 'leave-room'])
       <div class="spoiler-body">
         <div class="spoiler-scroll">
           <ul class="room-list">
+            <li v-for="id in callIds" :key="id">
+              <component
+                :is="mayJoinCalls ? 'button' : 'div'"
+                class="voice-call-card"
+                :type="mayJoinCalls ? 'button' : undefined"
+                :disabled="mayJoinCalls && (disabled || selectedRoomId === id)"
+                :title="mayJoinCalls && selectedRoomId !== id ? 'Присоединиться к звонку' : undefined"
+                @click="mayJoinCalls && !disabled && selectedRoomId !== id && $emit('move-room', id)"
+              >
+                <i class="ri-phone-line" role="img" aria-label="Личный звонок"></i>
+                <template v-for="(user, index) in roomUsersById[id]" :key="user.id">
+                  <span v-if="index" aria-hidden="true">·</span>
+                  <span
+                    class="voice-call-name"
+                    :title="user.name"
+                    :style="{ color: user.color || undefined }"
+                  >{{ user.name }}</span>
+                </template>
+              </component>
+            </li>
             <li v-for="room in props.rooms" :key="room.id">
               <button
                 class="room-item"
-                :class="{ active: props.selectedRoomId === room.id, 'room-item--spectators': room.id === 'spectators' }"
+                :class="{ active: props.selectedRoomId === room.id }"
                 type="button"
-                :disabled="props.disabled"
+                :disabled="props.disabled || props.joinLocked"
+                :title="props.joinLocked ? 'Ночью в каналы может входить только рассказчик' : undefined"
                 @click="$emit('move-room', room.id)"
               >
                 <span class="room-name">{{ room.name }}</span>
@@ -69,7 +93,7 @@ defineEmits(['toggle', 'move-room', 'leave-room'])
           @click="$emit('leave-room')"
         >
           <i class="ri-door-open-line" aria-hidden="true"></i>
-          <span>Выйти из канала</span>
+          <span>{{ props.selectedRoomId.startsWith('call-') ? 'Завершить звонок' : 'Выйти из канала' }}</span>
         </button>
       </div>
     </CollapsePanel>

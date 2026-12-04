@@ -141,24 +141,38 @@
   }
 }
 
-.room-item--spectators {
-  border-color: rgba(var(--color-accent-rgb), .26);
-  background: linear-gradient(110deg, rgba(var(--color-accent-rgb), .1), var(--play-card-bg, var(--color-surface-2)) 72%);
+button.voice-call-card:not(:disabled) {
+  cursor: pointer;
 
-  .room-name::before {
-    display: inline-block;
-    width: 7px;
-    height: 7px;
-    margin: 0 8px 1px 1px;
-    border-radius: 50%;
-    background: rgb(var(--color-accent-rgb));
-    content: '';
+  &:hover {
+    background: color-mix(in srgb, var(--color-accent) 20%, var(--color-surface-2));
+  }
+}
+
+.voice-call-card {
+  width: 100%;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 5px;
+  padding: 5px 9px;
+  font-size: 13px;
+  line-height: 1.4;
+  border-radius: var(--radius-s);
+  background: color-mix(in srgb, var(--color-accent) 10%, var(--color-surface-2));
+
+  i {
+    color: var(--color-accent);
   }
 
-  &:hover:not(:disabled),
-  &.active {
-    border-color: rgba(var(--color-accent-rgb), .72);
-    background: linear-gradient(110deg, rgba(var(--color-accent-rgb), .2), var(--play-card-bg, var(--color-surface-2)) 85%);
+  .voice-call-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 }
 

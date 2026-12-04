@@ -13,9 +13,13 @@ export function useTableMedia(identifier, spectator, reportError) {
   const audioTracks = shallowRef([])
   const voiceLevels = shallowRef({})
   const roomUsers = ref({})
+  const participantAudioStates = shallowRef({})
   const selectedChannel = ref('')
   const cameraEnabled = ref(false)
+  const mayPublishVoice = ref(false)
+  const announceVoiceChannel = ref(false)
   const microphoneEnabled = ref(false)
+  const nominationMicForcedMute = ref(false)
   const speakerEnabled = ref(true)
   const audioBlocked = ref(false)
   const voiceBusy = ref(false)
@@ -23,15 +27,24 @@ export function useTableMedia(identifier, spectator, reportError) {
   const cameraReady = ref(false)
   const settings = useSettingsStore()
   const meter = createVoiceMeter(levels => { voiceLevels.value = levels })
+  let microphoneStateBeforeNominationMute = null
+  let nominationMicSync = Promise.resolve()
   watch(() => settings.voiceVolumePercent, value => {
     const volume = value / 25
     for (const track of audioTracks.value) track.setVolume(volume)
   })
   let disposed = false
 
+  function parseParticipantAudioState(value) {
+    if (value === 'true') return true
+    if (value === 'false') return false
+    return null
+  }
+
   function refresh() {
     const images = {}
     const participantsByChannel = Object.create(null)
+    const audioStates = Object.create(null)
     const room = video.value
     if (room?.state === ConnectionState.Connected) {
       for (const person of [room.localParticipant, ...room.remoteParticipants.values()]) {
@@ -39,9 +52,14 @@ export function useTableMedia(identifier, spectator, reportError) {
         if (publication?.track && !publication.isMuted) images[person.identity] = publication.track
         const channel = person.attributes.voiceChannel
         if (channel) (participantsByChannel[channel] ??= []).push(person.identity)
+        audioStates[person.identity] = {
+          microphoneEnabled: parseParticipantAudioState(person.attributes.microphoneEnabled),
+          speakerEnabled: parseParticipantAudioState(person.attributes.speakerEnabled),
+        }
       }
     }
     roomUsers.value = participantsByChannel
+    participantAudioStates.value = audioStates
     cameras.value = images
     cameraEnabled.value = !!room?.localParticipant.isCameraEnabled
     cameraReady.value = room?.state === ConnectionState.Connected
@@ -58,14 +76,22 @@ export function useTableMedia(identifier, spectator, reportError) {
   function announceChannel() {
     const participant = video.value?.localParticipant
     if (cameraReady.value && participant) {
-      void participant.setAttributes({ voiceChannel: selectedChannel.value }).catch(() => {})
+      void participant.setAttributes({
+        voiceChannel: announceVoiceChannel.value ? selectedChannel.value : '',
+        microphoneEnabled: String(microphoneEnabled.value),
+        speakerEnabled: String(speakerEnabled.value),
+      }).catch(() => {})
     }
   }
+
+  watch(() => [selectedChannel.value, microphoneEnabled.value, speakerEnabled.value], announceChannel)
 
   async function close(slot) {
     const room = slot.value
     slot.value = null
     if (slot === voice) {
+      announceVoiceChannel.value = false
+      mayPublishVoice.value = false
       selectedChannel.value = ''
       announceChannel()
     }
@@ -85,9 +111,31 @@ export function useTableMedia(identifier, spectator, reportError) {
     ]) {
       room.on(event, () => { if (active()) refresh() })
     }
+    if (channel.startsWith('call-')) {
+      // Return both participants to the table when either one hangs up.
+      let waitingForPeer
+      const returnAfterCall = () => {
+        const needsHost = spectator.value && channel.startsWith('call-grimoire-')
+        const peers = [...room.remoteParticipants.values()]
+        const hasPartner = needsHost ? peers.some(peer => peer.metadata === 'storyteller') : peers.length > 0
+        if (active() && !hasPartner) {
+          if (voiceBusy.value) waitingForPeer = setTimeout(returnAfterCall, 150)
+          else void selectChannel('table')
+        }
+      }
+      room.on(RoomEvent.Connected, () => {
+        waitingForPeer = setTimeout(returnAfterCall, 15000)
+      })
+      room.on(RoomEvent.ParticipantDisconnected, returnAfterCall)
+      room.on(RoomEvent.Disconnected, () => clearTimeout(waitingForPeer))
+    }
     room.on(RoomEvent.Disconnected, () => {
       if (!active()) return
-      void close(slot)
+      void close(slot).then(() => {
+        if (slot === voice && spectator.value && !disposed && !voice.value && currentTableSessionId()) {
+          void selectChannel('table')
+        }
+      })
     })
 
     try {
@@ -101,7 +149,11 @@ export function useTableMedia(identifier, spectator, reportError) {
         await room.disconnect()
         return
       }
-      if (slot === voice) selectedChannel.value = channel
+      if (slot === voice) {
+        mayPublishVoice.value = data.can_publish !== false
+        announceVoiceChannel.value = data.announce_channel !== false
+        selectedChannel.value = channel
+      }
       refresh()
       announceChannel()
       return room
@@ -121,8 +173,11 @@ export function useTableMedia(identifier, spectator, reportError) {
     try {
       await close(voice)
       if (channel && !disposed && identifier.value === table) {
-        const room = await connect(voice, channel)
-        if (room && resumeMicrophone) await setDevice(room, 'microphone', true)
+        let room = await connect(voice, channel)
+        if (!room && channel !== 'table' && !disposed && identifier.value === table) {
+          room = await connect(voice, 'table')
+        }
+        if (room && mayPublishVoice.value && resumeMicrophone && !nominationMicForcedMute.value) await setDevice(room, 'microphone', true)
       }
     } finally {
       voiceBusy.value = false
@@ -186,6 +241,12 @@ export function useTableMedia(identifier, spectator, reportError) {
     }
   }
 
+  watch([nominationMicForcedMute, microphoneEnabled], ([forcedMute, enabled]) => {
+    if (forcedMute && enabled && voice.value) {
+      void setDevice(voice.value, 'microphone', false)
+    }
+  })
+
   async function toggleCamera() {
     if (cameraBusy.value || spectator.value) return
     cameraBusy.value = true
@@ -198,15 +259,36 @@ export function useTableMedia(identifier, spectator, reportError) {
   }
 
   async function toggleMicrophone() {
-    if (voiceBusy.value) return
+    if (voiceBusy.value || nominationMicForcedMute.value) return
     if (!selectedChannel.value) await selectChannel()
-    if (!voice.value || !selectedChannel.value) return
+    if (!voice.value || !selectedChannel.value || !mayPublishVoice.value) return
     voiceBusy.value = true
     try {
       await setDevice(voice.value, 'microphone', !microphoneEnabled.value)
     } finally {
       voiceBusy.value = false
     }
+  }
+
+  async function setNominationMicMuted(muted) {
+    const shouldMute = Boolean(muted)
+    if (shouldMute && !nominationMicForcedMute.value) {
+      microphoneStateBeforeNominationMute = microphoneEnabled.value
+    }
+    nominationMicForcedMute.value = shouldMute
+    nominationMicSync = nominationMicSync.catch(() => {}).then(async () => {
+      if (nominationMicForcedMute.value) {
+        if (microphoneEnabled.value && voice.value) await setDevice(voice.value, 'microphone', false)
+        return
+      }
+
+      const shouldRestoreMicrophone = microphoneStateBeforeNominationMute === true
+      microphoneStateBeforeNominationMute = null
+      if (shouldRestoreMicrophone && mayPublishVoice.value && voice.value && !microphoneEnabled.value) {
+        await setDevice(voice.value, 'microphone', true)
+      }
+    })
+    return nominationMicSync
   }
 
   async function toggleSpeaker() {
@@ -237,8 +319,8 @@ export function useTableMedia(identifier, spectator, reportError) {
   })
 
   return {
-    cameras, audioTracks, voiceLevels, roomUsers, selectedChannel, cameraEnabled, microphoneEnabled,
-    speakerEnabled, audioBlocked, voiceBusy, cameraBusy, selectChannel, toggleCamera,
-    toggleMicrophone, toggleSpeaker, cameraConnecting: computed(() => !!video.value && !cameraReady.value),
+    cameras, audioTracks, voiceLevels, roomUsers, participantAudioStates, selectedChannel, cameraEnabled, microphoneEnabled,
+    speakerEnabled, audioBlocked, voiceBusy, cameraBusy, nominationMicForcedMute, mayPublishVoice, selectChannel, toggleCamera,
+    toggleMicrophone, setNominationMicMuted, toggleSpeaker, cameraConnecting: computed(() => !!video.value && !cameraReady.value),
   }
 }

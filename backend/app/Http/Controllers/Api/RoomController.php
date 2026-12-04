@@ -1000,6 +1000,7 @@ class RoomController extends Controller
                 'nominator_seat_id' => $nominatorSeatId,
                 'nominee_seat_id' => $nomineeSeatId,
                 'marked_seat_ids' => $this->normalizeStoredMarkedSeatIds($room->marked_seat_ids, $room->marked_seat_id),
+                'microphone_stage' => 'nomination',
                 'process' => null,
             ],
         ])->save();
@@ -1025,6 +1026,47 @@ class RoomController extends Controller
             ],
             'message' => 'Номинация выбрана.',
         ]);
+    }
+
+    public function updateNominationMicrophoneStage(Request $request, string $identifier): JsonResponse
+    {
+        $validated = $request->validate([
+            'stage' => ['required', 'in:protection,general'],
+        ]);
+        $room = Room::query()
+            ->select(['id', 'identifier', 'nomination_state'])
+            ->where('identifier', $identifier)
+            ->firstOrFail();
+        $user = $request->user();
+
+        abort_unless((int) $user->room_id === (int) $room->id, Response::HTTP_FORBIDDEN, 'Вы не находитесь в этой комнате.');
+        abort_unless(trim((string) $user->table_seat) === 'storyteller', Response::HTTP_FORBIDDEN, 'Только рассказчик может переключать этапы номинации.');
+
+        $nominationState = $this->normalizeStoredNominationState($room->nomination_state);
+        abort_if($nominationState === null || isset($nominationState['type']), Response::HTTP_UNPROCESSABLE_ENTITY, 'Сейчас нет активной номинации.');
+        $nominationState['microphone_stage'] = $validated['stage'];
+        $room->forceFill(['nomination_state' => $nominationState])->save();
+
+        $nomination = $this->serializeRoomNominationPayload($room->fresh() ?? $room);
+        $this->roomPresenceBroadcaster->broadcastNominationUpdated($room, $nomination, includeTableState: false);
+
+        return response()->json(['data' => ['nomination' => $nomination]]);
+    }
+
+    public function returnVoiceParticipantsToTable(Request $request, string $identifier): JsonResponse
+    {
+        $room = Room::query()
+            ->select(['id', 'identifier'])
+            ->where('identifier', $identifier)
+            ->firstOrFail();
+        $user = $request->user();
+
+        abort_unless((int) $user->room_id === (int) $room->id, Response::HTTP_FORBIDDEN, 'Вы не находитесь в этой комнате.');
+        abort_unless(trim((string) $user->table_seat) === 'storyteller', Response::HTTP_FORBIDDEN, 'Только рассказчик может переместить участников голосовых каналов.');
+
+        $this->roomPresenceBroadcaster->broadcastVoiceReturnRequested($room);
+
+        return response()->json(['message' => 'Участники возвращаются за главный стол.']);
     }
 
     /**
@@ -1652,7 +1694,11 @@ class RoomController extends Controller
         }
 
         DB::table('pending_seat_deaths')->where('room_id', $room->id)->delete();
+        $listeners = DB::table('room_grimoire_access')->where('room_id', $room->id)->where('status', 'accepted')->pluck('user_id');
         DB::table('room_grimoire_access')->where('room_id', $room->id)->delete();
+        foreach ($listeners as $listener) {
+            app(\App\Services\TableMedia::class)->resetSpectatorVoice($room->id, $listener);
+        }
 
         $nextTableState = array_map(
             static function (array $seatPayload): array {
@@ -3712,6 +3758,9 @@ class RoomController extends Controller
             'nominee_seat_id' => $nomineeSeatId,
             'marked_seat_ids' => $this->normalizeRoomSeatIds($value['marked_seat_ids'] ?? []),
             'dead_vote_used_seat_ids_snapshot' => $this->normalizeRoomSeatIds($value['dead_vote_used_seat_ids_snapshot'] ?? []),
+            'microphone_stage' => in_array($value['microphone_stage'] ?? null, ['protection', 'general'], true)
+                ? $value['microphone_stage']
+                : 'nomination',
             'process' => null,
         ];
 

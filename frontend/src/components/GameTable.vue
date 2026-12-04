@@ -34,6 +34,7 @@ const ROLE_DEAL_ANIMATION_STAGGER_MS = 54
 
 const props = defineProps({
   voiceLevels: { type: Object, default: () => ({}) },
+  audioStates: { type: Object, default: () => ({}) },
   cameras: { type: Object, default: () => ({}) },
   voiceParticipants: { type: Array, default: () => [] },
   voiceMemberIds: { type: Array, default: () => [] },
@@ -92,6 +93,7 @@ const props = defineProps({
     type: String,
     default: '',
   },
+  canCallMember: { type: Function, required: true },
   currentUserId: {
     type: Number,
     default: 0,
@@ -144,6 +146,10 @@ const props = defineProps({
     type: Object,
     default: null,
   },
+  nominationMicrophoneStage: {
+    type: String,
+    default: 'nomination',
+  },
   tableVoteError: {
     type: String,
     default: '',
@@ -182,6 +188,7 @@ const emit = defineEmits([
   'nomination-process-start',
   'nomination-mark',
   'nomination-close',
+  'nomination-microphone-stage',
   'table-vote',
   'cancel-fiddler-picking',
   'toggle-raised-hand',
@@ -450,15 +457,11 @@ const nominationActive = computed(() => {
   )
 })
 
-const nominationParticipantSeatIds = computed(() => {
-  if (!nominationActive.value) {
-    return new Set()
-  }
-
-  return new Set([
-    Number(activeNomination.value.nominatorSeatId),
-    Number(activeNomination.value.nomineeSeatId),
-  ])
+const nominationSpeakerSeatId = computed(() => {
+  if (!nominationActive.value) return null
+  if (props.nominationMicrophoneStage === 'nomination') return activeNomination.value.nominatorSeatId
+  if (props.nominationMicrophoneStage === 'protection') return activeNomination.value.nomineeSeatId
+  return null
 })
 
 const nominationCountdownActive = computed(() => nominationCountdownSeconds.value > 0)
@@ -719,6 +722,11 @@ const membersBySeat = computed(() => {
 
 function seatMember(seatId) {
   return membersBySeat.value.get(seatId) ?? null
+}
+
+function seatAudioState(seatId) {
+  const memberId = seatMember(seatId)?.id
+  return memberId == null ? null : props.audioStates[String(memberId)] ?? null
 }
 
 function memberHasRaisedHand(member) {
@@ -1275,7 +1283,7 @@ function isNominationTargetSeat(seatId) {
 }
 
 function isNominationDimmedSeat(seatId) {
-  return nominationActive.value && !nominationParticipantSeatIds.value.has(Number(seatId))
+  return nominationSpeakerSeatId.value !== null && Number(seatId) !== nominationSpeakerSeatId.value
 }
 
 function isNominationMarkedSeat(seatId) {
@@ -1565,6 +1573,10 @@ function occupiedSeatContextMenuItems(seatId) {
       : []
   }
 
+  const callActions = props.canCallMember(member)
+    ? [{ key: 'call', label: 'Позвонить', shortcutLabel: 'Позвонить', icon: 'ri-phone-line' }]
+    : []
+
   if (props.canManageSeats) {
     const toggleMarkLabel = isNominationMarkedSeat(seatId) ? 'Снять метку' : 'Поставить метку'
     const toggleDeadLabel = seatDeathActionLabel(seatId)
@@ -1572,7 +1584,7 @@ function occupiedSeatContextMenuItems(seatId) {
     const actions = [
       { key: 'toggle-mark', label: toggleMarkLabel, icon: 'ri-skull-line' },
       { key: 'toggle-dead', label: toggleDeadLabel, icon: 'ri-ghost-2-line' },
-      { key: 'call', label: 'Позвонить', shortcutLabel: 'Позвонить', icon: 'ri-phone-line' },
+      ...callActions,
       { key: 'message', label: 'Написать сообщение', shortcutLabel: 'Сообщение', icon: 'ri-chat-1-line' },
     ]
     if (hasRoleToken) {
@@ -1603,12 +1615,7 @@ function occupiedSeatContextMenuItems(seatId) {
   }
 
   const canMessage = neighborSeatIdSet.value.has(seatId)
-  const actions = [{
-    key: 'request-call',
-    label: 'Запросить звонок',
-    shortcutLabel: canMessage ? 'Звонок' : 'Запросить звонок',
-    icon: 'ri-phone-line',
-  }]
+  const actions = [...callActions]
   if (canMessage) {
     actions.push({ key: 'message', label: 'Написать сообщение', shortcutLabel: 'Сообщение', icon: 'ri-chat-1-line' })
   }
@@ -2928,7 +2935,7 @@ const seatDragPreviewStyle = computed(() => {
         class="table-token"
         :class="{
           'is-role-deal-animating': isRoleDealAnimating(seat.id),
-          'is-dimmed-by-nomination': nominationActive,
+          'is-dimmed-by-nomination': isNominationDimmedSeat(seat.id),
           'is-nomination-source': isNominationSourceSeat(seat.id),
           'is-nomination-target': isNominationTargetSeat(seat.id),
           'is-special-vote-voting': props.fiddlerPicking || (tableVoteRound && !tableVoteFinished),
@@ -3147,7 +3154,27 @@ const seatDragPreviewStyle = computed(() => {
               :track="props.cameras[seatMember(seat.id).id]"
             />
           </div>
-          <VoiceLevelBar :level="props.voiceLevels[seatMember(seat.id)?.id]" />
+          <span
+            v-if="nominationActive && (isNominationSourceSeat(seat.id) || isNominationTargetSeat(seat.id))"
+            class="table-nomination-badge"
+          >
+            <template v-if="isNominationSourceSeat(seat.id) && isNominationTargetSeat(seat.id)">
+              <i class="ri-loop-left-line" aria-hidden="true"></i>
+              <span>Самономинация</span>
+            </template>
+            <template v-else-if="isNominationSourceSeat(seat.id)">
+              <i class="ri-megaphone-line" aria-hidden="true"></i>
+              <span>Атака</span>
+            </template>
+            <template v-else>
+              <i class="ri-shield-line" aria-hidden="true"></i>
+              <span>Защита</span>
+            </template>
+          </span>
+          <VoiceLevelBar
+            :level="props.voiceLevels[seatMember(seat.id)?.id]"
+            :at-top="seat.y < -0.001"
+          />
           <button
             v-if="showWakeSeatPickButton(seat.id)"
             type="button"
@@ -3193,6 +3220,20 @@ const seatDragPreviewStyle = computed(() => {
           >
             {{ props.seatSettingsActive && isSeatOccupied(seat.id) ? `№${getTableSeatNumber(renderedSeatIds, seat.id)} · ` : '' }}{{ seatLabel(seat.id) }}
           </span>
+          <span
+            v-if="seatAudioState(seat.id)?.microphoneEnabled === false"
+            class="table-player-audio-status is-microphone-muted"
+            role="img"
+            aria-label="Микрофон выключен"
+            title="Микрофон выключен"
+          ><i class="ri-mic-off-line" aria-hidden="true"></i></span>
+          <span
+            v-if="seatAudioState(seat.id)?.speakerEnabled === false"
+            class="table-player-audio-status is-speaker-muted"
+            role="img"
+            aria-label="Звук выключен"
+            title="Звук выключен"
+          ><i class="ri-volume-mute-line" aria-hidden="true"></i></span>
           <button
             v-if="props.seatSettingsActive"
             type="button"
@@ -3339,6 +3380,16 @@ const seatDragPreviewStyle = computed(() => {
           @click="handleNominationMark"
         >
           {{ nominationMarkActionLabel }}
+        </button>
+        <button
+          v-if="props.nominationMicrophoneStage !== 'general'"
+          type="button"
+          class="table-nomination-control-button is-microphone-stage"
+          :disabled="props.nominationSyncing"
+          @click="emit('nomination-microphone-stage')"
+        >
+          <i :class="props.nominationMicrophoneStage === 'nomination' ? 'ri-shield-line' : 'ri-chat-3-line'" aria-hidden="true"></i>
+          {{ props.nominationMicrophoneStage === 'nomination' ? 'Защита' : 'Общие обсуждения' }}
         </button>
         <button
           type="button"

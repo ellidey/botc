@@ -18,6 +18,7 @@ use App\Events\RoomPresence\RoomSeatLeft;
 use App\Events\RoomPresence\RoomTableJoined;
 use App\Events\RoomPresence\RoomTableLeft;
 use App\Events\RoomPresence\RoomTimerUpdated;
+use App\Events\RoomPresence\RoomVoiceReturnRequested;
 use App\Models\Fabled;
 use App\Models\Room;
 use App\Models\User;
@@ -195,6 +196,19 @@ class RoomPresenceBroadcaster
             tableState: $includeTableState
                 ? $freshRoom->hideSecretDeadVotes($this->normalizeRoomTableState($freshRoom->table_state)) : null,
             privateRecipients: $privateRecipients,
+        ));
+    }
+
+    public function broadcastVoiceReturnRequested(Room $room): void
+    {
+        $freshRoom = Room::query()->select(['id', 'identifier'])->find($room->id);
+        if ($freshRoom === null) {
+            return;
+        }
+
+        event(new RoomVoiceReturnRequested(
+            roomId: (int) $freshRoom->id,
+            identifier: (string) $freshRoom->identifier,
         ));
     }
 

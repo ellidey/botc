@@ -8,6 +8,7 @@ import { useThemeStore } from '@/stores/theme'
 const props = defineProps({
   seatIds: { type: Array, default: () => [] },
   canModerate: Boolean,
+  canCallMember: { type: Function, required: true },
   grimoireRequests: { type: Array, default: () => [] },
   pendingUserIds: { type: Array, default: () => [] },
   moderationBusy: Boolean,
@@ -18,7 +19,7 @@ const props = defineProps({
   },
 })
 
-const emit = defineEmits(['close', 'moderate'])
+const emit = defineEmits(['close', 'moderate', 'call'])
 const confirmation = ref(null)
 const cancelConfirmationButton = ref(null)
 const modal = ref(null)
@@ -58,6 +59,7 @@ const sortedMembers = computed(() =>
       name: String(member.name ?? '').trim() || 'Игрок',
       avatar: (typeof member.avatar === 'string' && member.avatar.trim()) || themedDefaultAvatarImage.value,
       isOnline: member.isOnline !== false,
+      table_seat: tableSeat,
       isStoryteller,
       isSpectator: !isStoryteller && seatNumber === null,
       seatLabel: isStoryteller ? 'Рассказчик' : seatNumber === null ? '' : `Место ${seatNumber}`,
@@ -278,6 +280,14 @@ function handleResize() {
             <i class="ri-profile-line" aria-hidden="true"></i>
             Открыть профиль
           </RouterLink>
+          <button
+            v-if="canCallMember(menuMember)"
+            type="button"
+            @click="emit('call', menuMember); closeActions(true)"
+          >
+            <i class="ri-phone-line" aria-hidden="true"></i>
+            Позвонить
+          </button>
           <template v-if="canModerateMember">
             <template v-if="menuMember.isSpectator">
               <button v-if="grimoireRequests.some(item => item.user_id === menuMember.id && ['pending', 'declined'].includes(item.status))" type="button" :disabled="moderationBusy" @click="chooseAction('grimoire-accept')">

@@ -12,14 +12,10 @@ class TableMedia
 
     public static function voiceChannels(?string $seat): array
     {
-        return match ($seat) {
-            null, '' => ['table', 'spectators'],
-            'storyteller' => [...self::PLAYER_CHANNELS, 'spectators'],
-            default => self::PLAYER_CHANNELS,
-        };
+        return empty($seat) ? ['table'] : self::PLAYER_CHANNELS;
     }
 
-    public function connect(int $roomId, string $channel, int $userId, string $name, bool $canPublish): array
+    public function connect(int $roomId, string $channel, int $userId, string $name, bool $canPublish, bool $hidden = false, bool $storyteller = false): array
     {
         $video = $channel === 'video';
         return [
@@ -27,9 +23,11 @@ class TableMedia
             'token' => $this->sign([
                 'sub' => (string) $userId,
                 'name' => $name,
+                'metadata' => $storyteller ? 'storyteller' : '',
                 'video' => [
                     'room' => "table-{$roomId}-{$channel}",
                     'roomJoin' => true,
+                    'hidden' => $hidden,
                     'canPublish' => $canPublish,
                     'canPublishSources' => $canPublish ? [$video ? 'camera' : 'microphone'] : [],
                     'canSubscribe' => true,
@@ -69,6 +67,12 @@ class TableMedia
         } catch (\Throwable $error) {
             Log::warning('LiveKit participant removal failed', ['room' => $roomId, 'user' => $userId, 'error' => $error->getMessage()]);
         }
+    }
+
+    public function resetSpectatorVoice(int $roomId, int $userId): void
+    {
+        $channel = \Illuminate\Support\Facades\Cache::pull("voice:active:{$roomId}:{$userId}");
+        $this->disconnect($roomId, $userId, array_filter(['table', $channel]));
     }
 
     private function sign(array $claims): string

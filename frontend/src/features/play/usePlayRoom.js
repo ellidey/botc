@@ -319,6 +319,8 @@ export function usePlayRoom({
   onGrimoireCleared,
   onGameUuidChanged,
   onRoomRemoved,
+  onReturnToTable,
+  onVoiceCall,
 }) {
   const settingsStore = useSettingsStore()
   const themeStore = useThemeStore()
@@ -331,6 +333,7 @@ export function usePlayRoom({
   const emitNightInfo = typeof onNightInfo === 'function' ? onNightInfo : () => {}
   const emitGrimoireCleared = typeof onGrimoireCleared === 'function' ? onGrimoireCleared : () => {}
   const emitGameUuidChanged = typeof onGameUuidChanged === 'function' ? onGameUuidChanged : () => {}
+  const emitReturnToTable = typeof onReturnToTable === 'function' ? onReturnToTable : () => {}
 
   const storytellerName = ref('Р’РµРґСѓС‰РёР№')
   const storytellerAvatar = ref(themedDefaultAvatarImage.value)
@@ -1405,6 +1408,11 @@ export function usePlayRoom({
   }
 
   function handleRoomPresenceEvent(eventName, event) {
+    if (eventName === '.room.voice.return-to-table') {
+      if (event?.identifier === roomIdentifier.value) emitReturnToTable()
+      return
+    }
+
     if (eventName === '.room.timer.updated') {
       applyRoomTimer(event?.timer ?? null)
       return
@@ -1684,6 +1692,9 @@ export function usePlayRoom({
       currentChannelName: userChatRealtimeChannelName,
       onPrivateMessage: handleRoomPrivateMessageEvent,
       onPrivateMessageSync: handleRoomPrivateMessageSyncEvent,
+      onVoiceCall: (event) => {
+        if (event?.identifier === roomIdentifier.value) onVoiceCall?.(event)
+      },
       onModeration: (event) => {
         if (event?.identifier !== roomIdentifier.value) return
         if (event.kind === 'kicked' || event.kind === 'banned') {
@@ -2565,6 +2576,23 @@ export function usePlayRoom({
     }
   }
 
+  async function updateNominationMicrophoneStageOnServer(stage) {
+    if (!authStore.isAuthenticated || !isStorytellerUser.value || !roomIdentifier.value) return null
+    const { data } = await apiClient.patch(
+      `/rooms/${encodeURIComponent(roomIdentifier.value)}/nomination/microphone-stage`,
+      { stage },
+    )
+    const nomination = data?.data?.nomination ?? null
+    applyRoomNomination(nomination)
+    return nomination
+  }
+
+  async function requestVoiceReturnToTableOnServer() {
+    if (!authStore.isAuthenticated || !isStorytellerUser.value || !roomIdentifier.value) return false
+    await apiClient.post(`/rooms/${encodeURIComponent(roomIdentifier.value)}/voice/return-to-table`)
+    return true
+  }
+
   async function startRoomNominationProcessOnServer({ withCountdown, secretBallot, sweepStepMs, sweepTransitionMs } = {}) {
     if (nominationUpdating.value || !authStore.isAuthenticated || !isStorytellerUser.value) {
       return null
@@ -2942,6 +2970,8 @@ export function usePlayRoom({
     updateRoomTimerOnServer,
     clearRoomTimerOnServer,
     updateRoomNominationOnServer,
+    updateNominationMicrophoneStageOnServer,
+    requestVoiceReturnToTableOnServer,
     updateTableVote,
     startRoomNominationProcessOnServer,
     toggleRoomNominationMarkOnServer,
